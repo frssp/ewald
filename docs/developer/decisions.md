@@ -1455,6 +1455,28 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   the new ones by position (breaks when cells move); only the disk index; leaving both open.
 - **Landed:** public PR #157.
 
+### D109. Ideas from NVIDIA ALCHEMI's coding-agent setup, all eight adopted (2026-12-03)
+
+- **Decision:** after a review of how coding agents drive NVIDIA ALCHEMI Toolkit (its agent
+  skill and skill eval, and the agentic track of the ALCHEMI Bootcamp notebooks, where the agent
+  fills notebook cells over JupyterLab's MCP server), the owner took every idea the review
+  proposed: "전부 구현". In ewald: (1) an agent skill in the Agent Skills format
+  (`src/ewald/skills/ewald/SKILL.md`) and `ewald setup` to install it for Claude Code, Codex or
+  Pi; (2) Preferences › AI › Write analysis cells (`llm.analysis_cells`), the AI's reading of a
+  result as a markdown cell marked 🟢 or ⚠️; (3) the AI draws figures with ewald, not its own
+  matplotlib code, and the eval counts the cells that do; (4) a baseline arm (`ewald eval
+  --baseline`, `--no-reference`) that runs the tasks without the API reference and reports
+  what the reference adds; (5) `scope` and `negative` eval categories and a Langevin-thermostat
+  study, with `check_run` naming stochastic thermostats (`RunInfo.thermostat`); (6) AST code
+  checks on every task (own plots, frame-by-frame compute loops, in-place writes); (7) small
+  exploratory runs first and "Not executed" for numbers that did not run; (8) an ALCHEMI
+  trajectory reader plugin in frssp/ewald-plugins.
+- **Alternatives:** take some of them; build ewald's notebook on JupyterLab and its MCP tools
+  instead of its own notebook (not proposed: ewald already enforces the notebook-only rule in
+  code, D4/D40).
+- Analysis cells are off by default; the owner did not choose a default.
+- **Landed:** public PR #161; plugin in frssp/ewald-plugins.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

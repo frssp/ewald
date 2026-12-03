@@ -50,7 +50,8 @@ class RunInfo:
     ``time_per_frame`` the time between stored frames in ps; ``temperature`` the target
     (start, end) in K; ``steps`` the number of ionic/MD steps asked for; ``units`` the LAMMPS
     units style; ``parameters`` the raw input values that were read; ``files`` where they came
-    from; ``notes`` how each value was inferred.
+    from; ``notes`` how each value was inferred; ``thermostat`` "nose-hoover", "langevin",
+    "andersen", "csvr", "berendsen", "rescale", "gld" or None (none, or not known).
     """
 
     code: str | None = None
@@ -66,13 +67,15 @@ class RunInfo:
     parameters: dict = field(default_factory=dict)
     files: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    thermostat: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
 
     def summary(self) -> str:
         """One line: code, kind, ensemble, temperature, time step and time per frame."""
-        parts = [p for p in ((self.code or "").upper(), self.kind, self.ensemble) if p]
+        ensemble = f"{self.ensemble} ({self.thermostat})" if self.ensemble and self.thermostat else self.ensemble
+        parts = [p for p in ((self.code or "").upper(), self.kind, ensemble) if p]
         if self.temperature:
             t0, t1 = self.temperature
             parts.append(f"{t0:g} K" if t0 == t1 else f"{t0:g}->{t1:g} K")
@@ -325,8 +328,18 @@ def _vasp_info(info: RunInfo, path: str):
         if isinstance(tebeg, (int, float)):
             info.temperature = (float(tebeg), float(params.get("TEEND", tebeg)))
         info.ensemble = _vasp_ensemble(params)
+        info.thermostat = _vasp_thermostat(params)
         if info.ensemble == "NPT" and isinstance(params.get("PSTRESS"), (int, float)):
             info.pressure = float(params["PSTRESS"]) / 10.0  # kB -> GPa
+
+
+def _vasp_thermostat(p: dict) -> str | None:
+    mdalgo = p.get("MDALGO", 0)
+    if mdalgo in (0, None):
+        return None if p.get("SMASS", -3) == -3 else "nose-hoover"
+    if mdalgo == 1:
+        return "andersen" if p.get("ANDERSEN_PROB", 0) else None
+    return {2: "nose-hoover", 3: "langevin", 4: "nose-hoover", 5: "csvr"}.get(mdalgo)
 
 
 def _vasp_ensemble(p: dict) -> str | None:
@@ -384,6 +397,7 @@ def _lammps_info(info: RunInfo, path: str):
             if "temp" in args:
                 k = args.index("temp")
                 thermostat = args[k + 1:k + 3]
+                info.thermostat = info.thermostat or "nose-hoover"
             for key in ("iso", "aniso", "tri", "x"):
                 if key in args:
                     k = args.index(key)
@@ -394,6 +408,7 @@ def _lammps_info(info: RunInfo, path: str):
                     break
         elif style in ("langevin", "temp/berendsen", "temp/rescale", "temp/csvr", "temp/csld", "gld"):
             thermostat = args[:2] if style != "temp/rescale" else args[1:3]
+            info.thermostat = {"temp/csld": "csvr"}.get(style, style.split("/")[-1])
     if info.ensemble is None and "nve" in [s.split("/")[0] for s in styles]:
         info.ensemble = "NVT" if thermostat else "NVE"
     if thermostat and len(thermostat) == 2:
@@ -568,11 +583,17 @@ class RunCheck:
         return "\n".join(lines)
 
 
+#: Thermostats that act on single atoms with friction or random collisions: they change dynamics,
+#: so transport measured under them is biased (:func:`check_run` says so).
+STOCHASTIC_THERMOSTATS = ("langevin", "andersen", "gld")
+
+
 def check_run(pipe, close_contact: float = 0.5) -> RunCheck:
     """Check a run (a :class:`~ewald.pipeline.Pipeline` from :func:`ewald.load`) for the usual
     problems: files still being written, SCF steps that hit NELM, a relaxation that did not reach
     EDIFFG, MD that is not equilibrated (Chodera's method on the potential energy), temperature off
-    the thermostat target, energy drift where energy is conserved, LAMMPS warnings and errors, and
+    the thermostat target, a stochastic thermostat (biased transport), energy drift where energy is
+    conserved, LAMMPS warnings and errors, and
     atoms closer than ``close_contact`` times the sum of their covalent radii in the first and last
     frame. Reads files and frames only; changes nothing."""
     with _compute_lock(pipe):  # the numba kernels below must not run beside the GUI's compute thread
@@ -611,6 +632,11 @@ def _check_run(pipe, close_contact: float) -> RunCheck:
             hook(check, info, path)
         except (OSError, ValueError, UnicodeError) as exc:
             add(Finding("info", f"{code.title} checks skipped", str(exc)))
+    if info.kind == "md" and info.thermostat in STOCHASTIC_THERMOSTATS:
+        add(Finding("info", f"Stochastic thermostat ({info.thermostat})",
+                    "its friction or random kicks slow the atoms: diffusion coefficients, viscosity and other "
+                    "transport from this run come out too low (several times with strong coupling such as "
+                    "LANGEVIN_GAMMA = 50); for transport use NVE or a weakly coupled Nose-Hoover run"))
     if thermo is not None and info.kind == "md":
         _check_md(check, info, thermo, pipe)
     if check.num_frames:

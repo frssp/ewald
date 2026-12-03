@@ -10,6 +10,16 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): `ewald setup` installs ewald's agent
+  skill (`SKILL.md`) for Claude Code, Codex or Pi; Preferences › AI › *Write analysis cells*
+  (`llm.analysis_cells`) has the AI write its reading of a result as a 🟢/⚠️ markdown cell;
+  `ewald eval --baseline`/`--no-reference` measures what the API reference adds; `scope` and
+  `negative` eval categories; code habit counts (own matplotlib, frame-by-frame compute loops,
+  in-place writes) on every eval task; `RunInfo.thermostat` and a `check_run` note on stochastic
+  thermostats (transport from Langevin or Andersen runs is biased low). Ask AI draws figures
+  with ewald, tries new code on a few frames of a large trajectory first and writes "Not
+  executed" for numbers that did not run.
+
 - Lower resolution while playing (Preferences › 3D view › Performance › *Resolution while
   playing*, `viewport.play_resolution`): a playing trajectory is drawn into fewer pixels and
   stretched to the view, and is sharp again *Refine after* the last frame. Auto lowers it only

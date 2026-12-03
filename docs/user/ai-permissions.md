@@ -299,11 +299,15 @@ keychain).
 | `llm.command` | the OpenCode program the OpenCode (ACP) provider starts; OpenCode's own edit, bash and web tools are switched off and its permission requests refused |
 | `llm.read_folders`, `llm.confirm_hosts` | which folders and hosts the AI may open |
 | `llm.follow_cells` | how the notebook scrolls while the AI writes and runs cells: `follow` (default), `end`, `never`; no effect on what the AI may do |
+| `llm.analysis_cells` | whether the AI also writes its reading of a result as a markdown cell under the cell that made it, marked 🟢 or ⚠️ (off); a markdown cell through `insert_cell`, so nothing runs |
 
 ## Other AI features
 
 - `ewald mcp` serves the same tools to Claude Code or another MCP client, with the same rules;
   `--allow-code` offers `run_cell` and `PythonScript`.
+- `ewald setup` copies ewald's agent skill (`SKILL.md`, text only) into a coding agent's skills
+  folder. It gives that agent no tool and no permission: what the agent may run is decided by
+  the agent's own settings, outside ewald.
 - `ewald narrate` sends `describe_trajectory`'s events (and renders of the event frames) to the
   model and asks for a timeline; it has no tools.
 - The Modifier Forge (`ewald forge`) asks the model to write a modifier plugin and its tests. The

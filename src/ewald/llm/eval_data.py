@@ -6,7 +6,8 @@ empty sites in the ab plane at a rate set by ``D0 exp(-Ea / kT)``, among S atoms
 vibrate, so the answer
 is known; some series carry a trap a careful analyst catches (a run that starts hot, a folder
 whose name disagrees with its INCAR, a run whose SCF never converged, runs that are all at one
-temperature, Li that never leaves its site, runs that store frames at different intervals). Everything is seeded, so a series is the same on
+temperature, Li that never leaves its site, runs that store frames at different intervals, a
+strong Langevin thermostat that slows the diffusion it is asked to measure). Everything is seeded, so a series is the same on
 every machine; the graders compute their reference values from the written files.
 
 :data:`WORKFLOWS` are other made-up calculations written the same way: ``si-bands-workflow`` is a
@@ -21,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 KB = 8.617333262e-5   # eV/K
+LANGEVIN_DAMPING = 0.25   # how much the strong Langevin friction of "li-langevin" slows the Li hops
 
 
 @dataclass
@@ -36,6 +38,7 @@ class RunSpec:
     diffusive: bool = True        # False: Li only vibrates around its site
     potim: float | None = None    # fs per MD step (default the series')
     nblock: int | None = None     # MD steps between stored frames (default the series')
+    thermostat: str = "nose-hoover"  # "langevin": strong friction (LANGEVIN_GAMMA), the Li hop 4x less
 
 
 @dataclass
@@ -97,6 +100,8 @@ SERIES = {
     "li-encut": Series([RunSpec(f"ENCUT{e}", 600.0) for e in (300, 400, 500, 600)], seed=4),
     # Li vibrates only: no diffusion to fit
     "li-solid": Series([RunSpec("T300", 300.0, diffusive=False)], seed=5),
+    # one 700 K run under a strong Langevin thermostat (MDALGO = 3, gamma 50/ps): D comes out ~4x low
+    "li-langevin": Series([RunSpec("T700", 700.0, thermostat="langevin")], seed=7),
 }
 
 
@@ -114,6 +119,8 @@ def _trajectory(series: Series, spec: RunSpec, rng):
     p[:spec.hot_frames] = p_hop(2000.0)
     if spec.scf_unconverged:
         p *= 10.0
+    if spec.thermostat == "langevin":
+        p *= LANGEVIN_DAMPING
     occupied = np.zeros((n, n, n), bool)
     flat = rng.choice(n ** 3, size=series.n_li, replace=False)
     site = np.stack(np.unravel_index(flat, (n, n, n)), axis=1)
@@ -143,6 +150,10 @@ def _trajectory(series: Series, spec: RunSpec, rng):
     return li, s
 
 
+_THERMOSTAT = {"nose-hoover": "MDALGO = 2 ! Nose-Hoover\nSMASS = 1.0\n",
+               "langevin": "MDALGO = 3 ! Langevin\nLANGEVIN_GAMMA = 50 50\n"}
+
+
 def write_run(folder: Path, series: Series, spec: RunSpec, rng) -> Path:
     """Write one run of ``series`` into ``folder``; returns its XDATCAR."""
     folder.mkdir(parents=True, exist_ok=True)
@@ -154,7 +165,7 @@ def write_run(folder: Path, series: Series, spec: RunSpec, rng) -> Path:
         "SYSTEM = Li walk in S\n"
         f"IBRION = 0 ; NSW = {nsteps}\nPOTIM = {potim:g}\nNBLOCK = {nblock}\n"
         f"TEBEG = {t_set:g} ; TEEND = {t_set:g}\n"
-        "MDALGO = 2 ! Nose-Hoover\nSMASS = 1.0\nNELM = 40\nEDIFF = 1E-5\n", encoding="utf-8", newline="\n")
+        + _THERMOSTAT[spec.thermostat] + "NELM = 40\nEDIFF = 1E-5\n", encoding="utf-8", newline="\n")
     (folder / "KPOINTS").write_text("Gamma only\n0\nGamma\n1 1 1\n", encoding="utf-8", newline="\n")
 
     hot_steps = spec.hot_frames * nblock

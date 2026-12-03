@@ -118,7 +118,8 @@ def build_parser():
     ev.add_argument("--effort", default=None, help="effort for providers that have one (default: Preferences > AI)")
     ev.add_argument("--tasks", default=None, metavar="IDS", help="task ids or globs, comma-separated (e.g. 'sto-*,cu-fmax')")
     ev.add_argument("--category", default=None,
-                    help="only these categories: answer, step, view, export, code, paper (comma-separated)")
+                    help="only these categories, comma-separated (answer, step, view, export, code, notebook, "
+                         "recipe, plugin, paper, study, research, scope, negative)")
     ev.add_argument("--list", action="store_true", help="list the tasks and exit")
     ev.add_argument("--allow-code", action="store_true",
                     help="let the model run cells it wrote (also runs the 'code' tasks, which are skipped otherwise)")
@@ -134,9 +135,25 @@ def build_parser():
     ev.add_argument("--no-download", action="store_true", help="skip paper tasks whose data is not downloaded yet")
     ev.add_argument("--no-related", action="store_true",
                     help="leave out the matching steps each gui question carries (llm.related_steps off)")
+    ev.add_argument("--no-reference", action="store_true",
+                    help="baseline arm: no API reference (search_api, python_api, related steps), as a model that "
+                         "knows ewald only from its training")
+    ev.add_argument("--analysis-cells", action="store_true",
+                    help="ask with Preferences > AI > Write analysis cells on (the AI writes its reading of a result "
+                         "as a marked markdown cell)")
+    ev.add_argument("--baseline", action="store_true",
+                    help="run every task twice, without and with the API reference, and print what the reference "
+                         "adds (accuracy, tokens, code habits); --out saves both runs (FILE.json and FILE.baseline.json)")
     ev.add_argument("--context", default="gui", choices=("gui", "plain"),
                     help="gui (default): ask as the AI chat side bar does (notebook note, notebook code, answer "
                          "code blocks become cells); plain: the bare agent, as ewald ask")
+    su = sub.add_parser("setup", help="install ewald's agent skill for Claude Code, Codex or Pi (SKILL.md)")
+    su.add_argument("agents", nargs="*", default=None, choices=("claude", "codex", "pi", "all"),
+                    metavar="AGENT", help="claude (default), codex, pi or all")
+    su.add_argument("--global", dest="global_", action="store_true",
+                    help="into the home folder (every project) instead of the current project")
+    su.add_argument("--project", default=None, metavar="DIR", help="the project folder (default: the current one)")
+    su.add_argument("--force", action="store_true", help="replace a copy that differs (an older version or edited)")
     m = sub.add_parser("mcp", help="serve the analysis tools over MCP (stdio)")
     m.add_argument("input", nargs="?")
     m.add_argument("--allow-code", action="store_true")
@@ -362,6 +379,8 @@ def _run(args):
         return run(args)
     if args.cmd == "eval":
         return _eval(args)
+    if args.cmd == "setup":
+        return _setup(args)
     if args.cmd == "mcp":
         from .llm.mcp_server import serve
 
@@ -591,6 +610,18 @@ def _ai_options(args, effort: bool = True) -> dict:
     return ai
 
 
+def _setup(args):
+    from .skill_setup import AGENT_DIRS, install
+
+    chosen = args.agents or ["claude"]
+    agents = list(AGENT_DIRS) if "all" in chosen else list(dict.fromkeys(chosen))
+    for folder, what in install(agents, global_=args.global_, project=args.project, force=args.force):
+        print(f"{what}: {folder}")
+    print("The skill points the agent to `ewald api`; `ewald mcp` also serves ewald's tools to an MCP client "
+          "(Claude Code: claude mcp add ewald -- ewald mcp).")
+    return 0
+
+
 def _eval(args):
     from .llm import evals
     from .llm.eval_tasks import TASKS
@@ -615,16 +646,35 @@ def _eval(args):
         if args.price:
             model = options["model"] or options["provider"].default_model
             prices = {model: tuple(float(x) for x in args.price.split(","))}
-    try:
-        report = evals.run(tasks, agent_options=options, allow_code=args.allow_code, dry_run=args.dry_run,
-                           repeat=args.repeat, max_turns=args.max_turns, prices=prices,
-                           fetch=not args.no_download, context=args.context, related=not args.no_related, progress=lambda r: print(evals.format_result(r), flush=True))
-    except evals.FatalError as exc:
-        sys.exit(f"ewald eval: {exc}")
+    def one(reference):
+        try:
+            return evals.run(tasks, agent_options=options, allow_code=args.allow_code, dry_run=args.dry_run,
+                             repeat=args.repeat, max_turns=args.max_turns, prices=prices,
+                             fetch=not args.no_download, context=args.context, related=not args.no_related,
+                             reference=reference, analysis_cells=args.analysis_cells, progress=lambda r: print(evals.format_result(r), flush=True))
+        except evals.FatalError as exc:
+            sys.exit(f"ewald eval: {exc}")
+
+    base = None
+    if args.baseline:
+        print("baseline arm (no API reference):")
+        base = one(False)
+        print()
+        print(evals.format_summary(base))
+        print("\nwith the API reference:")
+    report = one(not args.no_reference)
     print()
     print(evals.format_summary(report))
+    if base is not None:
+        print("\nwhat the API reference adds (A: baseline, B: with it):")
+        print(evals.compare(base, report))
     if args.out:
         print("saved", evals.save(report, args.out))
+        if base is not None:
+            from pathlib import Path
+
+            out = Path(args.out)
+            print("saved", evals.save(base, out.with_name(out.stem + ".baseline" + out.suffix)))
     return 0 if report["summary"]["passed"] == report["summary"]["ran"] or not args.dry_run else 1
 
 

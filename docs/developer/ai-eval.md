@@ -6,6 +6,16 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-03: baseline arm, scope and negative tasks, code habits (D109)
+
+From a review of NVIDIA's skill eval for its ALCHEMI Toolkit agent skill (each task run with and
+without the skill, positive, negative and scope tasks, AST checks on the code the agent wrote),
+the suite gained: `--baseline` and `--no-reference` (the tasks without ewald's API reference), the
+`scope` and `negative` categories, the `study-langevin` and `plot-no-matplotlib` tasks, and three
+code counts on every task (`own_plots`, `frame_loops`, `in_place`, from `ewald.llm.evals.code_report`)
+in the summary and `--compare`. No real-model run yet; the reference solutions pass
+(`ewald eval --dry-run`).
+
 ## 2026-10-29: the atoms with the largest MSD
 
 The owner asked Ask AI, in the Li6PS5Cl example, to "draw the trajectories of the 5 Li atoms

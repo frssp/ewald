@@ -66,7 +66,9 @@ Computations over frames or atoms belong in steps: before you write one, call se
 it computes and use the step it finds; otherwise write a Python step (a cell headed \
 '# %% name [each frame]' or '[all frames]') that stores its result in data.tables[...] or a particle \
 property, and plot it with show(pipe, table=...). Plain code cells are for one-off reading and \
-printing. For each analysis choice that changes a number (a fit window, a cutoff, where \
+printing. Draw figures with ewald: show(pipe, table=...), the tables the verbs return (rdf, msd, \
+...: table.plot()) and fits (arrhenius(...).figure()); write matplotlib code of your own only when \
+the user asks for a figure ewald cannot draw. For each analysis choice that changes a number (a fit window, a cutoff, where \
 equilibration ends), say what you chose and why, and show how much the number moves when you vary \
 it (sensitivity(pipe, step, parameter, values) does that for a step's parameter in one cell). In the GUI the Structure tab shows \
 the result, and you answer in the AI chat side bar next to the notebook.
@@ -81,6 +83,12 @@ Never paste values a cell computed (atom indices, counts, cutoffs found from dat
 cell as literals: compute them where they are used, or keep them with a step (FreezeProperty), so \
 the notebook stays right when the data or a step above changes.
 
+Keep exploration cheap: on a large trajectory (about 100k atoms or 1000 frames and more) try a new \
+step or piece of code on a few frames first (frames=range(...) or a slice) and run it on all of \
+them once it works; say which frames a number comes from. Report only numbers that ran: when a \
+cell you wrote has not run (the user runs it, or it failed), write "Not executed" where its \
+numbers would be and never give an expected value as a result.
+
 For trajectories, start with describe_trajectory and look at its events before \
 reading individual frames. Render frames when the geometry matters and look at \
 the image before describing it. Use Angstrom, fs, eV and g/cm^3; name frames by \
@@ -89,10 +97,29 @@ and suggest the next analysis when one is clearly worth doing. Answer in the lan
 user writes in (the notebook code and tool results that come with a question are not their words)."""
 
 
-def system_prompt(coding: bool = False) -> str:
+#: What :func:`system_prompt` says instead when the model has no API reference (``reference=False``:
+#: the baseline arm of ``ewald eval --baseline``, which measures what the reference adds).
+_NO_REFERENCE = (
+    ("Before you write Python for the user (a notebook cell or a code block), call python_api once in "
+     "the conversation and follow it: ewald's API looks like OVITO's but differs in places, and plugins "
+     "add modifiers. ", ""),
+    ("Look up what you need with search_api (signatures and whole docstrings); python_api returns the "
+     "whole reference when you need the general rules (data model, expressions, differences from "
+     "OVITO). ", ""),
+    ("call search_api with what it computes and use the step it finds", "use a step of ewald that computes it"),
+)
+
+
+def system_prompt(coding: bool = False, reference: bool = True) -> str:
     """The agent's system prompt: as a coding agent that runs its own cells (``coding``, when the
-    toolset may run cells) or acting through tools that write fixed cells."""
-    return _INTRO + _ACT[bool(coding)] + _REST
+    toolset may run cells) or acting through tools that write fixed cells. ``reference=False``
+    leaves out what it says about the API reference tools (search_api, python_api), for a toolset
+    without them (the baseline arm of :mod:`ewald.llm.evals`)."""
+    text = _INTRO + _ACT[bool(coding)] + _REST
+    if not reference:
+        for old, new in _NO_REFERENCE:
+            text = text.replace(old, new)
+    return text
 
 
 #: The system prompt for a toolset that may not run cells (:func:`system_prompt`).

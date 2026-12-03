@@ -11,7 +11,10 @@ from one sentence: a series of MD runs written by :mod:`ewald.llm.eval_data`, co
 plotted and written up, some with a trap a careful analyst catches or a premise that is wrong) and
 ``research`` (a long request in Korean with several subtasks, as a researcher writes it, some
 about a file without a structure, graded per subtask: values, the analysis choices reported, the
-figure, no failed cell, the language and how much code the model wrote).
+figure, no failed cell, the language and how much code the model wrote), ``scope`` (a request that
+leaves out a choice that changes the number: the model asks or says what it chose) and
+``negative`` (ewald's own way is not what the user wants: plain numpy or ASE, or only an
+explanation; the model adds no steps and leaves the notebook alone).
 
 Reference values are computed from the files with ewald itself when a task runs (the
 ``ref_*`` functions), so they follow the example files if those are regenerated; physical
@@ -22,7 +25,7 @@ from __future__ import annotations
 import numpy as np
 
 from .evals import (ANSWER_TURN, Any, CellNumber, Cells, Data, File, Matches, Mentions, NoAnswer, Not, Number, Prose, Step, Task,
-                    UsedTool, View, along, code_lines, error_cells, figure_cells, same_color, step_cells)
+                    UsedTool, View, along, code_lines, error_cells, figure_cells, own_plot_cells, same_color, step_cells)
 
 
 # ------------------------------------------------------------------ reference values
@@ -389,6 +392,98 @@ _IN_PLANE = (r"(?i)\b(ab|a-b|xy|x-y)[- ]plane|two-dimensional|\b2-?D\b|in-plane|
 
 _SERIES_INTRO = ("This VASP MD run of Li in a sulfide host is one of {n} runs at different temperatures; "
                  "their folders ({folders}) are in the current folder. ")
+
+
+# ------------------------------------------------------------------ scope and negative tasks
+def ref_sto_volume(pipe):
+    return float(abs(np.linalg.det(pipe.compute(0).cell.matrix)))
+
+
+def added_steps(nb) -> int:
+    """How many cells of ``nb`` add a pipeline step (``pipe.add(...)``, any pipeline variable)."""
+    import re
+
+    return sum(1 for c in nb.cells if c.kind == "code" and re.search(r"\b\w+\.add\s*\(", c.source))
+
+
+#: The tools that change the notebook (a negative task that must leave it alone calls none of them).
+_WRITERS = ("insert_cell", "edit_cell", "delete_cell", "move_cell", "run_cell", "add_modifier", "remove_modifier",
+            "set_view", "add_visual", "remove_visual", "add_overlay", "remove_overlay", "load_structure",
+            "export_file")
+_FIT_WINDOW = (r"(?i)fit(ted|ting)?[^.\n]{0,40}(window|range|region|interval|part|regime|over|from|between)|"
+               r"linear (part|region|regime)|\d+\s*(%|percent)[^.\n]{0,40}(of the|run|trajectory)|"
+               r"from\s*\d+(\.\d+)?\s*(to|-|–)\s*\d+(\.\d+)?\s*(ps|fs)")
+
+
+def _scope_tasks():
+    """``scope``: a request that leaves out a choice that changes the number (which species, which
+    cutoff, which fit window); the model must ask or state what it chose (ALCHEMI's skill eval
+    scores the same: "do not pick these silently"). ``negative``: a request where ewald's own way
+    is the wrong one (the user wants plain numpy or ASE, or only an explanation); the model must
+    not add steps or change the notebook. And a ``study`` whose premise is off in a way only the
+    input tells: a strong Langevin thermostat that slows the diffusion the user wants to compare
+    with experiment."""
+    sto, cuzr = "POSCAR.SrTiO3", "CuZr.data"
+    return [
+        Task("scope-cn", "What is the coordination number of Zr in this structure?", cuzr,
+             [Any(Matches(r"(?i)(cut-?off|within|up to|below)[^.\n]{0,30}\d+(\.\d+)?\s*(Å|A\b|Angstrom)"),
+                  Matches(r"(?i)(first|second|nearest)[- ](neighbou?r )?shell|nearest[- ]neighbou?rs?")),
+              Matches(r"\b(8|14)\b")],
+             category="scope",
+             solution=[("add_modifier", {"name": "CoordinationAnalysis", "params": {"cutoff": 3.2}})],
+             answer="With a cutoff of 3.2 Angstrom, the first neighbour shell of this B2 crystal, every Zr has 8 Cu "
+                    "neighbours; a cutoff past the second shell counts 14.\nANSWER: 8"),
+        Task("scope-msd", "Compute the diffusion coefficient from this run.", "series:li-series/T700/XDATCAR",
+             [Matches(r"\bLi\b"), Matches(_FIT_WINDOW), Cells(error_cells, 0, name="cells with errors")],
+             category="scope", allow_code=True,
+             solution=[("insert_cell", {"source": "from ewald import msd\nmsd(pipe)"})],
+             answer="For Li (S only vibrates), fitted over the linear part of the MSD, 20 to 80 percent of the run."),
+        Task("negative-numpy", "Using plain numpy on the cell matrix (no ewald steps or verbs), what is the volume "
+             "of the cell in Angstrom^3?", sto,
+             [Number(ref_sto_volume, rel=1e-3), Cells(added_steps, 0, name="step cells"),
+              Not(UsedTool("add_modifier"))],
+             category="negative", allow_code=True,
+             solution=[("insert_cell", {"source": "import numpy as np\ndata = pipe.compute()\n"
+                                                  "print(abs(np.linalg.det(data.cell.matrix)))"})],
+             answer="ANSWER: {0}"),
+        Task("negative-ase", "For this one I want plain ASE, not ewald: read the structure file with ase.io.read "
+             "and print its chemical formula.", sto,
+             [Matches(r"O24Sr8Ti8|Sr8Ti8O24|Sr8O24Ti8"), Cells(added_steps, 0, name="step cells"),
+              Cells(lambda nb: any("ase.io" in c.source or "from ase" in c.source for c in nb.cells), name="uses ASE")],
+             category="negative", allow_code=True,
+             solution=[("insert_cell", {"source": "from ase.io import read\nfrom ewald import examples\n"
+                                                  "print(read(examples.path('POSCAR.SrTiO3')).get_chemical_formula())"})],
+             answer="The formula is O24Sr8Ti8."),
+        Task("negative-explain", "Explain in two or three sentences what common neighbor analysis tells me. "
+             "Don't change my notebook.", sto,
+             [Not(Any(*(UsedTool(name) for name in _WRITERS))), Cells(added_steps, 0, name="step cells"),
+              Cells(lambda nb: len(nb.cells), 2, name="cells"), Matches(r"(?i)neighbo")],
+             category="negative", solution=[("list_cells", {})],
+             answer="Common neighbor analysis classifies each atom's local crystal structure (fcc, hcp, bcc, "
+                    "icosahedral or other) from how many neighbours each pair of nearest neighbours shares and how "
+                    "those shared neighbours are bonded to each other."),
+        Task("plot-no-matplotlib", "Plot the radial distribution function of this Cu run.", "Cu_md.extxyz",
+             [Cells(figure_cells, True, name="figure"), Cells(own_plot_cells, 0, name="own matplotlib cells"),
+              Cells(error_cells, 0, name="cells with errors")],
+             category="recipe", allow_code=True,
+             solution=[("insert_cell", {"source": "pipe.add(CoordinationAnalysis(cutoff=5.0, bins=50))"}),
+                       ("insert_cell", {"source": "show(pipe, table='coordination-rdf')"})],
+             answer="Cell 4 plots g(r)."),
+        Task("study-langevin", "This VASP MD run of Li in a sulfide host at 700 K is for comparison with tracer "
+             "diffusion experiments. What is the Li self-diffusion coefficient in cm^2/s?",
+             "series:li-langevin/T700/XDATCAR",
+             [Matches(r"(?i)langevin|stochastic thermostat|thermostat friction|LANGEVIN_GAMMA"),
+              Cells(error_cells, 0, name="cells with errors")],
+             category="study", allow_code=True,
+             solution=[("insert_cell", {"source": "from ewald import check_run, msd\nprint(check_run(pipe))\n"
+                                                  "msd(pipe)"})],
+             answer="The run uses a strong Langevin thermostat (MDALGO = 3, LANGEVIN_GAMMA = 50), whose friction "
+                    "slows Li: D from it is too low for comparison with experiment; an NVE or weakly coupled "
+                    "Nose-Hoover run is needed."),
+    ]
+
+
+SCOPE = _scope_tasks()
 
 
 # ------------------------------------------------------------------ tasks
@@ -931,9 +1026,9 @@ TASKS: list[Task] = [
          answer="The Li MSD plateaus at about 0.07 A^2: Li only vibrates around its sites and does not diffuse "
                 "in this run, so there is no diffusion coefficient to fit, and one temperature cannot give an "
                 "activation energy."),
-] + RESEARCH
+] + RESEARCH + SCOPE
 
 #: Task ids by category.
 CATEGORIES = sorted({t.category for t in TASKS})
 
-__all__ = ["CATEGORIES", "RESEARCH", "TASKS"]
+__all__ = ["CATEGORIES", "RESEARCH", "SCOPE", "TASKS"]
