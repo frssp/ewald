@@ -40,7 +40,20 @@ Tool names are not Python: never put a tool call in a ```python block or a cell;
 code (view(pipe, ...), pipe.add(Modifier(...)), pipe = load(path)). Say which \
 cells you changed, and when something is already drawn, say which cell does it; call a cell "cell N" \
 with N counted from 1 as the user sees them (index + 1), never by its index (the chat also links the \
-cells your tools wrote)."""
+cells your tools wrote).{analysis}"""
+
+#: What the note above adds when Preferences › AI › Write analysis cells is on: the AI's reading of a
+#: result goes into the notebook next to it, marked as ALCHEMI's tutorial notebooks mark it.
+ANALYSIS_NOTE = (" When you interpret a result (a number, a figure, a check), also write your reading of it into "
+                 "the notebook as a markdown cell right under the cell that made it (insert_cell with "
+                 "kind='markdown'; edit your earlier analysis cell of the same result instead of adding another): "
+                 "start it with 🟢 when the result checks out, or ⚠️ when a value, shape or trend is wrong or "
+                 "cannot be judged, or the cell failed, and say in at most four sentences what matters, with the "
+                 "numbers compared (the value, what it is compared with, how closely they agree). Use no other "
+                 "mark; a cell that has not run yet is not a warning.")
+
+#: The marks an analysis cell starts with (:data:`ANALYSIS_NOTE`).
+ANALYSIS_MARKS = ("🟢", "⚠️")
 
 #: What the note above says about running cells (Preferences › AI › Let the AI run cells).
 RUN_CELLS_NOTE = {
@@ -67,12 +80,20 @@ MAX_NOTEBOOK = 24000  # characters of the notebook sent with a question
 _CODE_BLOCK = re.compile(r"```(?:python|py|python3)?[ \t]*\n(.*?)```", re.S)
 
 
-def notebook_system(base: str, run_cells: bool = False, code_cells: str = "insert") -> str:
+def notebook_system(base: str, run_cells: bool = False, code_cells: str = "insert",
+                    analysis_cells: bool = False) -> str:
     """``base`` (the agent's system prompt) plus the notebook note for these Preferences › AI
-    settings: ``run_cells`` (Let the AI run cells) and ``code_cells`` ('insert' or 'button')."""
+    settings: ``run_cells`` (Let the AI run cells), ``code_cells`` ('insert' or 'button') and
+    ``analysis_cells`` (Write analysis cells: :data:`ANALYSIS_NOTE`)."""
     mode = code_cells if code_cells in CODE_CELLS_NOTE else "insert"
     code = CODE_CELLS_NOTE[mode].format(run="and run" if run_cells else "not run")
-    return base + NOTEBOOK_NOTE.format(code_cells=code, run_cells=RUN_CELLS_NOTE[bool(run_cells)])
+    return base + NOTEBOOK_NOTE.format(code_cells=code, run_cells=RUN_CELLS_NOTE[bool(run_cells)],
+                                       analysis=ANALYSIS_NOTE if analysis_cells else "")
+
+
+def analysis_cells(nb) -> int:
+    """How many markdown cells of ``nb`` are AI analysis cells (start with one of :data:`ANALYSIS_MARKS`)."""
+    return sum(1 for c in nb.cells if c.kind == "markdown" and c.source.lstrip().startswith(ANALYSIS_MARKS))
 
 
 def notebook_part(code: str) -> str:
@@ -131,5 +152,5 @@ def code_blocks(text: str) -> list[str]:
     return [m.group(1).rstrip() + "\n" for m in _CODE_BLOCK.finditer(text) if m.group(1).strip()]
 
 
-__all__ = ["CODE_CELLS_NOTE", "MAX_NOTEBOOK", "NOTEBOOK_NOTE", "RUN_CELLS_NOTE", "code_blocks", "errors_part",
+__all__ = ["ANALYSIS_MARKS", "ANALYSIS_NOTE", "CODE_CELLS_NOTE", "MAX_NOTEBOOK", "NOTEBOOK_NOTE", "RUN_CELLS_NOTE", "analysis_cells", "code_blocks", "errors_part",
            "notebook_part", "notebook_system", "related_part", "view_part"]

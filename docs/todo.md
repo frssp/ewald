@@ -49,6 +49,14 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## Next
 
+- Ideas from NVIDIA ALCHEMI's coding-agent setup (D109, all in): run `ewald eval --baseline` with
+  real models (what the API reference adds, per category, and the `own_plots`, `frame_loops` and
+  `in_place` counts with and without it) and `--analysis-cells` on the study tasks, and record both
+  in docs/developer/ai-eval.md; decide whether Write analysis cells should be on by default; try
+  the agent skill (`ewald setup`) in Claude Code and Codex on the research tasks' prompts; check the
+  `ewald-alchemi` plugin on a trajectory written by nvalchemi's `ZarrData` sink on a GPU machine
+  (the cloud container has none).
+
 - ASE/pymatgen as the main tools inside steps (owner, 2026-10-29: record only): keep the pipeline
   and OVITO names, but teach the AI (llms.txt recipes) to do structure changes and crystallography
   (primitive cell, supercell, symmetry) with `to_pymatgen()`/`to_ase()` inside `@pipe.add` steps,

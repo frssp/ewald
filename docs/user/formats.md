@@ -429,3 +429,8 @@ says "Calculation finished" when the run has written the rest.
 A [reader plugin](../plugins/readers.md) adds a format without changing ewald: once it is
 installed, `import_file`, the GUI's open dialog and the AI tools all use it. A
 [writer plugin](../plugins/writers.md) does the same for `export_file` and File › Export.
+
+The Zarr stores NVIDIA ALCHEMI Toolkit (nvalchemi) writes, its batched MLIP trajectories and
+datasets, open with the `ewald-alchemi` plugin: `load("run.zarr")`, or
+`load("run.zarr", systems=S, system=k)` for system `k` of a batch of `S` simulated together
+([Plugins](../plugins/index.md)).

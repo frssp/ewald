@@ -23,9 +23,9 @@ def fake_render(monkeypatch):
 
 def test_tasks_are_well_formed():
     ids = [t.id for t in TASKS]
-    assert len(ids) == len(set(ids)) and 30 <= len(TASKS) <= 80
+    assert len(ids) == len(set(ids)) and 30 <= len(TASKS) <= 100
     assert set(CATEGORIES) == {"answer", "step", "view", "export", "code", "notebook", "recipe", "plugin", "paper", "research",
-                               "study"}
+                               "study", "scope", "negative"}
     for t in TASKS:
         assert t.checks and t.solution and t.answer, t.id
         numbers = [c for c in t.checks if isinstance(c, (evals.Number, evals.Mentions))]
@@ -350,3 +350,93 @@ def test_the_question_says_what_each_pipeline_holds(tmp_path):
     single = Notebook.from_py(f"# %%\n{IMPORTS}\n\n# %%\npipe = load({str(tmp_path / 'bands' / 'vasprun.xml')!r})\n")
     assert single.run_all()
     assert "# [pipelines" not in notebook_context(single)     # one pipeline: nothing to choose between
+
+
+# ---------------------------------------------------------------- ideas from ALCHEMI's skill eval (D-ALCHEMI)
+def _nb(*sources, markdown=()):
+    from ewald.notebook import Cell, Notebook
+
+    return Notebook([Cell(src) for src in sources] + [Cell(m, kind="markdown") for m in markdown])
+
+
+def test_code_analysers_find_the_habits_ewald_has_a_better_way_for():
+    nb = _nb("import matplotlib.pyplot as plt\nplt.plot([1, 2])",
+             "from matplotlib import pyplot\npyplot.plot([1])",
+             "show(pipe, table='coordination-rdf')",
+             "for k in range(pipe.num_frames):\n    d = pipe.compute(k)",
+             "e = [pipe.compute(k).attributes['E'] for k in range(3)]",
+             "data = pipe.compute(0)\ndata['Color'][sel] = (1, 0, 0)\ndata.positions[:, 2] += 1",
+             "data.particles['Color'] = colors\npos = data.positions.copy()\npos[0] += 1\ndata.positions = pos",
+             "%timeit pipe.compute(0)\nD[run.label] = 1.0")
+    assert evals.own_plot_cells(nb) == 2
+    assert evals.frame_compute_loops(nb) == 2
+    assert evals.in_place_writes(nb) == 2
+    assert evals.code_report(nb) == {"own_plots": 2, "frame_loops": 2, "in_place": 2}
+    assert evals.code_report(_nb("print(1)", "this is not python (")) == {"own_plots": 0, "frame_loops": 0, "in_place": 0}
+
+
+def test_every_run_reports_the_code_habits_and_compare_shows_them(tmp_path):
+    r = _play("plot-no-matplotlib", allow_code=True)
+    assert r.passed and r.code_report == {"own_plots": 0, "frame_loops": 0, "in_place": 0}
+    own = [("insert_cell", {"source": "import matplotlib.pyplot as plt\nplt.plot([0, 1], [0, 1])"})]
+    bad = _play("plot-no-matplotlib", calls=own, allow_code=True)
+    assert not bad.passed and bad.code_report["own_plots"] == 1
+    a = evals.run([next(t for t in TASKS if t.id == "sto-count")], dry_run=True, reference=False)
+    b = evals.run([next(t for t in TASKS if t.id == "sto-count")], dry_run=True)
+    assert a["meta"]["reference"] is False and "own_plots" in a["summary"]["code_report"]
+    text = evals.compare(a, b)
+    assert "baseline" in text and "own_plots" in text and "tokens" in text
+
+
+def test_the_baseline_arm_runs_without_the_api_reference():
+    from ewald.llm.agent import system_prompt
+
+    for coding in (False, True):
+        full, bare = system_prompt(coding), system_prompt(coding, reference=False)
+        assert "search_api" in full and "search_api" not in bare and "python_api" not in bare
+        assert "Not executed" in bare and "matplotlib" in bare     # the other rules stay
+    task = next(t for t in TASKS if t.id == "scope-msd")
+    client = RecordingClient(task.solution, task.answer)
+    r = evals.run_task(task, client=client, agent_options={"model": "claude-opus-5-5"}, allow_code=True,
+                       reference=False)
+    assert r.passed
+    request = client.requests[0]
+    names = {t["name"] for t in request.get("tools", [])}
+    assert names and not names & set(evals.REFERENCE_TOOLS)
+    assert "search_api" not in json.dumps(request["system"])
+    assert "Steps and functions of ewald" not in _first_text(request)     # no related steps either
+
+
+def test_scope_and_negative_tasks_fail_silent_choices_and_unwanted_steps():
+    assert _play("scope-cn", answer="Each Zr has 8 neighbours with a cutoff of 3.2 Å.").passed
+    assert not _play("scope-cn", answer="Each Zr has 8 neighbours.").passed            # the cutoff is not said
+    assert not _play("negative-numpy", calls=[("add_modifier", {"name": "CoordinationAnalysis"})],
+                     answer="ANSWER: 476.6", allow_code=True).passed
+    explained = "It tells which crystal structure each atom's neighbours form."
+    assert _play("negative-explain", answer=explained).passed
+    assert not _play("negative-explain", calls=[("insert_cell", {"source": "pipe.add(CommonNeighborAnalysis())"})],
+                     answer=explained).passed
+
+
+def test_the_langevin_study_needs_the_thermostat_named(tmp_path):
+    from ewald import load
+    from ewald.llm import eval_data
+    from ewald.runinfo import check_run
+
+    folder = eval_data.write_series("li-langevin", tmp_path)
+    check = check_run(load(str(folder / "T700" / "XDATCAR")))
+    assert check.info.thermostat == "langevin" and "langevin" in check.info.summary()
+    assert any(f.title.startswith("Stochastic thermostat") for f in check.findings)
+    assert _play("study-langevin", answer="Not executed; the Langevin thermostat slows Li.", allow_code=True).passed
+    assert not _play("study-langevin", answer="D = 1e-5 cm^2/s", allow_code=True).passed
+
+
+def test_analysis_cells_note_and_counter():
+    from ewald.llm.notebook_prompt import ANALYSIS_NOTE, analysis_cells, notebook_system
+
+    assert ANALYSIS_NOTE not in notebook_system("base")
+    on = notebook_system("base", analysis_cells=True)
+    assert ANALYSIS_NOTE in on and "🟢" in on and "⚠️" in on
+    nb = _nb("x = 1", markdown=("🟢 D agrees with the reference to 2%.", "⚠️ The fit window is too short.",
+                                "## Notes"))
+    assert analysis_cells(nb) == 2

@@ -313,7 +313,7 @@ ewald.plugin_api.PLUGIN_API = 1
 ewald.plugin_api.Pipeline = ewald.Pipeline
 ewald.plugin_api.PlotTarget(table='', values=None, columns=<factory>, xlim=None, ylim=None, data=None)
 ewald.plugin_api.Rect(x0, y0, x1, y1, fill=None, outline=None, width=1.0, radius=0.0)
-ewald.plugin_api.RunInfo(code=None, kind=None, ensemble=None, timestep=None, time_per_frame=None, temperature=None, pressure=None, steps=None, units=None, kpoints=None, parameters=<factory>, files=<factory>, notes=<factory>)
+ewald.plugin_api.RunInfo(code=None, kind=None, ensemble=None, timestep=None, time_per_frame=None, temperature=None, pressure=None, steps=None, units=None, kpoints=None, parameters=<factory>, files=<factory>, notes=<factory>, thermostat=None)
 ewald.plugin_api.RunInfo.summary()
 ewald.plugin_api.RunInfo.to_dict()
 ewald.plugin_api.SUPPORTED = frozenset({1})

@@ -24,6 +24,7 @@ are read in place, the same as the trajectory.
 | `kind` | `md`, `relax`, `static`, `neb` or `phonon`: VASP `IBRION`, `NSW`, `IMAGES`; LAMMPS `run`, `minimize`, `neb` |
 | `ensemble` | VASP `MDALGO`, `SMASS`, `ISIF`, `ANDERSEN_PROB`; LAMMPS `fix nvt/npt/nph/nve` plus thermostat fixes (`langevin`, `temp/*`) |
 | `temperature` | VASP `TEBEG`/`TEEND`; the LAMMPS thermostat's start and end |
+| `thermostat` | `nose-hoover`, `langevin`, `andersen`, `csvr`, `berendsen`, `rescale` or `gld`: VASP `MDALGO` (and `SMASS`, `ANDERSEN_PROB`); the LAMMPS thermostat fix |
 | `timestep` (fs) | VASP `POTIM`; LAMMPS `timestep` in its `units` style (default for the style when not set) |
 | `time_per_frame` (ps) | the steps between stored frames (XDATCAR: `NBLOCK`; dump: the frames' timesteps, else the `dump` interval) times the time step |
 
@@ -63,6 +64,10 @@ What it checks:
   start is past the middle of the run. `check.equilibrated` is the frame, ready for
   `start=` of the trajectory analyses;
 - the mean temperature against the thermostat target (NVT, NPT);
+- a stochastic thermostat (Langevin, Andersen, GLD): its friction or random kicks slow the atoms,
+  so diffusion coefficients and other transport from the run come out too low (several times with
+  strong coupling such as `LANGEVIN_GAMMA = 50`); an info line says so, since structure and
+  energies are fine;
 - energy drift where energy is conserved (VASP `E=`, which includes the thermostat; LAMMPS
   `TotEng` in NVE), in meV per atom per ps;
 - LAMMPS `WARNING` and `ERROR` lines in the log;

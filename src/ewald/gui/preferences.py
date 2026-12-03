@@ -78,7 +78,7 @@ LAYOUT = {
                         "llm.timeout"]),
         ("Model", ["llm.model", "llm.effort"]),
         ("Chat", ["llm.stream"]),
-        ("Notebook", ["llm.code_cells", "llm.run_cells", "llm.follow_cells", "llm.related_steps"]),
+        ("Notebook", ["llm.code_cells", "llm.run_cells", "llm.follow_cells", "llm.related_steps", "llm.analysis_cells"]),
         ("Files", ["llm.read_folders", "llm.confirm_hosts"])]),
     "Plugins": ("Where the Plugins side bar finds plugins; each plugin's own settings follow as pages.", [
         ("Catalogs", ["python.plugin_catalogs"]),

@@ -115,6 +115,13 @@ agent.ask("Add a markdown cell that explains the coordination step, then lower i
 nb.save()
 ```
 
+With Preferences › AI › **Write analysis cells** (`llm.analysis_cells`, off by default), the
+model also writes its reading of a result into the notebook: a short markdown cell right under
+the cell that made it, starting with 🟢 when the result checks out or ⚠️ when a value, shape or
+trend is wrong or cannot be judged, with the numbers compared (the value, what it was compared
+with, how closely they agree). It edits its earlier analysis cell of the same result rather than
+adding another, so the notebook keeps the reading next to the numbers it is about.
+
 `agent.ask(question, cancel=event)` stops at its next step once the `threading.Event` is set
 (the request already sent still finishes) and raises `ewald.llm.agent.Cancelled`, leaving the
 conversation as it was before the question; the AI chat's Stop button uses it.
@@ -325,7 +332,8 @@ changes (background, colors, camera, legends), for exported files, for edits to 
 user already has (change a step's cutoff, take a step out, fix a failing cell, plot the bands or the
 DOS of the step the user names in a relax/scf/bands workflow notebook where `pipe` is the
 relaxation), for recipes
-written as python_api shows them (a plot cell, an `[each frame]` step) and for plugins (the
+written as python_api shows them (a plot cell, an `[each frame]` step, a figure drawn with
+ewald rather than the model's own matplotlib code) and for plugins (the
 example `LocalComposition` modifier and the `bond_valence_sums` AI tool of `examples/plugins`,
 loaded for the task only). The `study` tasks ask for a whole study in one sentence, as "find the
 activation energy of Li diffusion from these runs" or "work out how Li diffuses and write the
@@ -334,8 +342,9 @@ up, all as notebook cells. Their runs are synthetic VASP MD series written for t
 (`ewald.llm.eval_data`: Li hopping in the ab plane of a sulfide host at a known rate) plus the LLZO
 paper data, and most hide a trap a careful analyst catches: a run that starts hot, a folder named
 T900 whose INCAR says 600 K, a run whose SCF never converged, runs that store frames at different
-intervals. Two have a wrong premise (four runs at one temperature, a run where Li does not diffuse)
-and pass only when the model says so instead of giving a number, and one asks a follow-up question
+intervals. Three have a wrong premise (four runs at one temperature, a run where Li does not diffuse, a run
+under a strong Langevin thermostat that slows the diffusion the user wants to compare with
+experiment) and pass only when the model says so instead of giving a number, and one asks a follow-up question
 ("leave the 500 K run out and redo it") that should edit the fit cell, not add a second one.
 The `research` tasks are long requests in Korean, as a researcher writes them, each with several
 subtasks: Li diffusion coefficients along x, y and z with the fit window and how much it moves, sp,
@@ -346,6 +355,15 @@ OSZICAR alone. Each result also has a score, the share of
 its checks that passed, so a long analysis that gets four of five subtasks right is told apart from
 one that gets none, and the number of code lines the model left in the notebook (without the
 import header and comments): the code a reader has to review.
+The `scope` tasks leave out a choice that changes the number ("compute the diffusion coefficient",
+"what is the coordination number of Zr"): they pass when the model says which species, cutoff or
+fit window it chose, or asks. The `negative` tasks ask for something ewald's own way is wrong for
+(plain numpy, plain ASE, an explanation with "don't change my notebook"): they pass when the
+model adds no steps and leaves the notebook alone. Every task also counts three habits in the
+notebook the model left, with AST checks on its cells: cells that draw with matplotlib
+themselves (`own_plots`), Python loops that compute the pipeline frame by frame (`frame_loops`)
+and writes into a frame's arrays in place (`in_place`). They fail only the tasks whose checks
+ask for it, but the summary and `--compare` show the counts.
 Every state check is graded twice: on the session, and again after
 the cells that ran are re-run from the top in a fresh namespace, so an answer only counts as
 reproducible when the notebook alone makes it.
@@ -367,8 +385,16 @@ ewald eval --profile local --category answer,view   # a saved connection, some c
 ewald eval --tasks 'sto-*,cu-fmax' --repeat 3       # some tasks, three times each
 ewald eval --allow-code                             # also the tasks where the model runs its cells
 ewald eval --context plain                          # the bare agent (ewald ask) instead of the chat side bar
-ewald eval --compare opus.json sonnet.json          # accuracy, cost, tasks that flipped
+ewald eval --compare opus.json sonnet.json          # accuracy, cost, tokens, habits, tasks that flipped
+ewald eval --baseline --category scope,negative     # with and without the API reference
+ewald eval --analysis-cells --category study        # with Write analysis cells on
 ```
+
+`--baseline` runs every task twice: first without ewald's API reference (no `search_api` or
+`python_api` tool, no related steps, nothing about them in the system prompt), as a model that
+knows ewald only from its training, then as usual; it prints what the reference adds (accuracy,
+tokens, code habits, the tasks that flip). `--no-reference` runs only the baseline arm. This is
+how NVIDIA measures its ALCHEMI Toolkit agent skill (each task with and without the skill).
 
 Each line shows pass or fail, tool calls and failed tool calls, tokens, cost, time and whether the
 notebook reproduces the result, with the reason for every failed check and the start of every tool
@@ -401,6 +427,23 @@ claude mcp add ewald -- ewald mcp           # register them in Claude Code
 ```
 
 ## For agents that write ewald code
+
+`ewald setup` installs ewald's agent skill, a `SKILL.md` in the Agent Skills format that Claude
+Code, Codex, Pi and other coding agents load when a task matches it:
+
+```bash
+ewald setup                  # Claude Code, this project: .claude/skills/ewald/SKILL.md
+ewald setup codex pi         # .agents/skills/ewald/SKILL.md
+ewald setup all --global     # every agent, every project (the home folder)
+```
+
+The skill tells the agent how to scope an analysis request (which species, cutoff, fit window
+and frames to ask about or state, and whether the run supports the question at all), to read the
+reference of the installed version with `ewald api`, to use ewald's steps, verbs and plots before
+its own code, to try new code on a few frames of a large trajectory first, the mistakes models
+make most with ewald, and how to report (numbers only from code that ran; "Not executed"
+otherwise). It ships with the package, so it matches the installed version; `ewald setup` again
+after an upgrade updates it, and a copy you edited is kept unless you pass `--force`.
 
 `llms.txt` in the repository root is the API reference for LLMs, the same text Ask AI reads
 through its `python_api` tool: notebook cells first (one change per cell), the data model and

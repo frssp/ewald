@@ -48,6 +48,7 @@ from the Plugins panel or with pip:
 |---|---|---|
 | `phonopy` | `ewald-phonopy` | phonopy's input with forces or force constants (`phonopy-fc`), `from_phonopy` for `phonopy.Phonopy` objects; band.yaml, VASP IBRION=5-8 OUTCARs and `PhononMode` are built in ([Phonon modes](../user/phonons.md)) |
 | `mp` | `ewald-mp` | the Materials Project with your API key (Preferences › Materials Project, kept in the keychain), installing nothing else: `load("mp:mp-149")`, `/bands`, `/dos`, `/electronic`, `/chgcar`; `/relax` with the optional mp-api (`pip install mp-api`); `search("Li-P-S", is_stable=True)`, a side bar and the read-only AI tool `mp_search` |
+| `alchemi` | `ewald-alchemi` | NVIDIA ALCHEMI Toolkit (nvalchemi) Zarr trajectories and datasets: `load("run.zarr")`, `systems=S, system=k` for one system of a batch; needs zarr, not PyTorch |
 | `plumed` | `ewald-plumed` | `Plumed`, `LoadColvar`, `FreeEnergySurface`, the `ewald_plumed.plumed` library and two AI tools ([PLUMED](../user/plumed.md)) |
 
 ```bash

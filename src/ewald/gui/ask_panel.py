@@ -83,7 +83,8 @@ def agent_from_settings(get_settings: Callable[[], object], notebook: bool = Fal
 
         settings = get_settings()
         run = run_cells(settings)
-        return notebook_system(system_prompt(coding=run), run_cells=run, code_cells=code_cells_mode(settings))
+        return notebook_system(system_prompt(coding=run), run_cells=run, code_cells=code_cells_mode(settings),
+                               analysis_cells=analysis_cells_on(settings))
 
     def assistant() -> str:
         from ..llm import providers
@@ -130,6 +131,14 @@ def related_steps(settings) -> bool:
         return bool(settings["llm.related_steps"])
     except Exception:
         return True
+
+
+def analysis_cells_on(settings) -> bool:
+    """Preferences › AI › Write analysis cells."""
+    try:
+        return bool(settings["llm.analysis_cells"])
+    except Exception:
+        return False
 
 
 def code_cells_mode(settings) -> str:

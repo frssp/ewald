@@ -112,10 +112,14 @@ def test_lammps_log_run_info(lammps_dir):
 
 def test_lammps_thermostat_and_units(tmp_path):
     info = run_info(load(write_lammps_run(tmp_path / "a", target=450)))
-    assert info.ensemble == "NVT" and info.temperature == (450.0, 450.0)
+    assert info.ensemble == "NVT" and info.temperature == (450.0, 450.0) and info.thermostat == "nose-hoover"
     assert info.time_per_frame == pytest.approx(0.2)  # 100 steps x 2 fs
-    info = run_info(load(write_lammps_run(tmp_path / "b", units="real", fix="fix 1 all nve\nfix 2 all langevin {T} {T} 100 4")))
+    pipe = load(write_lammps_run(tmp_path / "b", units="real", fix="fix 1 all nve\nfix 2 all langevin {T} {T} 100 4"))
+    info = run_info(pipe)
     assert info.ensemble == "NVT" and info.timestep == pytest.approx(0.002)  # real: fs
+    assert info.thermostat == "langevin" and "NVT (langevin)" in info.summary()
+    from ewald.runinfo import check_run
+    assert any("Stochastic thermostat" in f.title for f in check_run(pipe).findings)
     info = run_info(load(write_lammps_run(tmp_path / "c", units="lj")))
     assert info.time_per_frame is None and info.parameters["time_per_frame_tau"] == pytest.approx(0.2)
 
@@ -303,3 +307,12 @@ def test_runs_add_copies_steps(series):
     assert set(g) == set(runs.labels) and g.column() == "g(r)"
     checks = runs.check()
     assert all(c.info.kind == "md" for c in checks.values())
+
+
+def test_vasp_thermostats():
+    from ewald.runinfo import _vasp_thermostat
+
+    assert _vasp_thermostat({}) is None and _vasp_thermostat({"SMASS": 1.0}) == "nose-hoover"
+    assert _vasp_thermostat({"MDALGO": 3, "LANGEVIN_GAMMA": 10}) == "langevin"
+    assert _vasp_thermostat({"MDALGO": 1}) is None and _vasp_thermostat({"MDALGO": 1, "ANDERSEN_PROB": 0.1}) == "andersen"
+    assert _vasp_thermostat({"MDALGO": 2}) == "nose-hoover" and _vasp_thermostat({"MDALGO": 5}) == "csvr"

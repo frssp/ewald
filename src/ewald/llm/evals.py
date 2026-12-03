@@ -48,6 +48,9 @@ from .tools import Toolset
 #: Where the example plugins of a source checkout are (``Task.plugins``).
 EXAMPLE_PLUGINS = Path(__file__).resolve().parents[3] / "examples" / "plugins"
 
+#: The tools the baseline arm (``reference=False``) runs without: ewald's API reference.
+REFERENCE_TOOLS = ("search_api", "python_api")
+
 #: Appended to every task prompt, so numeric answers can be graded.
 ANSWER_HINT = ("\n\n(This question is part of an automated evaluation. Work in the notebook as usual. "
                "When the question asks for one or more values, end your answer with a single line "
@@ -468,6 +471,107 @@ def error_cells(nb) -> int:
     return sum(1 for c in nb.cells if c.kind == "code" and c.state == "error")
 
 
+# ------------------------------------------------------------------ code checks (AST)
+def _cell_trees(nb):
+    """(cell, parsed tree) of the code cells of ``nb`` that parse (magics and shell lines blanked)."""
+    import ast
+
+    for c in nb.cells:
+        if c.kind != "code":
+            continue
+        src = "\n".join("" if ln.lstrip().startswith(("%", "!")) else ln for ln in c.source.splitlines())
+        try:
+            yield c, ast.parse(src)
+        except SyntaxError:
+            continue
+
+
+def own_plot_cells(nb) -> int:
+    """How many code cells of ``nb`` draw with matplotlib themselves (import it or call ``plt.``)
+    instead of ewald's plots (show, ``table.plot()`` of a verb's table, ``fit.figure()``; for :class:`Cells`)."""
+    import ast
+
+    n = 0
+    for _c, tree in _cell_trees(nb):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import) and any(a.name.split(".")[0] in ("matplotlib", "pylab")
+                                                    for a in node.names):
+                break
+            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in ("matplotlib", "pylab"):
+                break
+            if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                    and node.value.id == "plt"):
+                break
+        else:
+            continue
+        n += 1
+    return n
+
+
+def frame_compute_loops(nb) -> int:
+    """How many ``for``/``while`` loops in the code cells of ``nb`` call ``.compute(`` in their body:
+    a pipeline computed frame by frame in Python, where an ``[all frames]`` step or a verb reads the
+    frames once (for :class:`Cells`)."""
+    import ast
+
+    n = 0
+    for _c, tree in _cell_trees(nb):
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.For, ast.While)):
+                parts = node.body
+            elif isinstance(node, (ast.ListComp, ast.GeneratorExp, ast.SetComp)):
+                parts = [node.elt]
+            elif isinstance(node, ast.DictComp):
+                parts = [node.key, node.value]
+            else:
+                continue
+            if any(isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute) and sub.func.attr == "compute"
+                   for part in parts for sub in ast.walk(part)):
+                n += 1
+    return n
+
+
+_DATA_ARRAY = re.compile(r"\bdata\b|\.(particles|positions|bonds)\b")
+
+
+def in_place_writes(nb) -> int:
+    """How many statements in the code cells of ``nb`` write into an array of a ``DataCollection``
+    in place (``data.particles["Color"][sel] = ...``, ``data.positions[:, 2] += 1``), which changes
+    the cached source frame for every later step (for :class:`Cells`)."""
+    import ast
+
+    n = 0
+    for _c, tree in _cell_trees(nb):
+        for node in ast.walk(tree):
+            targets = (node.targets if isinstance(node, ast.Assign) else
+                       [node.target] if isinstance(node, ast.AugAssign) else [])
+            for t in targets:
+                if isinstance(t, ast.Subscript) and _DATA_ARRAY.search(ast.unparse(t.value)):
+                    # data.particles["Name"] = new_array assigns a property: that is the allowed way
+                    if isinstance(node, ast.Assign) and isinstance(t.value, ast.Attribute) and \
+                            t.value.attr in ("particles", "tables", "attributes", "surfaces"):
+                        continue
+                    n += 1
+    return n
+
+
+#: The code analysers every task reports (``TaskResult.code_report``), as ALCHEMI's skill eval
+#: reports its machine checks on every trial: how often a model falls back to habits ewald has a
+#: better way for. A task fails on them only where its checks say so.
+CODE_ANALYSERS = {"own_plots": own_plot_cells, "frame_loops": frame_compute_loops, "in_place": in_place_writes}
+
+
+def code_report(nb) -> dict:
+    """:data:`CODE_ANALYSERS` over the notebook ``nb``: {name: count}."""
+    out = {}
+    for name, fn in CODE_ANALYSERS.items():
+        try:
+            out[name] = int(fn(nb))
+        except Exception:      # an analyser must not fail a task
+            out[name] = -1
+    return out
+
+
 @dataclass
 class Any(Check):
     """At least one of ``checks`` passes."""
@@ -654,6 +758,7 @@ class TaskResult:
     checks: list = field(default_factory=list)     # [label, ok, detail]
     score: float | None = None     # share of the checks passed (subtasks of a long analysis)
     code_lines: int = 0            # non-blank, non-comment lines of code cells the model left
+    code_report: dict = field(default_factory=dict)   # CODE_ANALYSERS counts over the notebook left
     reproducible: bool | None = None
     reproduce_detail: str = ""
     tool_calls: int = 0
@@ -814,16 +919,21 @@ _FATAL = ("AuthenticationError", "PermissionDeniedError", "NotFoundError", "Impo
 def run_task(task: Task, *, agent_options: dict | None = None, client=None, allow_code: bool = False,
              dry_run: bool = False, max_turns: int = 30, prices: dict | None = None,
              fetch: bool = True, on_event: Callable | None = None, context: str = "gui",
-             related: bool = True) -> TaskResult:
+             related: bool = True, reference: bool = True, analysis_cells: bool = False) -> TaskResult:
     """Run one task with the model in ``agent_options`` (``provider``, ``model``, ``effort``,
     ``base_url``: what :func:`ewald.llm.providers.from_settings` returns) or ``client``, or the
     task's reference solution with ``dry_run``; grade it. ``context`` is 'gui' (as the AI chat
     side bar asks) or 'plain' (the bare agent); see the module docstring. ``related`` adds the
-    matching steps to each 'gui' question, as Preferences › AI › Show the AI related steps does."""
+    matching steps to each 'gui' question, as Preferences › AI › Show the AI related steps does.
+    ``reference=False`` is the baseline arm: no API reference (the search_api and python_api tools,
+    the related steps and what the system prompt says about them), as a model that only knows ewald
+    from its training; comparing it with the normal run shows what the reference adds.
+    ``analysis_cells`` turns on Preferences › AI › Write analysis cells for a 'gui' run."""
     from .agent import Agent, system_prompt
 
     if context not in ("gui", "plain"):
         raise ValueError(f"context is 'gui' or 'plain', not {context!r}")
+    with_reference = reference      # the name `reference` is the reference pipeline below
 
     result = TaskResult(task.id, task.category, None)
     if task.allow_code and not (allow_code or dry_run):
@@ -855,6 +965,10 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
         loaded_plugins = _load_plugins(task.plugins)
         # the reference solutions are ours, so a dry run may run their cells
         ts = Toolset(allow_code=allow_code or (dry_run and task.allow_code), workdir=workdir)
+        if not with_reference:
+            for name in REFERENCE_TOOLS:
+                ts.tools.pop(name, None)
+            related = False
         loaded = ts.call("load_structure", {"path": str(path)})
         if loaded.is_error:
             raise RuntimeError(f"could not load {path}: {loaded.content}")
@@ -892,10 +1006,10 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
             if on_event:
                 on_event(kind, payload)
 
-        question, system = task.prompt + ANSWER_HINT, system_prompt(ts.coding)
+        question, system = task.prompt + ANSWER_HINT, system_prompt(ts.coding, reference=with_reference)
         if context == "gui":
             question, system = (_gui_question(ts, question, task.prompt if related else ""),
-                                notebook_system(system_prompt(ts.coding), run_cells=ts.allow_code))
+                                notebook_system(system, run_cells=ts.allow_code, analysis_cells=analysis_cells))
         agent = Agent(ts, client=meter, max_turns=max_turns, on_event=event, system=system,
                       fallbacks=not dry_run and options.get("fallbacks", True),
                       **{k: v for k, v in options.items() if k in ("provider", "model", "effort")})
@@ -924,6 +1038,7 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
         result.passed = all(ok for _, ok, _ in result.checks)
         result.score = round(sum(ok for _, ok, _ in result.checks) / len(result.checks), 4) if result.checks else None
         result.code_lines = code_lines(ts.notebook) if ts.notebook is not None else 0
+        result.code_report = code_report(ts.notebook) if ts.notebook is not None else {}
 
         state = [c for c in task.checks if c.state]
         if task.reproducible and state and ts.notebook is not None:
@@ -1037,9 +1152,10 @@ def _grade(check: Check, outcome: Outcome) -> tuple[bool, str]:
 def run(tasks: list[Task] | None = None, *, agent_options: dict | None = None, client=None,
         allow_code: bool = False, dry_run: bool = False, repeat: int = 1, max_turns: int = 30,
         prices: dict | None = None, fetch: bool = True, progress: Callable | None = None,
-        context: str = "gui", related: bool = True) -> dict:
+        context: str = "gui", related: bool = True, reference: bool = True, analysis_cells: bool = False) -> dict:
     """Run ``tasks`` (default: every built-in one) ``repeat`` times; returns the report
-    (:func:`summarize` plus every :class:`TaskResult`), ready for :func:`save`."""
+    (:func:`summarize` plus every :class:`TaskResult`), ready for :func:`save`. ``reference=False``
+    runs the baseline arm (:func:`run_task`)."""
     import ewald
 
     from .eval_tasks import TASKS
@@ -1052,7 +1168,8 @@ def run(tasks: list[Task] | None = None, *, agent_options: dict | None = None, c
     for r in range(repeat):
         for task in tasks:
             res = run_task(task, agent_options=options, client=client, allow_code=allow_code, dry_run=dry_run,
-                           max_turns=max_turns, prices=prices, fetch=fetch, context=context, related=related)
+                           max_turns=max_turns, prices=prices, fetch=fetch, context=context, related=related,
+                           reference=reference, analysis_cells=analysis_cells)
             res_dict = asdict(res)
             res_dict["repeat"] = r
             results.append(res_dict)
@@ -1061,6 +1178,7 @@ def run(tasks: list[Task] | None = None, *, agent_options: dict | None = None, c
     meta = {"provider": "solution" if dry_run else getattr(provider, "name", provider) or "anthropic",
             "model": "solution" if dry_run else (model or getattr(provider, "default_model", None)),
             "effort": options.get("effort"), "allow_code": allow_code, "repeat": repeat, "context": context,
+            "reference": reference, "analysis_cells": analysis_cells,
             "ewald": getattr(ewald, "__version__", "?"), "commit": _commit(),
             "date": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
     return {"meta": meta, "summary": summarize(results), "results": results}
@@ -1102,6 +1220,7 @@ def summarize(results: list[dict]) -> dict:
                             "score": round(sum(v[2]) / len(v[2]), 4) if v[2] else None}
                         for k, v in sorted(cats.items())},
         "code_lines": sum(r.get("code_lines", 0) for r in ran),
+        "code_report": {k: sum(max(0, r.get("code_report", {}).get(k, 0)) for r in ran) for k in CODE_ANALYSERS},
         "tool_calls": sum(r["tool_calls"] for r in ran),
         "tool_calls_per_task": round(sum(r["tool_calls"] for r in ran) / len(ran), 2) if ran else None,
         "tool_errors": sum(r["tool_errors"] for r in ran),
@@ -1148,7 +1267,8 @@ def format_summary(report: dict) -> str:
     s, m = report["summary"], report["meta"]
     acc = f"{100 * s['accuracy']:.1f}%" if s["accuracy"] is not None else "-"
     rep = f"{100 * s['reproducible']:.1f}%" if s["reproducible"] is not None else "-"
-    lines = [f"{m['provider']} / {m['model']}" + (f" (effort {m['effort']})" if m.get("effort") else ""),
+    lines = [f"{m['provider']} / {m['model']}" + (f" (effort {m['effort']})" if m.get("effort") else "")
+             + ("" if m.get("reference", True) else ", baseline: no API reference"),
              f"accuracy {acc}: {s['passed']}/{s['ran']} passed, {s['skipped']} skipped, {s['errors']} errors; "
              f"reproducible {rep}" + (f"; subtasks {100 * s['score']:.1f}%" if s.get("score") is not None else ""),
              f"tool calls {s['tool_calls']} ({s['tool_calls_per_task']} per task, {s['tool_errors']} errors), "
@@ -1161,8 +1281,18 @@ def format_summary(report: dict) -> str:
                  f"{k} {v['passed']}/{v['ran']}" + (f" ({100 * v['score']:.0f}% of subtasks)"
                                                     if v.get("score") is not None and v["passed"] < v["ran"] else "")
                  for k, v in s["by_category"].items()),
-             f"code the model wrote: {s.get('code_lines', 0)} lines"]
+             f"code the model wrote: {s.get('code_lines', 0)} lines"
+             + ("; " + ", ".join(f"{k} {v}" for k, v in s["code_report"].items()) if s.get("code_report") else "")]
     return "\n".join(lines)
+
+
+def _total_tokens(summary: dict) -> int:
+    """Every token of a run, cache reads and writes included (as ALCHEMI's skill benchmark counts)."""
+    return sum(summary.get("tokens", {}).get(k, 0) for k in ("input", "output", "cache_read", "cache_write"))
+
+
+def _change(a, b) -> str:
+    return f" ({100 * (b - a) / a:+.1f}%)" if a else ""
 
 
 def compare(a: dict, b: dict) -> str:
@@ -1182,7 +1312,8 @@ def compare(a: dict, b: dict) -> str:
     ra, rb = rate(a), rate(b)
 
     def name(rep):
-        return f"{rep['meta']['provider']}/{rep['meta']['model']} ({rep['meta'].get('commit') or '?'})"
+        arm = "" if rep["meta"].get("reference", True) else ", baseline"
+        return f"{rep['meta']['provider']}/{rep['meta']['model']} ({rep['meta'].get('commit') or '?'}{arm})"
 
     def pct(x):
         return "-" if x is None else f"{100 * x:.1f}%"
@@ -1192,10 +1323,13 @@ def compare(a: dict, b: dict) -> str:
              f"subtasks      {pct(sa.get('score')):>8} -> {pct(sb.get('score')):>8}",
              f"reproducible  {pct(sa['reproducible']):>8} -> {pct(sb['reproducible']):>8}",
              f"code lines    {sa.get('code_lines', '-')!s:>8} -> {sb.get('code_lines', '-')!s:>8}",
+             *(f"{k:<14}{sa.get('code_report', {}).get(k, '-')!s:>8} -> {sb.get('code_report', {}).get(k, '-')!s:>8}"
+               for k in CODE_ANALYSERS),
              f"tools/task    {sa['tool_calls_per_task']!s:>8} -> {sb['tool_calls_per_task']!s:>8}",
              f"tool errors   {sa['tool_errors']:>8} -> {sb['tool_errors']:>8}",
              "cost          " + (f"${sa['cost']:.2f}" if sa["cost"] is not None else "-").rjust(8) + " -> "
-             + (f"${sb['cost']:.2f}" if sb["cost"] is not None else "-").rjust(8)]
+             + (f"${sb['cost']:.2f}" if sb["cost"] is not None else "-").rjust(8),
+             f"tokens        {_total_tokens(sa):>8} -> {_total_tokens(sb):>8}" + _change(_total_tokens(sa), _total_tokens(sb))]
     fixed = sorted(k for k in ra.keys() & rb.keys() if ra[k] < 0.5 <= rb[k])
     broke = sorted(k for k in ra.keys() & rb.keys() if rb[k] < 0.5 <= ra[k])
     if fixed:
@@ -1208,7 +1342,8 @@ def compare(a: dict, b: dict) -> str:
     return "\n".join(lines)
 
 
-__all__ = ["ANSWER_HINT", "EXAMPLE_PLUGINS", "PRICES", "Any", "CellNumber", "Cells", "Check", "Data", "File",
+__all__ = ["ANSWER_HINT", "CODE_ANALYSERS", "EXAMPLE_PLUGINS", "PRICES", "REFERENCE_TOOLS", "Any", "CellNumber", "Cells", "Check", "Data", "File",
            "Matches", "Number", "Outcome", "SolutionClient", "Step", "Task", "TaskResult", "UsageMeter", "UsedTool",
-           "View", "along", "answer_values", "code_lines", "compare", "cost", "error_cells", "format_result", "format_summary",
+           "View", "along", "answer_values", "code_lines", "code_report", "frame_compute_loops", "in_place_writes",
+           "own_plot_cells", "compare", "cost", "error_cells", "format_result", "format_summary",
            "load", "reproduce", "run", "run_task", "same_color", "save", "select", "step_cells", "summarize"]
