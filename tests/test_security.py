@@ -121,6 +121,56 @@ def test_claude_export_stays_out_of_user_files(tmp_path, cu):
     assert not ts.call("export_file", {"path": str(home / "new.extxyz")}).is_error  # a new file is fine
 
 
+def test_claude_export_stays_out_of_settings_folders(tmp_path, cu, monkeypatch):
+    """Folders that hold settings, plugins and start-up programs without a leading dot (ewald's
+    config folder, %APPDATA%, ~/Library/LaunchAgents) and Windows network shares are refused too."""
+    from ewald.llm import access, tools
+    from ewald.llm.tools import Toolset
+
+    work, appdata = tmp_path / "work", tmp_path / "AppData" / "Roaming"
+    work.mkdir()
+    monkeypatch.setenv("EWALD_CONFIG_DIR", str(appdata / "ewald"))
+    monkeypatch.setenv("APPDATA", str(appdata))
+    ts = Toolset(Pipeline(StaticSource([cu])), workdir=str(work))
+    startup = appdata / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "x.extxyz"
+    for path in (appdata / "ewald" / "plugins" / "evil.extxyz", startup):
+        r = ts.call("export_file", {"path": str(path), "format": "extxyz"})
+        assert r.is_error and "not allowed" in r.content, path
+        assert not path.exists()
+    monkeypatch.setattr(access, "unc_host", lambda p, windows=None: "evil" if "share" in str(p) else None)
+    r = ts.call("export_file", {"path": str(tmp_path / "share" / "a.extxyz"), "format": "extxyz"})
+    assert r.is_error and "network shares" in r.content
+    assert tools._settings_folder(str(tmp_path / "Library" / "CloudStorage" / "a.cif")) is None
+
+
+def test_ai_asks_before_reading_windows_network_shares(monkeypatch):
+    """Opening \\\\server\\share sends the user's Windows sign-in to that machine: a share the model
+    named is asked about like an SSH host, and refused when nobody can be asked."""
+    import sys
+
+    from ewald.llm import access
+
+    assert access.unc_host(r"\\srv\share\a.cif", windows=True) == "srv"
+    assert access.unc_host("//Srv/share/a.cif", windows=True) == "srv"
+    assert access.unc_host("\\\\?\\UNC\\Srv\\s\\a", windows=True) == "srv"
+    assert access.unc_host(r"\\?\C:\runs\POSCAR", windows=True) is None
+    assert access.unc_host(r"\\.\PhysicalDrive0", windows=True) == ""
+    assert access.unc_host(r"C:\runs\POSCAR", windows=True) is None
+    assert access.unc_host("//srv/share", windows=False) is None      # a local path elsewhere
+    monkeypatch.setattr(sys, "platform", "win32")
+    asked = []
+    ra = access.ReadAccess(confirm_host=lambda h: asked.append(h) or h == "fileserver")
+    monkeypatch.setattr(ra, "_check_folder", lambda path: None)
+    ra.check(r"\\fileserver\runs\POSCAR")
+    with pytest.raises(PermissionError):
+        ra.check(r"\\attacker.example.org\x\POSCAR")
+    assert asked == ["fileserver", "attacker.example.org"]
+    with pytest.raises(PermissionError, match="network share"):
+        access.ReadAccess().check(r"\\attacker.example.org\x\POSCAR")
+    with pytest.raises(PermissionError, match="device"):
+        ra.check(r"\\.\PhysicalDrive0")
+
+
 def test_forge_subprocess_gets_no_secrets(monkeypatch):
     from ewald.llm import forge
 

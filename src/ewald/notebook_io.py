@@ -347,6 +347,19 @@ def read_manifest(path) -> dict:
         return json.loads(z.read(MANIFEST_NAME))
 
 
+#: Bytes an ``.ewd`` may unpack to (its data, plugins and figures); a larger one is refused.
+MAX_UNPACKED = 8 << 30
+
+
+def member_path(name: str) -> Path:
+    """Where zip member ``name`` (``/`` separated) is unpacked, relative to the bundle folder: each
+    part made a valid name on every platform (:func:`ewald.io.remote.local_name`), so an ``.ewd``
+    saved on Linux or macOS with ``a:b.xyz`` in it opens on Windows too."""
+    from .io.remote import local_name
+
+    return Path(*(local_name(part) for part in name.split("/") if part))
+
+
 def bundle_dir_for(path) -> Path:
     """Where an ``.ewd`` file is unpacked: the config cache, one folder per file content."""
     from .settings import config_dir
@@ -384,13 +397,19 @@ def load_ewd(path, cls=None, trusted: bool | None = None, **kwargs):
                 chat_warning = ["the saved AI chat could not be read"]
         bundle = bundle_dir_for(path)
         if not bundle.exists():
+            members = [z.getinfo(n) for n in names
+                       if n.startswith(("data/", "plugins/", "figures/")) and not n.endswith("/")]
+            size = sum(info.file_size for info in members)
+            if size > MAX_UNPACKED:
+                raise ValueError(f"{path} would unpack to {size / 1e9:.1f} GB of files, more than the "
+                                 f"{MAX_UNPACKED / 1e9:.0f} GB an .ewd may hold")
             tmp = bundle.with_name(bundle.name + ".part")
             shutil.rmtree(tmp, ignore_errors=True)
-            for name in names:
-                if name.startswith(("data/", "plugins/", "figures/")) and not name.endswith("/"):
-                    target = tmp / name
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(z.read(name))
+            for info in members:
+                target = tmp / member_path(info.filename)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as src, open(target, "wb") as dst:   # streamed: no file whole in memory
+                    shutil.copyfileobj(src, dst, 1 << 20)
             tmp.mkdir(parents=True, exist_ok=True)
             fileops.replace(tmp, bundle)
     nb.bundle_dir = str(bundle)
@@ -461,7 +480,7 @@ def check_data(manifest: dict, base: str, bundle: Path) -> list[str]:
         if os.path.isfile(local):
             if fingerprint(local) != entry.get("fingerprint"):
                 found.append(f"{rel} changed since the notebook was saved")
-        elif entry.get("bundled") and (bundle / entry["bundled"]).is_file():
+        elif entry.get("bundled") and (bundle / member_path(entry["bundled"])).is_file():
             found.append(f"{rel} not found next to the notebook: using the copy saved in it")
         else:
             found.append(f"{rel} not found ({entry.get('size', 0) / 1e6:.1f} MB, not saved in the notebook)")
@@ -500,7 +519,7 @@ def load_bundled_plugins(nb) -> list[str]:
         f = entry.get("file")
         if not f or entry.get("id") in have:
             continue
-        names += registry.load_plugin_file(Path(nb.bundle_dir) / f)
+        names += registry.load_plugin_file(Path(nb.bundle_dir) / member_path(f))
     return names
 
 

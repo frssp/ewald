@@ -737,10 +737,15 @@ class NotebookView(QtWidgets.QWidget):
         if name == nb.pipeline_name or not isinstance(other, Pipeline) or other is nb.pipeline:
             return self.data, nb.pipeline
         frame = getattr(self.window(), "frame", 0) or 0
-        try:
-            return other.compute(max(0, min(frame, other.num_frames - 1))), other
-        except Exception:  # noqa: BLE001 - a pipeline that cannot compute shows an empty plot
-            return None, other
+        from .compute import pipeline_free
+
+        with pipeline_free(other, timeout=0.2) as free:
+            if not free:   # a running cell computes it: drawn when the run ends, not after a freeze
+                return None, other
+            try:
+                return other.compute(max(0, min(frame, other.num_frames - 1))), other
+            except Exception:  # noqa: BLE001 - a pipeline that cannot compute shows an empty plot
+                return None, other
 
     def _show_file(self, on):
         if on:

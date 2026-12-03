@@ -519,12 +519,15 @@ class FilesMixin:
             if answer == QtWidgets.QMessageBox.Cancel:
                 return
             all_frames = answer == QtWidgets.QMessageBox.Yes
+        source = self.pipeline if all_frames else self.data
         try:
-            with busy(self.message, f"Writing {os.path.basename(path)}…"):
-                if all_frames:
-                    export_file(self.pipeline, path, format=fmt)
-                else:
-                    export_file(self.data, path, format=fmt)
+            # on a worker with Cancel: all frames of a big trajectory take a while, and a running
+            # cell holds the pipeline until it ends
+            wait_for(lambda: export_file(source, path, format=fmt), f"Writing {os.path.basename(path)}…",
+                     self, say=self.message)
+        except Cancelled:
+            self.message(f"Stopped waiting for {path}; it is still written in the background", warning=True)
+            return
         except Exception as exc:
             QtWidgets.QMessageBox.critical(self, "Export failed", f"{path}\n\n{exc}")
             return
@@ -549,6 +552,12 @@ class FilesMixin:
         kw.update(page.render_kwargs(movie=True))
         w, h = kw.pop("size")
         frames = range(0, self.pipeline.num_frames, self.timeline.stride.value())
+        from .compute import BUSY_MESSAGE, pipeline_free
+
+        with pipeline_free(self.pipeline) as free:   # frames are computed here, on the GUI thread
+            if not free:
+                self.message(BUSY_MESSAGE, warning=True)
+                return None
         dlg = QtWidgets.QProgressDialog(f"Rendering {os.path.basename(path)}…", "Cancel", 0, len(frames), self)
         dlg.setWindowModality(QtCore.Qt.WindowModal)
         dlg.setMinimumDuration(0)

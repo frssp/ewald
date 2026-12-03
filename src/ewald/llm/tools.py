@@ -1003,6 +1003,14 @@ class Toolset:
                 # never replace the user's files or write into ~/.ssh, ~/.config, ...
                 if any(part.startswith(".") for part in pathlib.PurePath(target).parts[1:]):
                     raise PermissionError(f"{target}: writing into hidden folders or files is not allowed")
+                from .access import unc_host
+
+                if unc_host(target) is not None:   # a share: the write would sign in to that machine
+                    raise PermissionError(f"{target}: the AI does not write to network shares or devices")
+                protected = _settings_folder(target)
+                if protected:
+                    raise PermissionError(f"{target}: writing into {protected} (settings, plugins, start-up "
+                                          "programs) is not allowed")
                 if os.path.exists(target):
                     raise FileExistsError(f"{target} exists; files outside the work dir {work} are never replaced")
             elif os.path.exists(target) and not overwrite:
@@ -1168,7 +1176,8 @@ class Toolset:
             pipe = nb.pipeline if nb is not None else None
             if pipe is None:
                 return None
-            return (nb, pipe, list(pipe.modifiers), pipe.view.copy(), _view_sources(nb))
+            return (nb, pipe, list(pipe.modifiers), pipe.view.copy(), _view_sources(nb),
+                    {id(m): _settings_of(m) for m in pipe.modifiers}, _cell_runs(nb))
 
         return self.notebook_access.call(op)   # the GUI's notebook is read on the GUI thread
 
@@ -1176,8 +1185,9 @@ class Toolset:
         """Undo what a plugin tool changed without a cell (the AI changes results only through
         cells): modifiers that no cell added are taken out again, modifiers taken out while their
         cell is still there are put back, and view settings changed while no view cell changed go
-        back. Returns what was undone (empty when the tool kept to cells)."""
-        nb, pipe, mods, view, view_cells = before
+        back, and so do the settings of steps (parameters, on/off) changed while no cell ran or
+        changed. Returns what was undone (empty when the tool kept to cells)."""
+        nb, pipe, mods, view, view_cells, settings, runs = before
 
         def op():
             if self.notebook is not nb or nb.pipeline is not pipe:
@@ -1192,6 +1202,19 @@ class Toolset:
                 pipe.modifiers.insert(min(k, len(pipe.modifiers)), m)
             if stray or lost:
                 undone.append("the pipeline (" + ", ".join(m.name for m in stray + [m for _, m in lost]) + ")")
+            if _cell_runs(nb) == runs:   # no cell ran: a changed step setting was set by hand
+                edited = []
+                for m in pipe.modifiers:
+                    old = settings.get(id(m))
+                    if old is None:
+                        continue
+                    changed = [k for k, v in old.items() if _setting_changed(v, _settings_of(m).get(k, _MISSING))]
+                    for k in changed:
+                        setattr(m, k, old[k])
+                    if changed:
+                        edited.append(f"{m.name} ({', '.join(changed)})")
+                if edited:
+                    undone.append("step settings: " + "; ".join(edited))
             if pipe.view.changed() != view.changed() and _view_sources(nb) == view_cells:
                 pipe.view = view
                 undone.append("the view")
@@ -1258,6 +1281,63 @@ def _last_binding(nb: Notebook) -> int:
     """Index of the last code cell that assigns the pipeline (-1 when none does)."""
     return max((k for k, c in enumerate(nb.cells) if c.kind == "code" and _binds(c.source, nb.pipeline_name)),
                default=-1)
+
+
+_MISSING = object()
+
+
+def _app_folders() -> list[str]:
+    """Folders that hold settings, plugins and programs that start by themselves: ewald's config
+    folder, and the per-user application data folders of each platform (``%APPDATA%`` holds the
+    Windows Startup folder; ``~/Library/LaunchAgents`` starts programs on macOS). Not hidden by a leading dot, so
+    the hidden-folder rule alone missed them."""
+    from ..settings import config_dir
+
+    home = pathlib.Path.home()
+    library = home / "Library"   # not all of it: cloud folders (Dropbox, iCloud) live there too
+    folders = [config_dir(), home / "AppData", library / "LaunchAgents", library / "Application Support",
+               library / "Preferences"]
+    folders += [pathlib.Path(os.environ[k]) for k in ("APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "XDG_CONFIG_HOME",
+                                                       "XDG_DATA_HOME") if os.environ.get(k)]
+    return [os.path.normcase(os.path.realpath(f)) for f in folders]
+
+
+def _settings_folder(target: str) -> str | None:
+    """The protected folder (:func:`_app_folders`) that ``target`` lies in, else None."""
+    full = os.path.normcase(os.path.realpath(target))
+    for folder in _app_folders():
+        try:
+            if os.path.commonpath([full, folder]) == folder:
+                return folder
+        except ValueError:   # another drive on Windows
+            continue
+    return None
+
+
+def _settings_of(modifier) -> dict:
+    """A step's settings as a plugin tool could change them: its parameters and whether it is on."""
+    try:
+        values = dict(modifier.parameters())
+    except Exception:  # noqa: BLE001 - a plugin step whose parameters() fails: compare on/off only
+        values = {}
+    values["enabled"] = modifier.enabled
+    return values
+
+
+def _setting_changed(old, new) -> bool:
+    if old is new:
+        return False
+    try:
+        if isinstance(old, np.ndarray) or isinstance(new, np.ndarray):
+            return not np.array_equal(old, new)
+        return bool(old != new)
+    except Exception:  # noqa: BLE001 - values that cannot be compared count as changed
+        return True
+
+
+def _cell_runs(nb: Notebook) -> list:
+    """Which cells there are, what they hold and how often they ran: changes when any cell runs."""
+    return [(c.id, c.count, c.source, c.state) for c in nb.cells]
 
 
 def _view_sources(nb: Notebook) -> list[str]:

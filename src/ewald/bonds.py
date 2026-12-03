@@ -13,6 +13,8 @@ from collections import OrderedDict
 
 import numpy as np
 
+from .numba_guard import guarded
+
 
 class Bonds:
     """Per-bond properties, keyed by OVITO names: 'Topology' (M x 2 particle indices),
@@ -390,6 +392,7 @@ try:
         for k in numba.prange(m):
             out[k] = (abs(end[k, 0] - end[m + k, 0]) < tol and abs(end[k, 1] - end[m + k, 1]) < tol
                       and abs(end[k, 2] - end[m + k, 2]) < tol)
+    _meet_numba = guarded(_meet_numba)   # workqueue layer: never two parallel kernels at once
 
     @numba.njit(parallel=True, cache=True, nogil=True)
     def _segments_numba(pos, i, j, d, colors, own, use_own, start, end, rgb):  # pragma: no cover - compiled
@@ -404,5 +407,6 @@ try:
                 end[m + k, c] = pos[b, c] - h
                 rgb[k, c] = own[k, c] if use_own else colors[a, c]
                 rgb[m + k, c] = own[k, c] if use_own else colors[b, c]
+    _segments_numba = guarded(_segments_numba)   # workqueue layer: never two parallel kernels at once
 except ImportError:  # pragma: no cover - numba is a core dependency
     _segments_numba = _meet_numba = None

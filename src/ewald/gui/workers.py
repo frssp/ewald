@@ -25,6 +25,16 @@ def detach(thread: QtCore.QThread) -> QtCore.QThread:
     return thread
 
 
+def hold(thread: QtCore.QThread) -> QtCore.QThread:
+    """Keep an already started ``thread`` alive until it has finished, as :func:`detach` does."""
+    _RUNNING.add(thread)
+    ref = weakref.ref(thread)
+    thread.finished.connect(lambda: _reap(ref))
+    if thread.isFinished():   # it ended before the connection was made
+        _reap(ref)
+    return thread
+
+
 def _reap(ref):
     thread = ref()
     if thread is None:
@@ -46,12 +56,39 @@ def alive(obj: QtCore.QObject) -> bool:
     return True
 
 
+_closing = False
+
+
+def closing() -> bool:
+    """True once the main window has started to close: a worker must not make a blocking call
+    into the GUI thread any more (its event loop is ending, so the call would never return)."""
+    return _closing
+
+
+def set_closing(on: bool = True) -> None:
+    global _closing
+    _closing = bool(on)
+
+
 def wait_all(msecs: int = 10000) -> bool:
     """Wait for the detached threads and the global thread pool before the process exits:
-    exiting under a running thread is an access violation on Windows. False on timeout."""
+    exiting under a running thread is an access violation on Windows. False on timeout.
+
+    Events are processed meanwhile, so a worker blocked in a call to the GUI thread (an AI
+    chat's notebook tool, a ``BlockingQueuedConnection``) gets its answer and can end."""
     deadline = QtCore.QDeadlineTimer(msecs)
-    ok = all(t.wait(deadline) for t in list(_RUNNING) if alive(t))
-    return QtCore.QThreadPool.globalInstance().waitForDone(max(0, deadline.remainingTime())) and ok
+    pool = QtCore.QThreadPool.globalInstance()
+    while True:
+        threads = [t for t in list(_RUNNING) if alive(t) and t.isRunning()]
+        if not threads and pool.activeThreadCount() == 0:
+            return True
+        if deadline.hasExpired():
+            return False
+        QtCore.QCoreApplication.processEvents(QtCore.QEventLoop.ExcludeUserInputEvents, 20)
+        if threads:
+            threads[0].wait(20)
+        else:
+            pool.waitForDone(20)
 
 
 def running() -> int:

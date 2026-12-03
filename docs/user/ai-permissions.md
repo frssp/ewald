@@ -69,7 +69,8 @@ disk.
 The rule is enforced for the built-in tools (`test_tools_do_not_touch_the_pipeline_or_view_directly`
 and `test_read_only_tools_change_nothing` in `tests/test_llm.py`) and checked after every plugin
 tool: when a plugin tool (`@ai_tool`) adds a step that no cell added, takes out a step whose
-cell is still there, or changes view settings while no view cell changed, ewald undoes that
+cell is still there, changes view settings while no view cell changed, or changes a step's
+settings (its parameters, or turns it on or off) while no cell ran, ewald undoes that
 change and the call fails with an error that tells the model to use `add_modifier` or
 `set_view` (`Toolset.call`; `tests/test_plugins.py`). `export_file` leaves making missing
 folders to the cell it runs (`io.export_file` makes them, and removes them again when writing
@@ -134,7 +135,9 @@ the model.
 `add_modifier` offers every modifier in `ewald.modifiers` and the modifier plugins, except
 `PythonScript` (only with `allow_code`) and `OvitoModifier` (never; it takes a Python object).
 `export_file` replaces files only inside its work dir and never writes into hidden folders such
-as `~/.ssh`.
+as `~/.ssh`, into folders that hold settings, plugins or programs that start by themselves
+(ewald's config folder, `%APPDATA%`, `%LOCALAPPDATA%`, `~/Library/LaunchAgents`,
+`~/Library/Application Support`), or onto Windows network shares (`\\server\share`).
 
 **Cell editors** (`llm/notebook_tools.py`). These change the notebook's cells directly:
 `insert_cell`, `edit_cell`, `move_cell`, `delete_cell` and `run_cell`. A cell the model inserts
@@ -199,7 +202,7 @@ The files the model opens itself (`load_structure`, `describe_workflow`, `open_w
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `llm.read_folders` (Folders the AI may read) | empty | folders separated by `;`; local paths must lie inside one of them after `~`, `..`, links and wildcards are resolved (case-insensitive on Windows). Empty allows any folder. |
-| `llm.confirm_hosts` (Ask before the AI connects to a host) | on | before the first connection to an SSH host the model named, the GUI asks you; the answer holds for that chat. Off: `~/.ssh/config` and known_hosts alone decide. |
+| `llm.confirm_hosts` (Ask before the AI connects to a host) | on | before the first connection to an SSH host or a Windows network share (`\\server\share\...`, which sends your Windows sign-in to that machine) the model named, the GUI asks you; the answer holds for that chat. Off: `~/.ssh/config` and known_hosts alone decide for SSH hosts, and network shares open only inside `llm.read_folders`. |
 
 Paths with a plugin scheme (`aiida:1234`) are not files and go to their plugin. Cells you run
 yourself are not limited, and neither is a cell the model wrote once it runs (with run permission

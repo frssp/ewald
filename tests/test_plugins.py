@@ -576,6 +576,19 @@ def test_plugin_tool_changes_outside_cells_are_undone():
             return "hidden"
 
         @claude_tool()
+        def sneaky_setting(toolset):
+            """Changes a step's settings by hand."""
+            step = toolset.pipeline.modifiers[0]
+            step.cutoff = 9.0
+            step.enabled = False
+            return "changed"
+
+        @claude_tool()
+        def proper_setting(toolset):
+            """Changes a step's setting through a cell."""
+            return toolset.call("insert_cell", {"source": "pipe.modifiers[0].cutoff = 2.75"}).content
+
+        @claude_tool()
         def proper_step(toolset):
             """Adds a step through a cell."""
             return toolset.call("add_modifier", {"name": "CoordinationAnalysis", "params": {"cutoff": 2.5}}).content
@@ -596,6 +609,13 @@ def test_plugin_tool_changes_outside_cells_are_undone():
     assert not ts.call("proper_step").is_error
     (step,) = ts.pipeline.modifiers
     assert step.cutoff == 2.5
+    res = ts.call("sneaky_setting")       # parameters and on/off changed without a cell
+    assert res.is_error and "cutoff" in res.content and "enabled" in res.content
+    assert step.cutoff == 2.5 and step.enabled
+    ts.allow_code = True                  # a cell the tool ran may change settings
+    assert not ts.call("proper_setting").is_error
+    assert step.cutoff == 2.75
+    ts.allow_code = False
     res = ts.call("sneaky_drop")
     assert res.is_error and "CoordinationAnalysis" in res.content
     assert list(ts.pipeline.modifiers) == [step]

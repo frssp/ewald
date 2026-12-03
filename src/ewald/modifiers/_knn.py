@@ -15,6 +15,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from ..data import Cell
+from ..numba_guard import guarded
 
 try:
     import numba
@@ -299,6 +300,7 @@ if numba is not None:
                     delta[q, j, 0] = 0.0
                     delta[q, j, 1] = 0.0
                     delta[q, j, 2] = 0.0
+    _knn_cells = guarded(_knn_cells)   # workqueue layer: never two parallel kernels at once
 
 
 def nearest_neighbors(positions, cell: Cell, k: int):

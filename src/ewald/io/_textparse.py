@@ -14,6 +14,8 @@ import io
 
 import numpy as np
 
+from ..numba_guard import guarded
+
 try:
     from numba import njit, prange
 
@@ -119,7 +121,7 @@ if HAVE_NUMBA:
     # rows, and milliseconds per call when the cores are busy (a 200-atom frame under load took
     # 5 ms instead of 0.03 ms), so small tables are parsed on the calling thread
     _parse_rows_serial = njit(cache=True, nogil=True)(_parse_rows)
-    _parse_rows = njit(parallel=True, cache=True, nogil=True)(_parse_rows)
+    _parse_rows = guarded(njit(parallel=True, cache=True, nogil=True)(_parse_rows))   # see ewald.numba_guard
 
 SERIAL_ROWS = 20_000   # tables up to this many rows are parsed without threads
 

@@ -16,6 +16,7 @@ import numpy as np
 from . import backend as _backend
 from .backend import CPU, Backend, format_bytes, get_backend
 from .data import Cell
+from .numba_guard import guarded
 
 try:
     import numba
@@ -350,6 +351,7 @@ if HAVE_NUMBA:
                     out_d[b + 1, 2] = t2
             elif not fill:
                 offsets[k] = pos
+    _numba_pairs = guarded(_numba_pairs)   # workqueue layer: never two parallel kernels at once
 
 
 def _sorted_bins(frac, lo, span, nbins):

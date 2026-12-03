@@ -1232,6 +1232,13 @@ class AskPanel(QtWidgets.QWidget):
             conv.pending.set_answer("*Stopped.*")
         self._finish(conv)
 
+    def stop_all(self):
+        """Stop every chat's answer (closing the window): their workers end at their next step,
+        and a cell an answer waits for is interrupted."""
+        for conv in list(self._conversations.values()):
+            if conv.worker is not None or conv.pending is not None:
+                self._stop(conv)
+
     def _finish(self, conv: _Conversation):
         if conv is self.conversation:
             self._set_stop_button(False)
