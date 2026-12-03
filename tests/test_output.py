@@ -184,6 +184,38 @@ def test_video_formats(tmp_path, moving, ext):
     assert out.stat().st_size > 1000
 
 
+def test_movie_reports_ffmpeg_own_error_and_hides_its_console(tmp_path, monkeypatch):
+    """An ffmpeg that stops mid-movie shows what ffmpeg said, not a broken pipe; on Windows it
+    starts without a console window flashing up."""
+    import subprocess
+    import sys
+
+    import numpy as np
+
+    from ewald import movie
+
+    fake = tmp_path / "fake_ffmpeg.py"
+    fake.write_text("import sys\nsys.stdin.buffer.read(10)\nsys.stderr.write('No space left on device')\n"
+                    "sys.exit(1)\n", encoding="utf-8")
+    monkeypatch.setattr(movie, "ffmpeg_executable", lambda: sys.executable)
+    seen = {}
+    real = subprocess.Popen
+
+    def popen(cmd, **kw):
+        seen.update(kw)
+        kw["creationflags"] = 0   # flags only Windows takes; here the fake runs as is
+        return real([sys.executable, str(fake)], **kw)
+
+    monkeypatch.setattr(movie.subprocess, "Popen", popen)
+    monkeypatch.setattr(movie.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    frame = np.zeros((480, 640, 3), np.uint8)
+    with pytest.raises(RuntimeError, match="No space left on device"):
+        with movie.MovieWriter(tmp_path / "m.mp4") as w:
+            for _ in range(200):
+                w.append(frame)
+    assert seen["creationflags"] == 0x08000000
+
+
 def test_movie_without_ffmpeg_explains(tmp_path, moving, monkeypatch):
     from ewald import movie
 

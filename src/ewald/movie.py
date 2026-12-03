@@ -90,11 +90,15 @@ class MovieWriter:
                 cmd = [ffmpeg_executable(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
                        "-s", f"{self.size[0]}x{self.size[1]}", "-r", f"{self.fps:g}", "-i", "-", "-an",
                        *VIDEO_CODECS[self.ext], "-r", f"{self.fps:g}", self.filename]
-                self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+                self._proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE,
+                                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             rgb = rgb[:self.size[1], :self.size[0]]
             if rgb.shape[:2] != (self.size[1], self.size[0]):
                 raise ValueError("all movie frames must have the same size")
-            self._proc.stdin.write(np.ascontiguousarray(rgb).tobytes())
+            try:
+                self._proc.stdin.write(np.ascontiguousarray(rgb).tobytes())
+            except OSError as exc:   # ffmpeg stopped (a full disk, a codec it lacks): say why it did
+                raise RuntimeError(f"ffmpeg failed writing {self.filename}: {self._ffmpeg_error() or exc}") from exc
         self.count += 1
 
     def close(self):
@@ -103,16 +107,35 @@ class MovieWriter:
                               duration=max(20, int(round(1000 / self.fps))), disposal=1, optimize=False)
             self._gif = []
         if self._proc is not None:
-            self._proc.stdin.close()
-            err = self._proc.stderr.read().decode(errors="replace")
-            if self._proc.wait() != 0:
-                raise RuntimeError(f"ffmpeg failed writing {self.filename}: {err.strip()}")
+            try:
+                self._proc.stdin.close()
+            except OSError:   # it stopped already; its own message follows
+                pass
+            err = self._ffmpeg_error()
+            code = self._proc.wait()
             self._proc = None
+            if code != 0:
+                raise RuntimeError(f"ffmpeg failed writing {self.filename}: {err}")
+
+    def _ffmpeg_error(self) -> str:
+        """What ffmpeg wrote to stderr (after it stopped or its input was closed)."""
+        try:
+            return self._proc.stderr.read().decode(errors="replace").strip()
+        except (OSError, ValueError):
+            return ""
 
     def __enter__(self):
         return self
 
     def __exit__(self, *exc):
+        if exc[0] is not None and self._proc is not None:   # an error while writing: stop ffmpeg too
+            try:
+                self._proc.kill()
+                self._proc.wait()
+            except OSError:
+                pass
+            self._proc = None
+            return
         self.close()
 
 

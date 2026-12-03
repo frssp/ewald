@@ -41,6 +41,9 @@ class _GuiCall(QtCore.QObject):
     def __call__(self, fn):
         if QtCore.QThread.currentThread() is self.thread():
             return fn()
+        if workers.closing():
+            # a blocking call into an event loop that has ended (or is about to) never returns
+            raise NotRun("not run: the window was closed")
         box = {"fn": fn}
         self.requested.emit(box)
         if "error" in box:

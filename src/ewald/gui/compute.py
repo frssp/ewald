@@ -15,6 +15,7 @@ finds the next frame in the pipeline's cache.
 """
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 import traceback
@@ -121,11 +122,19 @@ class ComputeRunner(QtCore.QObject):
         QtCore.QCoreApplication.sendPostedEvents(self)
         return True
 
-    def shutdown(self):
+    def shutdown(self, timeout: float | None = 5.0) -> bool:
+        """Cancel and stop the worker. Waits up to ``timeout`` seconds (None: as long as it takes)
+        for a computation that cannot stop sooner (a cell holding the pipeline, a long call into
+        compiled code), then leaves it to finish on its own instead of freezing a closing window.
+        True when the worker has stopped."""
         self.cancel()
         if self._ahead is not None:
             self._ahead.cancel.set()
-        self._pool.shutdown(wait=True, cancel_futures=True)
+        if self._pool._shutdown:   # closed before (a window's closeEvent can come twice)
+            return True
+        idle = self.wait(timeout) if timeout is not None else True
+        self._pool.shutdown(wait=idle, cancel_futures=True)
+        return idle
 
     # ------------------------------------------------------------ worker side
     def _run(self, job: Job):
@@ -183,6 +192,32 @@ class ComputeRunner(QtCore.QObject):
         if busy != self._busy:
             self._busy = busy
             self.busyChanged.emit(busy)
+
+
+#: Seconds the GUI thread waits for a pipeline another thread computes (a running cell) before
+#: it gives up instead of freezing the window until the cell ends.
+LOCK_WAIT = 1.0
+
+
+@contextlib.contextmanager
+def pipeline_free(pipeline, timeout: float | None = None):
+    """Around a computation the GUI thread does itself (an export, a phonon mode): yields True
+    with ``pipeline``'s compute lock held when it is free within ``timeout`` seconds (default
+    :data:`LOCK_WAIT`), else False, and the caller says that cells are running instead of
+    blocking the window until they end. The compute worker, cancelled first, lets go at once."""
+    lock = getattr(pipeline, "_compute_lock", None)
+    if lock is None:
+        yield True
+        return
+    got = lock.acquire(timeout=LOCK_WAIT if timeout is None else timeout)
+    try:
+        yield got
+    finally:
+        if got:
+            lock.release()
+
+
+BUSY_MESSAGE = "Cells are computing this pipeline: wait for them to finish, or Interrupt them, and try again"
 
 
 _warmed = False

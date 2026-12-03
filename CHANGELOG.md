@@ -222,6 +222,25 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- The window no longer freezes while a cell computes the same pipeline: the phonon mode click,
+  View › Redraw from scratch, Export movie and view cells of another pipeline give up after a
+  second (and say so) instead of waiting for the cell; Export data runs on a worker with Cancel.
+- Closing the window interrupts running cells and stops Ask AI answers on their way, so it no
+  longer hangs on a cell or ends in a crash when an answer was still calling into the window; a
+  cancelled SSH connect still running at exit no longer crashes it either.
+- Parallel numba kernels started from two threads at once (the compute worker, a cell, a file
+  read) no longer end the process on numba's `workqueue` threading layer, the fallback where
+  OpenMP and TBB are missing (`ewald.numba_guard`).
+- Ask AI: a plugin tool that changes a step's settings without a cell is undone like one that
+  adds or removes steps; `export_file` no longer writes into settings and start-up folders that
+  have no leading dot (`%APPDATA%`, `~/Library/LaunchAgents`, ewald's config folder) or onto
+  Windows network shares, and `load_structure` asks before opening a network share.
+- Movies: ffmpeg starts without a console window on Windows, and a failing ffmpeg shows its own
+  message instead of a broken pipe.
+- The fallback secrets file (`credentials.json`) is written through a temporary file, so a crash
+  or a full disk never loses the secrets already saved; `.ewd` files unpack names Windows refuses
+  (`a:b.xyz`) under valid names, stream their files, and are refused above 8 GB.
+
 - Library defects found by a design review (D102, #153):
   - MSD, VACF, `@all_frames` and the other all-frames results below a Python step were reused
     after a variable the step reads had changed (the probe: MSD 0.838 where 18.5 A^2 was right).

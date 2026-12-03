@@ -25,7 +25,7 @@ from ..render import camera_state, opengl_available, render
 from .busy import busy, finish_orphans
 from .ask_panel import AskPanel, agent_from_settings, code_cells_mode, related_steps, run_cells
 from .collapsible import make_collapsible
-from .compute import ComputeRunner, warm_up_jit
+from .compute import BUSY_MESSAGE, LOCK_WAIT, ComputeRunner, pipeline_free, warm_up_jit
 from .console import LazyConsole
 from .application import EwaldApplication, _app, _set_windows_app_id  # noqa: F401  (re-exported)
 from .icons import app_icon
@@ -87,6 +87,7 @@ class _RenderWorker(QtCore.QThread):
 class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, LinksMixin, ViewSyncMixin, QtWidgets.QMainWindow):
     def __init__(self, pipeline=None, device=None, settings=None):
         super().__init__()
+        workers.set_closing(False)   # a window closed before (tests, show() from a script) is gone
         from .. import settings as settings_mod
 
         self.settings = settings if settings is not None else settings_mod.load()
@@ -442,9 +443,16 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
             return
         if not self.settings["performance.background_compute"]:
             wait = True
+        budget = ...
+        if wait:
+            self.runner.cancel()   # an older frame lets go of the pipeline at once
+            with pipeline_free(self.pipeline) as free:
+                pass
+            # a running cell holds the pipeline: the frame is shown when it is done
+            budget = None if free else LOCK_WAIT
         playing = self.timeline.play.isChecked()
         job = self.runner.request(self.pipeline, self.frame, self.device, interactive,
-                                  budget=None if wait else ..., prepare=self._view_prepare(interactive),
+                                  budget=budget, prepare=self._view_prepare(interactive),
                                   prefetch=self.timeline.next_frame() if playing else None)
         if job is not None:
             self._computed(job)
@@ -585,7 +593,12 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
         before = self.data.attributes.get("Phonon.Supercell") if self.data is not None else None
         self.panel.refresh(select=("mod", mod))
         self.runner.cancel()  # this computes on the GUI thread; don't wait for an older frame
-        if self.pipeline.compute(self.frame, errors="skip").attributes.get("Phonon.Supercell") != before:
+        with pipeline_free(self.pipeline) as free:
+            if not free:   # a running cell computes this pipeline: don't freeze until it ends
+                self.message(BUSY_MESSAGE, warning=True)
+                return
+            supercell = self.pipeline.compute(self.frame, errors="skip").attributes.get("Phonon.Supercell")
+        if supercell != before:
             self.viewport.reset_view()  # a new q-point may need a bigger supercell: refit the camera
         self.recompute(wait=True)
         if not self.timeline.play.isChecked() and self.pipeline.num_frames > 1:
@@ -772,6 +785,15 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
         page.preview.setPixmap(QtGui.QPixmap.fromImage(qimg).scaled(
             page.preview.size(), QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation))
 
+    def stop_cells(self, timeout: float = 5.0) -> bool:
+        """Interrupt the cells running in this window's notebooks and wait up to ``timeout``
+        seconds for them to stop (closing the window). False when one still runs (a long call
+        into compiled code finishes first)."""
+        running = [v for v in self.panel.views() if v.running]
+        for view in running:
+            view.interrupt()
+        return all(view.wait(timeout) for view in running)
+
     def closeEvent(self, event):
         if self.isVisible() and not self.panel.confirm_discard(title="Quit"):
             event.ignore()
@@ -779,9 +801,12 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
         if self.isVisible() and not self.confirm_stop_pip():
             event.ignore()
             return
+        workers.set_closing()              # AI tools on worker threads stop calling into this window
+        self.ask_panel.stop_all()          # answers on their way end at their next step
         self.plugins_panel.stop_pip()      # Qt must not destroy a QProcess whose pip/uv still runs
         self.cancel_render()               # a ray trace still running stops after its current rows
         self.wait_render()
+        self.stop_cells()                  # a running cell holds the pipeline the compute worker waits for
         finish_orphans()                   # an open or SSH call the user cancelled
         prefs.save_layout(self, self.settings)
         for view in self.panel.views():
@@ -887,7 +912,13 @@ def main(argv=None):
         watch.stop()
     from . import workers
 
-    workers.wait_all()   # a catalog read or file load still running would crash the exit
+    if not workers.wait_all():   # a catalog read or file load still running would crash the exit
+        # a thread still running (an SSH connect that cannot be interrupted, a cell in compiled
+        # code) would be destroyed under its feet at interpreter exit, which crashes on Windows:
+        # leave without tearing anything down; settings and layout were saved on close
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
     return code
 
 

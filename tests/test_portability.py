@@ -41,6 +41,7 @@ SEP_SITES = {
     ("llm/evals.py", "resolve_file"): "'paper:<id>/<file>' task references",
     ("manual.py", "url"): "manual URLs",
     ("notebook_io.py", "_bundle_name"): "zip member names, '/' by the zip format",
+    ("notebook_io.py", "member_path"): "zip member names, '/' by the zip format",
     ("plugin_catalog.py", "_join"): "URL branch; local paths use pathlib",
     ("plugins.py", "register_menu_item"): "menu paths ('Tools/Sub/Item'), not files",
     ("runinfo.py", "_lammps_info"): "LAMMPS fix styles such as 'npt/asphere'",
@@ -209,6 +210,43 @@ def test_ewd_bundles_files_on_other_drives():
     assert _bundle_name("../../a/XDATCAR") == "data/a/XDATCAR"
     assert _bundle_name(r"D:\runs\T300\XDATCAR") == "data/runs/T300/XDATCAR"   # relpath fails across drives
     assert _bundle_name(r"..\T300\XDATCAR") == "data/T300/XDATCAR"
+
+
+def test_ewd_members_unpack_to_valid_windows_names(tmp_path, monkeypatch):
+    """An .ewd saved on Linux or macOS may carry 'a:b.xyz' or 'NUL.txt'; they unpack under names
+    Windows takes, the bundled copy is still found, and a huge archive is refused before unpacking."""
+    import json
+    import zipfile
+
+    from ewald import notebook_io
+    from ewald.notebook import Notebook
+
+    assert notebook_io.member_path("data/run:1/a:b.xyz") == Path("data", "run_1", "a_b.xyz")
+    assert notebook_io.member_path("data/NUL.txt") == Path("data", "_NUL.txt")
+    assert ".." not in notebook_io.member_path("plugins/../../x.py").parts
+    monkeypatch.setenv("EWALD_CONFIG_DIR", str(tmp_path / "config"))
+    nb = Notebook.from_py("# %%\nx = 1\n")
+    path = tmp_path / "n.ewd"
+    notebook_io.save_ewd(nb, path)
+    with zipfile.ZipFile(path) as z:
+        files = {n: z.read(n) for n in z.namelist()}
+    manifest = json.loads(files["manifest.json"])
+    manifest["data"] = [{"path": "gone/a:b.xyz", "size": 3, "fingerprint": "", "bundled": "data/gone/a:b.xyz"}]
+    files["manifest.json"] = json.dumps(manifest).encode()
+    files["data/gone/a:b.xyz"] = b"abc"
+    with zipfile.ZipFile(path, "w") as z:
+        for n, b in files.items():
+            z.writestr(n, b)
+    opened = notebook_io.load_ewd(path)
+    assert (Path(opened.bundle_dir) / "data" / "gone" / "a_b.xyz").read_bytes() == b"abc"
+    assert any("using the copy saved in it" in w for w in opened.warnings)
+    big = tmp_path / "big.ewd"
+    big.write_bytes(path.read_bytes())
+    monkeypatch.setattr(notebook_io, "MAX_UNPACKED", 2)
+    monkeypatch.setattr(notebook_io, "bundle_dir_for", lambda p: tmp_path / "never")
+    with pytest.raises(ValueError, match="would unpack to"):
+        notebook_io.load_ewd(big)
+    assert not (tmp_path / "never").exists()
 
 
 def _windows_os():
@@ -492,7 +530,8 @@ def test_secrets_file_gets_an_owner_only_acl_on_windows(tmp_path, monkeypatch, c
     monkeypatch.setattr(subprocess, "run", icacls)
     keychain.file_set("ssh-password:cluster", "hunter2")
     (args, size, kw), = calls
-    assert args == ["icacls", str(tmp_path / "credentials.json"), "/inheritance:r", "/grant:r", "LAB\\kim:F"]
+    # set on the temporary file that is then moved over credentials.json (the ACL moves with it)
+    assert args == ["icacls", str(tmp_path / "credentials.json.tmp"), "/inheritance:r", "/grant:r", "LAB\\kim:F"]
     assert size == 0 and "shell" not in kw and kw["encoding"] == "utf-8"
     assert keychain.file_get("ssh-password:cluster") == "hunter2"
 
@@ -500,6 +539,24 @@ def test_secrets_file_gets_an_owner_only_acl_on_windows(tmp_path, monkeypatch, c
     with caplog.at_level("WARNING", logger="ewald.keychain"):
         assert not keychain.owner_only(tmp_path / "credentials.json")
     assert "Access is denied" in caplog.text
+
+
+def test_secrets_file_survives_a_failed_write(tmp_path, monkeypatch):
+    """A crash or a full disk while saving one secret never loses the others."""
+    from ewald import keychain
+
+    monkeypatch.setenv("EWALD_CONFIG_DIR", str(tmp_path))
+    keychain.file_set("a", "1")
+
+    def broken(*a, **k):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(keychain.json, "dump", broken)
+    with pytest.raises(OSError):
+        keychain.file_set("b", "2")
+    monkeypatch.undo()
+    monkeypatch.setenv("EWALD_CONFIG_DIR", str(tmp_path))
+    assert keychain.file_get("a") == "1" and not (tmp_path / "credentials.json.tmp").exists()
 
 
 def test_secrets_file_is_0600_elsewhere(tmp_path, monkeypatch):

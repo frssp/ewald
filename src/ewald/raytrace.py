@@ -14,6 +14,8 @@ import math
 import numpy as np
 from numba import njit, prange
 
+from .numba_guard import guarded
+
 SPHERE, CYLINDER, TRIANGLE = 0, 1, 2
 # grid and BVH item code: kind << 40 | NO_SHADOW (objects shadow and AO rays pass through) | index
 NO_SHADOW = 1 << 39
@@ -991,6 +993,9 @@ def _render(width, height, eye, fwd, right, up, half_w, half_h, ortho, s1, sampl
             acc[py, px, 0] = acc_r; acc[py, px, 1] = acc_g; acc[py, px, 2] = acc_b; acc[py, px, 3] = acc_a
             if keep:
                 sq[py, px] = acc_q; nsamp[py, px] = s1; rng[py, px] = state[0]; ao_next[py, px] = aos[2]
+
+
+_render = guarded(_render)   # see ewald.numba_guard: never two parallel kernels at once on workqueue
 
 
 # ----------------------------------------------------------------------------- public API

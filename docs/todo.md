@@ -864,6 +864,15 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 ## Verify outside the cloud container
 
+- numba threading layer (`ewald.numba_guard`): run `python -c "import numba; print(numba.threading_layer())"`
+  after any parallel kernel has run (e.g. `numba -s | findstr /i threading` on Windows, `numba -s | grep -i
+  threading` on macOS) in the pip install and in the frozen apps. With `workqueue` the parallel kernels now
+  take turns instead of ending the process; with `omp` or `tbb` they run side by side as before. If the
+  frozen apps use `workqueue`, bundling TBB (`pip install tbb`) would let them run concurrently again.
+- Closing the window (Windows): close EWALD while a cell runs a long loop, while Ask AI answers, and right
+  after cancelling an SSH connect to a host out of reach; it should close within a few seconds without
+  a crash dialog.
+
 - Lower resolution while playing (`viewport.play_resolution`): on the owner's Windows laptop at
   200 % scaling, play a trajectory with Auto, 50 % and Full and compare the frame rate; run
   `python benchmarks/viewport.py --atoms 20000 108000 -o arc.json` (it now also times frame

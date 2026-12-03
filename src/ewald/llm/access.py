@@ -48,8 +48,20 @@ class ReadAccess:
         rp = remote.parse_remote(path)
         if rp is not None:
             self._check_host(rp.host)
-        else:
-            self._check_folder(path)
+            return
+        host = unc_host(path)
+        if host is not None:
+            # a Windows network share: opening it sends this user's Windows sign-in to that
+            # machine, so a share the model named is asked about like an SSH host
+            if host == "":
+                raise PermissionError(f"{path}: Windows device paths are not files the AI may read")
+            if self.confirm_host is None and not self.folders:
+                raise PermissionError(f"{path} is on the network share of {host}; the AI opens network "
+                                      "shares only when you are asked first (Preferences › AI › Ask before "
+                                      "the AI connects to a host) or they lie in a folder it may read")
+            if self.confirm_host is not None:
+                self._check_host(host)
+        self._check_folder(path)
 
     def _check_host(self, host: str) -> None:
         if self.confirm_host is None:
@@ -81,6 +93,25 @@ class ReadAccess:
                 continue
         raise PermissionError(f"{path} is outside the folders the AI may read ({', '.join(self.folders)}); "
                               "Preferences › AI › Folders the AI may read")
+
+
+def unc_host(path, windows: bool | None = None) -> str | None:
+    r"""The machine a Windows network path points at (``\\server\share\...``, ``//server/share``,
+    ``\\?\UNC\server\...``), "" for a device path (``\\.\PhysicalDrive0``), None for anything
+    else (``\\?\C:\...`` is local). Only on Windows (``windows``: the platform to judge for,
+    default this one); on Linux and macOS ``//x`` is an ordinary local path."""
+    import re
+    import sys
+
+    if not (sys.platform == "win32" if windows is None else windows):
+        return None
+    text = os.fspath(path).replace("/", "\\")
+    m = re.match(r"\\\\\?\\UNC\\([^\\]*)", text, re.IGNORECASE) or re.match(r"\\\\([^\\?.][^\\]*)", text)
+    if m:
+        return m.group(1).lower()
+    if re.match(r"\\\\\?\\[A-Za-z]:", text):
+        return None
+    return "" if text.startswith("\\\\") else None
 
 
 def _workflow_scheme(path: str) -> bool:

@@ -90,8 +90,11 @@ def wait_for(fn, text: str, parent=None, say=None, delay_ms: int | None = None):
             dialog.close()
             dialog.deleteLater()
     if cancelled:
+        from . import workers
+
         _orphans.add(call)
         call.finished.connect(lambda: _orphans.discard(call))
+        workers.hold(call)   # the exit waits for it too, and never drops it while it runs
         raise Cancelled(text)
     call.wait()
     if call.error is not None:
@@ -99,12 +102,16 @@ def wait_for(fn, text: str, parent=None, say=None, delay_ms: int | None = None):
     return call.result
 
 
-def finish_orphans(ms: int = 15000) -> None:
-    """Wait for cancelled :func:`wait_for` calls still running (before the window closes: Qt aborts
-    on a thread destroyed while running)."""
+def finish_orphans(ms: int = 15000) -> bool:
+    """Wait up to ``ms`` in all for cancelled :func:`wait_for` calls still running (before the
+    window closes: Qt aborts on a thread destroyed while running). A call still running after
+    that stays referenced (and in :func:`ewald.gui.workers.wait_all`), so it is never destroyed
+    while it runs; False when one is."""
+    deadline = QtCore.QDeadlineTimer(ms)
     for call in list(_orphans):
-        call.wait(ms)
-    _orphans.clear()
+        if call.wait(deadline):
+            _orphans.discard(call)
+    return not _orphans
 
 
 class Spinner(QtWidgets.QWidget):

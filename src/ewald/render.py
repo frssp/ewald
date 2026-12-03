@@ -9,6 +9,7 @@ import numpy as np
 
 from .colormaps import to_rgb
 from .data import DataCollection
+from .numba_guard import guarded
 
 _FALLBACK_PALETTE = np.array([
     [0.97, 0.38, 0.26], [0.25, 0.52, 0.93], [0.36, 0.78, 0.36], [0.98, 0.80, 0.20],
@@ -763,6 +764,7 @@ try:
             scale[q, 0] = length
             scale[q, 1] = radius[k]
             scale[q, 2] = radius[k]
+    _sticks_numba = guarded(_sticks_numba)   # workqueue layer: never two parallel kernels at once
 except ImportError:  # pragma: no cover - numba is a core dependency
     _sticks_numba = None
 

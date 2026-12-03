@@ -84,10 +84,23 @@ def file_set(name: str, value: str | None) -> None:
         path.unlink(missing_ok=True)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
-    owner_only(path)   # before the secrets go in; an existing file keeps its old mode through O_CREAT
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f)
+    # written next to the file and moved over it (fileops.replace), so a crash or a full disk
+    # mid-write never loses the secrets already saved; owner-only before the secrets go in
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        os.close(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600))
+        owner_only(tmp)   # a leftover .tmp keeps its old mode through O_CREAT: set it again
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f)
+        from .fileops import replace
+
+        replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def owner_only(path) -> bool:
