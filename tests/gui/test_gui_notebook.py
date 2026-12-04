@@ -1558,3 +1558,103 @@ def test_inserting_a_cell_retitles_the_notebook_tab(app):
     view.add_cell("code", "x = 1")
     assert seen
     w.close()
+
+
+def test_each_notebook_edit_is_one_undo_step_and_tells_the_window(app, monkeypatch):
+    """Every edit path (the cell keys and menus, and the AI chat's notebook tools) is one undo entry
+    with its own label, keeps the cell widgets in the notebook's order and retitles the tab. Pins
+    the behavior the notebook class split (refactor S3, one edit transaction) must keep."""
+    import ewald.gui.notebook_panel as npn
+    from ewald import settings
+    from ewald.gui.app import MainWindow
+    from ewald.gui.window_links import NotebookBridge
+    from ewald.notebook import Cell
+
+    monkeypatch.setattr(npn, "CONFIRM_UNSAVED", False)
+    w = MainWindow(settings=settings.Settings())
+    try:
+        view = w.panel.new_notebook()
+        nb = view.notebook
+        titles = []
+        view.titleChanged.connect(lambda: titles.append(1))
+
+        def edit(label, fn):
+            entries, n = len(view.history._undo), len(titles)
+            fn()
+            assert view.history.undo_label == label and len(view.history._undo) == entries + 1, label
+            assert len(titles) > n, label
+            assert [x.cell for x in view.widgets] == nb.cells, label
+
+        edit("Insert cell", lambda: view.add_cell("code", "a = 1"))
+        a = view.current
+        edit("Insert cell", lambda: view._cell_action(a, "after"))
+        b = view.current
+        b.source = "b = 2"
+        edit("Change cell type", lambda: view.set_kind(b, "markdown"))
+        edit("Move cell", lambda: view.move_cells([b], -1))
+        view.select(a)
+        view.copy_cells([a])
+        edit("Paste cells", lambda: view.paste_cells())
+        edit("Merge cells", lambda: view.merge_cells([a, nb.cells[nb.cells.index(a) + 1]]))
+        edit("Delete cell", lambda: view.delete_cells([b]))
+        edit("Undo delete", view.undelete)
+
+        bridge = NotebookBridge(w, nb)
+        cell = Cell("c = 3")
+        nb.insert(len(nb.cells), cell)
+        edit("AI: insert cell", lambda: bridge.changed(nb, "AI: insert cell", cell))
+        assert view.current is cell
+        assert view.undo() == "AI: insert cell" and cell not in nb.cells
+        assert [x.cell for x in view.widgets] == nb.cells
+    finally:
+        w.close()
+
+
+def test_cells_built_during_a_run_show_its_marks(app, tmp_path, monkeypatch):
+    """A long notebook's cells off screen stand in (PendingCell) until they are needed. One built
+    while the cells run, or kept across a rebuild meanwhile, shows the run's marks (waiting or
+    running) like the cells built before it; after the run every cell shows its result."""
+    import time
+
+    import ewald.gui.notebook_panel as npn
+    from ewald import settings
+    from ewald.gui.app import MainWindow
+    from ewald.gui.cell_widget import CellWidget, PendingCell
+
+    path = tmp_path / "long.py"
+    path.write_text("# %%\nimport threading, time\ngate = threading.Event()\n\n"
+                    "# %%\nwhile not gate.is_set():\n    time.sleep(0.01)\n\n"
+                    + "".join(f"# %%\nx{k} = {k}\n" for k in range(80)), encoding="utf-8", newline="\n")
+    monkeypatch.setattr(npn, "CONFIRM_UNSAVED", False)
+    w = MainWindow(settings=settings.Settings())
+    w.resize(1000, 600)
+    w.show()
+    try:
+        view = w.panel.open_notebook(str(path), trusted=True)
+        app.processEvents()
+        nb = view.notebook
+        loop, last = nb.cells[1], nb.cells[-1]
+        assert isinstance(view.widget_for(last, build=False), PendingCell)
+        monkeypatch.setattr(npn, "CELL_BUDGET", 0.1)
+
+        def until(test, timeout=10.0):
+            end = time.monotonic() + timeout
+            while not test() and time.monotonic() < end:
+                app.processEvents(QtCore.QEventLoop.AllEvents, 20)
+            return test()
+
+        view.run_all()
+        assert until(lambda: view._now is loop)
+        built = view.widget_for(last)                              # built while the cells run
+        assert isinstance(built, CellWidget) and built.property("state") == "queued"
+        middle = nb.cells[40]
+        view.rebuild()                                             # e.g. the AI inserted a cell
+        assert view.widget_for(loop).property("state") == "running"
+        assert view.widget_for(last).property("state") == "queued"
+        assert view.widget_for(middle).property("state") == "queued"
+        nb.namespace["gate"].set()
+        assert view.wait(30)
+        assert all(c.state == "ok" for c in nb.cells)
+        assert all(view.widget_for(c).property("state") == "ok" for c in (loop, middle, last))
+    finally:
+        w.close()

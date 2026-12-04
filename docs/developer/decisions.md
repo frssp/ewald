@@ -1502,6 +1502,20 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** all of items 1-8; only the small items (2, 3 and 5); another combination.
 - **Landed:** public PR #163 (items 2-5), public PR #164 (item 1).
 
+### D112. Notebook GUI split: design first, then S0-S3 before deciding on the rest (2026-12-04)
+
+- **Decision:** for refactor item 9 (`NotebookView`, `CellWidget`, `Notebook`), the owner asked
+  for a design with diagrams before any code ("설계안 뽑고 목업 보여줘"). The design keeps the
+  screen as it is and moves state into layers: a Qt-free `RunState` for queued and running cells,
+  a `NotebookSession` whose `edit()` does the redraw, undo entry, recompute signal and retitle of
+  every edit at once, a `CellList` for kept and lazily built widgets with one place that applies
+  their marks, and cell widgets that send requests instead of changing cells. Of seven staged
+  PRs (S0 tests, S1 output widgets out of `cell_widget.py`, S2 `RunState`, S3 `edit()`, S4
+  `CellList`, S5 per-kind cell bodies, S6 cleanup) the owner chose to land S0-S3 first and decide
+  on S4-S6 after seeing them.
+- **Alternatives:** all seven steps in order; revising the design first.
+- **Landed:** public PR #165 (S0).
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
