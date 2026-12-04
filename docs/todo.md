@@ -20,8 +20,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Notebook GUI split (refactor item 9, D112): state moves out of `NotebookView`/`CellWidget` into
   a Qt-free `RunState` (queued and running cells), a `NotebookSession` with one `edit()`
   transaction (redraw, undo entry, recompute and retitle together) and later a `CellList` (kept
-  and lazily built cell widgets). Done: S0 characterization tests (public PR #165). Next: S1 the
-  output widgets into `gui/cell_outputs.py`, S2 `RunState`, S3 `NotebookSession.edit()`.
+  and lazily built cell widgets). Done: S0 characterization tests (public PR #165), S1 the output
+  widgets into `gui/cell_outputs.py` (public PR #166). Next: S2 `RunState`, S3
+  `NotebookSession.edit()`.
   S4-S6 (`CellList`, per-kind cell bodies, cleanup) wait for the owner after S3.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
