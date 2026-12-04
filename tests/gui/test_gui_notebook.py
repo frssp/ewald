@@ -1659,3 +1659,53 @@ def test_cells_built_during_a_run_show_its_marks(app, tmp_path, monkeypatch):
         assert all(view.widget_for(c).property("state") == "ok" for c in (loop, middle, last))
     finally:
         w.close()
+
+
+def test_session_edit_sends_redraw_undo_recompute_and_title_once(app):
+    """NotebookSession.edit: one redraw, one undo entry, the pipeline signal and the title when the
+    block ends; a nested edit hands its part to the outer one; cancel or an error sends nothing."""
+    from ewald.gui.notebook_session import NotebookSession
+    from ewald.notebook import Cell, Notebook
+
+    nb = Notebook.from_py("# %%\na = 1\n")
+    s = NotebookSession(nb)
+    got = []
+    s.cellsChanged.connect(lambda c: got.append(("cells", c)))
+    s.changed.connect(lambda: got.append("changed"))
+    s.pipelineReplaced.connect(lambda p: got.append("replaced"))
+    s.titleChanged.connect(lambda: got.append("title"))
+
+    new = Cell("b = 2")
+    with s.edit("Insert cell", select=new):
+        nb.insert(1, new)
+    assert got == [("cells", new), "title"] and s.history.undo_label == "Insert cell"
+
+    got.clear()
+    with s.edit("Outer") as e:
+        nb.cells[0].source = "a = 3"
+        with s.edit("Inner", recompute=True, select=new):
+            nb.cells[1].source = "b = 4"
+        assert got == []                                   # nothing until the outer edit ends
+        assert e.recompute and e.select is new
+    assert got == [("cells", new), "changed", "title"]
+    assert s.history.undo_label == "Outer" and len(s.history._undo) == 2
+
+    got.clear()
+    with s.edit("Nothing") as e:
+        e.cancel()
+    with pytest.raises(ValueError):
+        with s.edit("Broken"):
+            raise ValueError
+    assert got == [] and s.history.undo_label == "Outer"
+
+    with s.edit("Typed", merge="k", redraw=False):
+        nb.cells[0].source = "a = 5"
+    with s.edit("Typed", merge="k", redraw=False):
+        nb.cells[0].source = "a = 6"
+    assert got == ["title", "title"] and len(s.history._undo) == 3   # merged into one entry
+
+    got.clear()
+    nb.run_all()                                           # binds no pipeline: nothing replaced
+    with s.edit("Run cell", recompute=True, before=object()):
+        pass
+    assert got == [("cells", None), "changed", "title"]

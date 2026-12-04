@@ -73,13 +73,8 @@ class NotebookBridge(NotebookAccess):
         view = self._view(nb)
         if view is None:
             return
-        if cell is not None and cell in nb.cells:
-            view.current = cell
-        view.rebuild()
-        view.history.commit(label)
-        view.titleChanged.emit()
-        if pipeline:
-            view.changed.emit()
+        with view.session.edit(label, select=cell, recompute=pipeline):
+            pass   # the notebook tool changed the cells already
         self.window.notebook_dock.show()
         self.window.message(f"{label} (Ctrl+Z undoes it)")
         view.ai_follow.touched(cell)
@@ -487,15 +482,10 @@ class LinksMixin:
         if k is not None:
             cell, new = nb.cells[k], cell_from_source(code)
             if cell.source.strip() != new.source.strip() or (new.frames or None) != (cell.frames or None):
-                removed = replace_source(nb, cell, new.source, new.frames)
-                if new.title:
-                    cell.title = new.title
-                view.current = cell
-                view.rebuild()
-                view.history.commit("AI: edit cell")
-                view.titleChanged.emit()
-                if removed:
-                    view.changed.emit()
+                with view.session.edit("AI: edit cell", select=cell) as e:
+                    e.recompute = bool(replace_source(nb, cell, new.source, new.frames))
+                    if new.title:
+                        cell.title = new.title
             done = f"the AI's code went into cell {k + 1}, which did the same"
         else:
             cell = view.add_cell("code", code)

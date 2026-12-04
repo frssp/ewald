@@ -17,12 +17,13 @@ import os
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..data import DataCollection
-from ..notebook import Cell, History, Notebook, cell_from_source, new_notebook
-from ..notebook_run import RUNNING, RunState
+from ..notebook import Cell, Notebook, cell_from_source, new_notebook
+from ..notebook_run import RUNNING
 from ..pipeline import Pipeline
 from ..verbs import Table
 from . import header, workers
 from .ai_follow import AiFollow
+from .notebook_session import NotebookSession
 
 # re-exported: the cell widgets and the editor moved to their own modules
 from .cell_widget import (  # noqa: F401
@@ -140,16 +141,23 @@ class NotebookView(QtWidgets.QWidget):
     def __init__(self, notebook: Notebook, parent=None):
         super().__init__(parent)
         self.notebook = notebook
+        # the notebook, undo and run state without the widgets; every change of the cells goes through
+        # session.edit(), which redraws, records the undo entry, recomputes and retitles in one place
+        self.session = NotebookSession(notebook, self)
+        self.session.cellsChanged.connect(self._cells_changed)
+        self.session.changed.connect(self.changed.emit)
+        self.session.pipelineReplaced.connect(self.pipelineReplaced.emit)
+        self.session.titleChanged.connect(self.titleChanged.emit)
         # what a running cell prints or shows appears while it runs (progress bars, downloads)
         self._liveOutput.connect(self._show_live_output, QtCore.Qt.QueuedConnection)
         notebook.on_output = self._liveOutput.emit
         self._cellRun.connect(self._cell_run, QtCore.Qt.QueuedConnection)
         notebook.on_cell = self._cellRun.emit
-        self.run_state = RunState()   # which cells of this run wait and which one runs now
+        self.run_state = self.session.run_state   # which cells of this run wait and which one runs now
         self._run_following = True    # False once you scroll during the run
         self._run_timer = QtCore.QTimer(self, interval=80)
         self._run_timer.timeout.connect(self._tick)
-        self.history = History(notebook)  # Edit › Undo/Redo, one entry per action below
+        self.history = self.session.history   # Edit › Undo/Redo, one entry per session.edit()
         self.widgets: list[CellWidget] = []
         self.current = None      # also sets the anchor: with Shift+Up/Down or Shift+click, the cells
                                  # from the anchor to the current cell are selected
@@ -544,6 +552,13 @@ class NotebookView(QtWidgets.QWidget):
         if any(getattr(w, "pending", False) for w in self.widgets):
             self._pending_timer.start()
 
+    def _cells_changed(self, select=None):
+        """The session's cells changed (:meth:`NotebookSession.edit`): the widgets follow, and
+        ``select`` becomes the current cell."""
+        if select is not None and select in self.notebook.cells:
+            self.current = select
+        self.rebuild()
+
     #: a rebuild that makes more widgets than this builds those past :attr:`EAGER_PIXELS` (of
     #: estimated height) only when they scroll into view; :class:`PendingCell` stands in for them
     LAZY_CELLS = 30
@@ -754,15 +769,12 @@ class NotebookView(QtWidgets.QWidget):
         return cells.index(self.current) + 1 if self.current in cells else len(cells)
 
     def _insert(self, cell, index=None):
-        self.notebook.insert(self._index_after_current() if index is None else index, cell)
-        self.current = cell
-        self.rebuild()
+        with self.session.edit("Insert cell", select=cell):
+            self.notebook.insert(self._index_after_current() if index is None else index, cell)
         w = self.widget_for(cell)
         if w is not None and w.editor is not None:
             w.editor.setFocus()
             QtCore.QTimer.singleShot(0, w, lambda: self.scroll.ensureWidgetVisible(w))
-        self.history.commit("Insert cell")
-        self.titleChanged.emit()
         return cell
 
     def add_cell(self, kind="code", source=""):
@@ -782,26 +794,22 @@ class NotebookView(QtWidgets.QWidget):
             QtWidgets.QMessageBox.information(self, "No pipeline yet",
                                               "Open a file first, or run a cell that sets pipe = import_file(...).")
             return None
-        cell = self.notebook.add_step(modifier, self._index_after_current())
-        self.current = cell
-        self.rebuild()
+        with self.session.edit(f"Add {modifier.name}", recompute=True) as e:
+            cell = e.select = self.notebook.add_step(modifier, self._index_after_current())
         w = self.widget_for(cell)
         if w is not None:
             w.show_code()
             QtCore.QTimer.singleShot(0, w, lambda: self.scroll.ensureWidgetVisible(w))
-        self.history.commit(f"Add {modifier.name}")
-        self.changed.emit()
-        self.titleChanged.emit()
         return cell
 
     def _step_edited(self, cell):
         mod = cell.modifier
-        self.history.commit(f"Edit {mod.name if mod is not None else 'step'}", merge=("form", id(cell)))
-        if self.notebook.kernel is not None:  # the step lives in the kernel: run its new code there
+        kernel = self.notebook.kernel is not None
+        with self.session.edit(f"Edit {mod.name if mod is not None else 'step'}", merge=("form", id(cell)),
+                               redraw=False, recompute=not kernel):
+            pass   # the cell's widget changed it already
+        if kernel:  # the step lives in the kernel: run its new code there
             self.run(cell)
-            return
-        self.changed.emit()
-        self.titleChanged.emit()
 
     def _group(self, cell) -> list:
         """The selected cells when ``cell`` is one of them, else ``cell`` alone."""
@@ -830,14 +838,11 @@ class NotebookView(QtWidgets.QWidget):
             return
         elif action in ("above", "after"):
             new = Cell("")
-            nb.insert(i if action == "above" else i + 1, new)
-            self.current = new
-            self.rebuild()
+            with self.session.edit("Insert cell", select=new):
+                nb.insert(i if action == "above" else i + 1, new)
             w = self.widget_for(new)
             if w is not None and w.editor is not None:
                 w.editor.setFocus()
-            self.history.commit("Insert cell")
-            self.titleChanged.emit()
             return
         elif action == "ask":
             lang = "python" if cell.kind == "code" else "markdown"
@@ -849,17 +854,14 @@ class NotebookView(QtWidgets.QWidget):
         elif action.startswith("frames:"):   # once / each frame / all frames: the cell runs as such
             if cell.frames == action[7:]:
                 return
-            run = nb.set_frames(cell, action[7:])
-            self.rebuild()
+            with self.session.edit("Change when the cell runs") as e:
+                run = nb.set_frames(cell, action[7:])
+                e.recompute = not run   # its step is gone: the view recomputes
             if run:
                 self.run(cell)
-            else:
-                self.changed.emit()   # its step is gone: the view recomputes
-            self.history.commit("Change when the cell runs")
-            self.titleChanged.emit()
             return
-        self.history.commit("Edit cell")
-        self.titleChanged.emit()
+        with self.session.edit("Edit cell", redraw=False):
+            pass
 
     # ------------------------------------------------- command mode (Jupyter keys)
     def _key_d(self, cell):
@@ -890,13 +892,10 @@ class NotebookView(QtWidgets.QWidget):
         snap = nb.snapshot()
         self._deleted.append((i, tuple(snap[nb.cells.index(c)] for c in cells)))
         del self._deleted[:-50]
-        for c in cells:
-            nb.delete(c)
-        self.current = nb.cells[min(i, len(nb.cells) - 1)] if nb.cells else None
-        self.rebuild()
-        self.changed.emit()
-        self.history.commit("Delete cells" if len(cells) > 1 else "Delete cell")
-        self.titleChanged.emit()
+        with self.session.edit("Delete cells" if len(cells) > 1 else "Delete cell", recompute=True):
+            for c in cells:
+                nb.delete(c)
+            self.current = nb.cells[min(i, len(nb.cells) - 1)] if nb.cells else None
         if self.current is not None:
             self._focus_cell(self.current)
 
@@ -907,16 +906,13 @@ class NotebookView(QtWidgets.QWidget):
         if not idx or idx[-1] - idx[0] + 1 != len(idx):
             return   # only a contiguous block moves (the selection always is one)
         first, last = idx[0], idx[-1]
-        if delta < 0 and first > 0:
-            nb.move(first - 1, last)        # the cell above the block goes below it
-        elif delta > 0 and last + 1 < len(nb.cells):
-            nb.move(last + 1, first)        # the cell below goes above it
-        else:
+        if not (delta < 0 and first > 0 or delta > 0 and last + 1 < len(nb.cells)):
             return
-        self.rebuild()
-        self.changed.emit()
-        self.history.commit("Move cells" if len(idx) > 1 else "Move cell")
-        self.titleChanged.emit()
+        with self.session.edit("Move cells" if len(idx) > 1 else "Move cell", recompute=True):
+            if delta < 0:
+                nb.move(first - 1, last)    # the cell above the block goes below it
+            else:
+                nb.move(last + 1, first)    # the cell below goes above it
 
     def copy_cells(self, cells=None, cut: bool = False):
         """C / X: the cells go to the cell clipboard (shared by every notebook tab); their
@@ -938,18 +934,11 @@ class NotebookView(QtWidgets.QWidget):
         if self.running:
             return
         nb = self.notebook
-        before = nb.pipeline
-        self._busy(lambda: nb.restore(snap))
-        cells = nb.cells[first:first + count]
-        if cells:
-            self.current, self.anchor = cells[-1], cells[0]
-        self.rebuild()
-        if nb.pipeline is not before and nb.pipeline is not None:
-            self.pipelineReplaced.emit(nb.pipeline)
-        else:
-            self.changed.emit()
-        self.history.commit(label)
-        self.titleChanged.emit()
+        with self.session.edit(label, recompute=True):
+            self._busy(lambda: nb.restore(snap))
+            cells = nb.cells[first:first + count]
+            if cells:
+                self.current, self.anchor = cells[-1], cells[0]
         if cells:
             self._focus_cell(cells[-1])
 
@@ -1011,14 +1000,12 @@ class NotebookView(QtWidgets.QWidget):
     def set_kind(self, cell, kind: str):
         """Turn ``cell`` into a code or text cell (Notebook › Change cell to code/text, Esc then Y / M)."""
         had_steps = bool(cell.added)
-        if not self.notebook.set_kind(cell, kind):
+        # its steps leave the pipeline: the view recomputes
+        with self.session.edit("Change cell type", select=cell, recompute=had_steps) as e:
+            if not self.notebook.set_kind(cell, kind):
+                e.cancel()
+        if e.cancelled:
             return
-        self.current = cell
-        self.rebuild()
-        if had_steps:
-            self.changed.emit()   # its steps left the pipeline: the view recomputes
-        self.history.commit("Change cell type")
-        self.titleChanged.emit()
         w = self.widget_for(cell)
         if w is not None:
             w.setFocus()   # stays in command mode, like Jupyter
@@ -1038,14 +1025,11 @@ class NotebookView(QtWidgets.QWidget):
 
     def move_cells_to(self, cells, before: int):
         """Move ``cells`` together in front of the cell at ``before`` (a dragged selection)."""
-        if not self.notebook.move_cells(cells, before):
-            return
-        if self.current not in cells:
-            self.current = cells[0]
-        self.rebuild()
-        self.changed.emit()
-        self.history.commit("Move cells" if len(cells) > 1 else "Move cell")
-        self.titleChanged.emit()
+        with self.session.edit("Move cells" if len(cells) > 1 else "Move cell", recompute=True) as e:
+            if not self.notebook.move_cells(cells, before):
+                e.cancel()
+            elif self.current not in cells:
+                self.current = cells[0]
 
     def drag_group(self, cell) -> list:
         """The cells a drag by ``cell``'s grip moves: the selection when ``cell`` is in it."""
@@ -1304,17 +1288,13 @@ class NotebookView(QtWidgets.QWidget):
 
     def _after_run(self, before):
         nb = self.notebook
-        if len(nb.cells) != len(self.widgets) or any(not _same_shape(w.built_for, _shape(c))
-                                                     for w, c in zip(self.widgets, nb.cells)):
-            self.rebuild()
-        self.history.commit("Run cell")  # what was typed into the cells that ran
+        reshaped = len(nb.cells) != len(self.widgets) or any(not _same_shape(w.built_for, _shape(c))
+                                                             for w, c in zip(self.widgets, nb.cells))
         self.update_run_bar()
-        if nb.pipeline is not before and nb.pipeline is not None:
-            self.pipelineReplaced.emit(nb.pipeline)
-        else:
-            self.changed.emit()
+        # what was typed into the cells that ran, and what they did to the pipeline since ``before``
+        with self.session.edit("Run cell", redraw=reshaped, recompute=True, before=before):
+            pass
         self.update_results()
-        self.titleChanged.emit()
 
     def undo(self) -> str | None:
         return self._step_history(self.history.undo)
@@ -1330,10 +1310,7 @@ class NotebookView(QtWidgets.QWidget):
         if label is None:
             return None
         self.rebuild()
-        if self.notebook.pipeline is not before and self.notebook.pipeline is not None:
-            self.pipelineReplaced.emit(self.notebook.pipeline)
-        else:
-            self.changed.emit()
+        self.session.pipeline_signal(before)
         self.titleChanged.emit()
         return label
 
@@ -1814,10 +1791,8 @@ class NotebookPanel(QtWidgets.QWidget):
         view = self.view
         if view is None:
             return
-        if view.notebook.sync():
-            view.rebuild()
-            self._retitle(view)
-        view.history.commit("Change pipeline")  # console, Ask AI, viewport tools
+        with view.session.edit("Change pipeline") as e:   # console, Ask AI, viewport tools
+            e.redraw = view.notebook.sync()
         if select is not None:
             mod = select[1] if isinstance(select, tuple) and len(select) == 2 else select
             cell = next((c for c in view.notebook.cells if c.modifier is mod), None)

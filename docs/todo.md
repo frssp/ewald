@@ -22,7 +22,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   transaction (redraw, undo entry, recompute and retitle together) and later a `CellList` (kept
   and lazily built cell widgets). Done: S0 characterization tests (public PR #165), S1 the output
   widgets into `gui/cell_outputs.py` (public PR #167), S2 one Qt-free `RunState`
-  in `notebook_run.py` (public PR #168). Next: S3 `NotebookSession.edit()`. S4-S6 (`CellList`, per-kind cell bodies, cleanup) wait for the owner after S3.
+  in `notebook_run.py` (public PR #168), S3 `NotebookSession.edit()` in
+  `gui/notebook_session.py`, the one way every edit path changes the cells (public PR #169).
+  `NotebookView` is still about 1,360 lines: the cell widget list, selection and the run worker
+  move out with S4. S4-S6 (`CellList`, per-kind cell bodies, cleanup) wait for the owner after S3.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread

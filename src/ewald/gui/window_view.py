@@ -167,16 +167,13 @@ class ViewSyncMixin:
         cell = nb.set_view_cell(v.changed())
         if cell is None or (cell is before and cell.source == old):
             return
-        if cell is before:
-            w = view.widget_for(cell)
-            if w is not None and w.editor is not None:
-                w.editor.blockSignals(True)
-                w.editor.setPlainText(cell.source)
-                w.editor.blockSignals(False)
-        else:
-            view.rebuild()
-        view.history.commit("Change view", merge=("view", id(nb)))
-        view.titleChanged.emit()
+        with view.session.edit("Change view", merge=("view", id(nb)), redraw=cell is not before):
+            if cell is before:   # the same cell: its editor takes the new code, the widget stays
+                w = view.widget_for(cell)
+                if w is not None and w.editor is not None:
+                    w.editor.blockSignals(True)
+                    w.editor.setPlainText(cell.source)
+                    w.editor.blockSignals(False)
 
     def write_camera(self):
         """View › Write view to notebook: the current camera and frame into the view cell."""
@@ -314,10 +311,8 @@ class ViewSyncMixin:
             return
         cell = view.notebook.view_cell(name)
         if cell is not None:
-            view.notebook.delete(cell)
-            view.rebuild()
-            view.history.commit("Close view tab")
-            view.titleChanged.emit()
+            with view.session.edit("Close view tab"):
+                view.notebook.delete(cell)
 
     def new_view_tab(self, name: str | None = None):
         """Window › New structure tab: another 3D view of the pipeline, written into the notebook as a
@@ -375,16 +370,13 @@ class ViewSyncMixin:
         cell = nb.set_view_cell(self.pipeline.views[name].changed(), tab=name)
         if cell is None or (cell is before and cell.source == old):
             return
-        if cell is before:
-            w = view.widget_for(cell)
-            if w is not None and w.editor is not None:
-                w.editor.blockSignals(True)
-                w.editor.setPlainText(cell.source)
-                w.editor.blockSignals(False)
-        else:
-            view.rebuild()
-        view.history.commit("Change view tab", merge=("view-tab", id(nb), name))
-        view.titleChanged.emit()
+        with view.session.edit("Change view tab", merge=("view-tab", id(nb), name), redraw=cell is not before):
+            if cell is before:   # the same cell: its editor takes the new code, the widget stays
+                w = view.widget_for(cell)
+                if w is not None and w.editor is not None:
+                    w.editor.blockSignals(True)
+                    w.editor.setPlainText(cell.source)
+                    w.editor.blockSignals(False)
 
     def _view_tab_menu(self, name: str):
         from PySide6 import QtGui, QtWidgets

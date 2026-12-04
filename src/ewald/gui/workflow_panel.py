@@ -375,14 +375,13 @@ class WorkflowPanel(QtWidgets.QWidget):
         target = next((c for c in reversed(nb.cells) if c.kind == "code"
                        and any(pattern.match(line.strip()) for line in c.source.splitlines())), None)
         new = f"{name} = {var}"
-        if target is None:
-            target = nb.insert(len(nb.cells), Cell(new))
-        else:
-            target.source = "\n".join(new if pattern.match(line.strip()) else line
-                                       for line in target.source.splitlines())
-        nb.dirty = True
-        view.rebuild()
-        view.history.commit(f"Show {var}")
+        with view.session.edit(f"Show {var}"):
+            if target is None:
+                target = nb.insert(len(nb.cells), Cell(new))
+            else:
+                target.source = "\n".join(new if pattern.match(line.strip()) else line
+                                           for line in target.source.splitlines())
+            nb.dirty = True
         view.run(target)
         return target
 
