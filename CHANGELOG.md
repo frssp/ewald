@@ -232,6 +232,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- Every renderer takes the same scene keywords, from one list (`ewald.scene.SceneOptions`, D111):
+  the ray tracer now draws `cell_width` and vector files `cell_radius`, which they used to accept
+  and drop. `render.build_scene`, `raytrace.scene_from_data` and `vector.render_vector` take
+  these keywords as `**options` and still refuse a name they do not know.
+
 - The window no longer freezes while a cell computes the same pipeline: the phonon mode click,
   View › Redraw from scratch, Export movie and view cells of another pipeline give up after a
   second (and say so) instead of waiting for the cell; Export data runs on a worker with Cancel.

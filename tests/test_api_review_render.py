@@ -266,8 +266,10 @@ def test_known_keywords_cover_everything_a_renderer_accepts():
     own = set(inspect.signature(render).parameters)
     for renderer in render_mod.RENDERERS:
         params = inspect.signature(render_mod._builder(renderer)).parameters.values()
-        assert not [p.name for p in params if p.kind is p.VAR_KEYWORD], f"{renderer} swallows unknown keywords"
-        accepted = {p.name for p in params if p.kind is p.KEYWORD_ONLY}
+        # ``**options`` is checked against SceneOptions (unknown names raise); anything else swallows
+        assert not [p.name for p in params if p.kind is p.VAR_KEYWORD and p.name != "options"], \
+            f"{renderer} swallows unknown keywords"
+        accepted = render_mod._keyword_names(render_mod._builder(renderer))
         assert accepted - render_mod._BUILDER_ONLY <= known, renderer
         assert render_mod._BUILDER_ONLY.isdisjoint(own)
     # what the scene takes must come through a renderer's builder: a keyword only scene.build knows
@@ -339,11 +341,15 @@ def test_what_the_callers_pass_is_known(pipe, data):
 def test_every_known_keyword_draws_on_every_renderer(data, renderer):
     """One call works with any renderer: a keyword only another renderer uses (shading, mesh_limit,
     cell_radius, ...) is known and ignored, never an error from the builder underneath."""
+    from ewald.scene import SceneOptions
+
     defaults = {}
     for r in render_mod.RENDERERS:
         for p in inspect.signature(render_mod._builder(r)).parameters.values():
             if p.kind is p.KEYWORD_ONLY and p.default is not p.empty:
                 defaults.setdefault(p.name, p.default)
+    for name in SceneOptions.names():
+        defaults.setdefault(name, getattr(SceneOptions(), name))
     own = set(inspect.signature(render).parameters)
     scene_only = {k: defaults[k] for k in render_keywords() - own - set(render_mod._COLOR_RULE_KEYS)}
     assert {"shading", "mesh_limit", "cell_radius", "arrow_resolution", "atom_style"} <= set(scene_only)
@@ -362,3 +368,18 @@ def test_printing_an_image_is_one_line(pipe, tmp_path):
     assert f"{img}" == str(img)
     grey = img.astype(float).mean(axis=2)                                        # computed arrays print as arrays
     assert str(grey) == str(np.asarray(grey)) and "Image" not in str(grey)
+
+
+def test_every_renderer_takes_the_same_scene_options(data):
+    """The scene keywords come from one list (SceneOptions), so a keyword cannot reach one renderer
+    and miss another (the ray tracer used to drop ``cell_width``, vector files ``cell_radius``)."""
+    from ewald.scene import SceneOptions
+
+    for renderer in render_mod.RENDERERS:
+        assert set(SceneOptions.names()) <= render_mod._keyword_names(render_mod._builder(renderer)), renderer
+    with pytest.raises(TypeError, match="cell_widht"):
+        SceneOptions.of("render", {"cell_widht": 3})
+    big = {"size": (400, 300), "quality": "draft"}
+    thin = render(data, None, renderer="raytrace", cell_width=1.0, **big)
+    wide = render(data, None, renderer="raytrace", cell_width=60.0, **big)
+    assert not np.array_equal(thin, wide)

@@ -156,9 +156,12 @@ def rendering_section() -> list[str]:
     from .render import build_scene
 
     taken = {p.name for p in params}
-    scene = [p for p in inspect.signature(build_scene).parameters.values()
-             if p.kind is p.KEYWORD_ONLY and p.name not in taken and p.name not in ("only_visible", "frame")]
-    out += ["Scene keywords `render()` also takes: " + ", ".join(f"`{p.name}`" for p in scene) + ".", ""]
+    from .scene import SceneOptions
+
+    names = [p.name for p in inspect.signature(build_scene).parameters.values() if p.kind is p.KEYWORD_ONLY]
+    scene = [n for n in names + list(SceneOptions.names())
+             if n not in taken and n not in ("only_visible", "frame", "scene")]
+    out += ["Scene keywords `render()` also takes: " + ", ".join(f"`{n}`" for n in scene) + ".", ""]
     return out
 
 

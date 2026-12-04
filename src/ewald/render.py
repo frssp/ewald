@@ -349,62 +349,31 @@ def _watch_line(plotter, actor, kind: str, value: float):
     _impostor_camera(ren)
 
 
-def build_scene(plotter, data: DataCollection, *, radius_scale: float = 1.0, show_cell: bool = True,
-                cell_color="black", cell_width: float = 2.0, bonds: float | None = None,
-                bond_radius: float = 0.15, only_visible=None, atom_style: str = "auto",
-                mesh_limit: int = 150_000, sphere_resolution: int | None = None,
-                type_colors: dict | None = None, type_radii: dict | None = None,
-                bond_pairs: list | None = None, trajectory_width: float = 2.0, trajectory_color_by=None,
-                trajectory_colormap: str = "viridis", trajectory_color_range=None, trajectory_time_range=None,
-                trajectory_trail=None, trajectory_radius=None, trajectory_style="line", radius_preset: str = "covalent", oxidation_states: dict | None = None,
-                coordination: dict | None = None, vectors=None, arrow_resolution: int | None = None,
-                visuals=None, frame: int = 0, boundary=None, boundary_bonds: str = "half",
-                replicate=None, replicate_cell: str = "super", show_atoms: bool = True, surfaces=None,
-                cell_radius=None, type_transparency=None, selection_color=None, light=None, measurements=None,
-                scene=None):
+def build_scene(plotter, data: DataCollection, *, atom_style: str = "auto", mesh_limit: int = 150_000,
+                sphere_resolution: int | None = None, arrow_resolution: int | None = None, cell_color="black",
+                only_visible=None, light=None, scene=None, **options):
     """Add atoms (and optionally cell + bonds) of ``data`` to a PyVista plotter; returns the
-    :class:`ewald.scene.Scene` it drew. ``scene``: one :func:`make_scene` already built from
-    ``data`` with the same arguments (the 3D view builds it on the compute worker), drawn as is.
+    :class:`ewald.scene.Scene` it drew. ``options`` are the scene keywords of
+    :class:`ewald.scene.SceneOptions` (radii, colors, bonds, trajectory lines, arrows, cell,
+    boundary, replicate, visual elements, ...), the same for every renderer. ``scene``: one
+    :func:`make_scene` already built from ``data`` with the same arguments (the 3D view builds it on
+    the compute worker), drawn as is.
 
     ``atom_style``: 'mesh' (sphere meshes, publication shading), 'impostor' (GPU
     point sprites for very large systems), 'auto' (mesh up to ``mesh_limit`` atoms) or 'flat'
     (ASE-GUI look: unshaded discs with a dark outline and unshaded bonds; impostors, so fast at any size).
-    ``type_colors``/``type_radii`` override per-type defaults, e.g. ``{"Cu": "#c8794a"}``.
-    ``radius_preset`` picks the default radii: 'covalent' (default), 'atomic', 'atomic (calc.)', 'vdW',
-    'vdW (Bondi)', 'ionic' or 'ionic (crystal)' (Shannon; ``oxidation_states={"Ti": 4, "O": -2}`` and
-    ``coordination={"Ti": 6}`` per type, else guessed from the structure; see :mod:`ewald.radii`).
-    ``bond_pairs``: VESTA-style list of ``(A, B, dmin, dmax)``; '*' matches any type.
-    Bonds in ``data.bonds`` (CreateBonds, EditBonds) are drawn whenever present and take
-    precedence over ``bonds``/``bond_pairs``; ``data.surfaces`` meshes (polyhedra) are drawn too.
-    ``trajectory_width``: line width of ``tables['trajectory-lines']`` (GenerateTrajectoryLines); 0 hides them.
-    ``trajectory_color_by`` ('Time', 'Frame', 'Step Length', a table column or a particle property) colors
-    them with ``trajectory_colormap`` over ``trajectory_color_range``; ``trajectory_time_range`` ``(t0, t1)``
-    and ``trajectory_trail`` (True: up to the current frame, a number: that much Time before it) cut them;
-    ``trajectory_style`` 'tube' draws them as thin cylinders of ``trajectory_radius`` (Angstrom, default 0.08) in
-    every renderer; with 'line' ``trajectory_radius`` only sizes ray-traced tubes (see
-    :class:`ewald.scene.TrajectoryLinesVis`).
-    ``vectors``: particle properties to draw as arrows on top of ``data.vectors`` (VectorVis), e.g.
-    ``"Force"``, ``["Force", "Velocity"]`` or ``{"Force": {"scaling": 2, "color": "red"}}`` (see
-    :class:`ewald.arrows.VectorStyle`). ``arrow_resolution``: sides per arrow (default from the
-    sphere detail); above ``mesh_limit`` arrows they are drawn as lines.
-    ``visuals``: extra visual elements (plugins), see :mod:`ewald.scene`.
-    ``boundary``: VESTA-style boundary range in fractional coordinates, e.g. ``(-0.1, 1.1)``: also
-    draws the periodic images inside it, with cut bonds and polyhedra completed (display only;
-    ``boundary_bonds`` 'half', 'complete' or 'none', see :mod:`ewald.boundary`).
-    ``replicate``: ``(na, nb, nc)`` periodic copies of the cell drawn side by side (display only;
-    ``replicate_cell`` 'super', 'unit' or 'all' picks the cell lines, see :mod:`ewald.replicate`).
-    ``show_atoms=False`` leaves the atoms out (bonds keep their colors); ``surfaces`` restyles
-    ``data.surfaces`` by name (``{name: {"visible", "color", "transparency", "edges"}}``).
-    ``type_transparency`` ``{type: 0..1}`` fades whole types; ``selection_color`` draws the particles of
-    a 'Selection' property in that color (OVITO's red). ``light`` sets the plotter's key light (see
-    :func:`apply_light`); None is the default key light of every renderer. ``measurements`` draws the lines of distances, angles
-    and dihedrals (:mod:`ewald.measure`; the values are an overlay).
+    ``arrow_resolution``: sides per arrow (default from the sphere detail); above ``mesh_limit``
+    arrows they are drawn as lines. ``cell_color`` inks the lines that have no color of their own
+    (the cell). ``only_visible``: a particle mask (the 3D view's coarse level of detail).
+    ``light`` sets the plotter's key light (see :func:`apply_light`); None is the default key light
+    of every renderer.
     """
     if scene is None:
-        args = dict(locals())   # outside a comprehension: on Python 3.10/3.11 that has its own locals()
-        for k in ("plotter", "data", "scene"):
-            args.pop(k)
-        scene = make_scene(data, **args)
+        scene = make_scene(data, only_visible=only_visible, **options)
+    else:
+        from .scene import SceneOptions
+
+        SceneOptions.of("build_scene", options)   # the same names are checked either way
     draw_scene(plotter, scene, atom_style=atom_style, mesh_limit=mesh_limit, sphere_resolution=sphere_resolution,
                arrow_resolution=arrow_resolution or max(6, (sphere_resolution or 16) // 2 + 2), ink=cell_color)
     apply_light(plotter, light)
@@ -414,32 +383,14 @@ def build_scene(plotter, data: DataCollection, *, radius_scale: float = 1.0, sho
 _DRAW_ONLY = ("atom_style", "mesh_limit", "sphere_resolution", "arrow_resolution", "cell_color", "light")
 
 
-def make_scene(data: DataCollection, **kwargs):
+def make_scene(data: DataCollection, *, only_visible=None, **kwargs):
     """The :class:`ewald.scene.Scene` :func:`build_scene` draws for ``data`` and the same keyword
     arguments (those that only steer drawing are ignored), without a plotter: numpy and numba
     only, so the 3D view builds it on the compute worker."""
-    import inspect
+    from .scene import SceneContext, SceneOptions
 
-    from .scene import SceneContext, build
-
-    a = {k: p.default for k, p in inspect.signature(build_scene).parameters.items()
-         if p.default is not inspect.Parameter.empty and k not in ("scene", *_DRAW_ONLY)}
-    kwargs = {k: v for k, v in kwargs.items() if k not in _DRAW_ONLY}
-    unknown = set(kwargs) - set(a)
-    if unknown:
-        raise TypeError(f"make_scene() got unexpected keyword arguments {sorted(unknown)}")
-    a.update(kwargs)
-    return build(data, ctx=SceneContext(frame=a["frame"], only_visible=a["only_visible"]), visuals=a["visuals"],
-                 radius_scale=a["radius_scale"], type_colors=a["type_colors"], type_radii=a["type_radii"],
-                 radius_preset=a["radius_preset"], oxidation_states=a["oxidation_states"], coordination=a["coordination"],
-                 bonds=a["bonds"], bond_pairs=a["bond_pairs"], bond_radius=a["bond_radius"], vectors=a["vectors"],
-                 trajectory_width=a["trajectory_width"], trajectory_color_by=a["trajectory_color_by"],
-                 trajectory_colormap=a["trajectory_colormap"], trajectory_color_range=a["trajectory_color_range"],
-                 trajectory_time_range=a["trajectory_time_range"], trajectory_trail=a["trajectory_trail"],
-                 trajectory_radius=a["trajectory_radius"], trajectory_style=a["trajectory_style"], show_cell=a["show_cell"], cell_width=a["cell_width"],
-                 boundary=a["boundary"], boundary_bonds=a["boundary_bonds"], replicate=a["replicate"],
-                 replicate_cell=a["replicate_cell"], show_atoms=a["show_atoms"], surfaces=a["surfaces"], cell_radius=a["cell_radius"],
-                 type_transparency=a["type_transparency"], selection_color=a["selection_color"], measurements=a["measurements"])
+    opts = SceneOptions.of("make_scene", {k: v for k, v in kwargs.items() if k not in _DRAW_ONLY})
+    return opts.build(data, SceneContext(frame=opts.frame, only_visible=only_visible))
 
 
 def draw_scene(plotter, scene, *, atom_style: str = "auto", mesh_limit: int = 150_000,
@@ -1017,9 +968,17 @@ _COLOR_RULE_KEYS = ("color_by", "colormap", "color_range")   # color_rule.take t
 
 
 def _keyword_names(func) -> frozenset:
+    """The keyword-only names of ``func``, with the :class:`ewald.scene.SceneOptions` names when it
+    takes them as ``**options``."""
     import inspect
 
-    return frozenset(k for k, p in inspect.signature(func).parameters.items() if p.kind is p.KEYWORD_ONLY)
+    from .scene import SceneOptions
+
+    params = inspect.signature(func).parameters.values()
+    names = frozenset(p.name for p in params if p.kind is p.KEYWORD_ONLY)
+    if any(p.kind is p.VAR_KEYWORD and p.name == "options" for p in params):
+        names |= frozenset(SceneOptions.names())
+    return names
 
 
 def _builder(renderer: str):
