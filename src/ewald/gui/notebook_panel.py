@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..data import DataCollection
 from ..notebook import Cell, History, Notebook, cell_from_source, new_notebook
+from ..notebook_run import RUNNING, RunState
 from ..pipeline import Pipeline
 from ..verbs import Table
 from . import header, workers
@@ -144,9 +145,7 @@ class NotebookView(QtWidgets.QWidget):
         notebook.on_output = self._liveOutput.emit
         self._cellRun.connect(self._cell_run, QtCore.Qt.QueuedConnection)
         notebook.on_cell = self._cellRun.emit
-        self._queued: list = []       # cells of this run still waiting
-        self._now = None              # the cell running now, and since when (time.monotonic())
-        self._started = None
+        self.run_state = RunState()   # which cells of this run wait and which one runs now
         self._run_following = True    # False once you scroll during the run
         self._run_timer = QtCore.QTimer(self, interval=80)
         self._run_timer.timeout.connect(self._tick)
@@ -189,7 +188,7 @@ class NotebookView(QtWidgets.QWidget):
         self.running_chip.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
         self.running_chip.setCursor(QtCore.Qt.PointingHandCursor)
         self.running_chip.setToolTip("Show the running cell")
-        self.running_chip.clicked.connect(lambda: self._now is not None and self.reveal(self._now))
+        self.running_chip.clicked.connect(lambda: self.run_state.now is not None and self.reveal(self.run_state.now))
         self.running_chip.setVisible(False)
         self.py_button = QtWidgets.QToolButton(text="Python file", checkable=True,
                                             toolTip="Show the notebook as its Python file (percent format)")
@@ -601,10 +600,7 @@ class NotebookView(QtWidgets.QWidget):
             w.set_view_data(*self.view_source(cell))
         w.set_live_data(self.data, self.notebook.pipeline)
         if self.running:
-            if cell is self._now:
-                w.set_running("running", self._started)
-            elif cell in self._queued:
-                w.set_running("queued")
+            self._mark(w)
         for p in w.panels():
             self.plotCreated.emit(p)
         return w
@@ -1162,8 +1158,8 @@ class NotebookView(QtWidgets.QWidget):
             wait_view_modules()
             _cells_draw_off_screen()
         worker = self._worker = workers.detach(_CellWorker(fn))  # survives closing the tab
-        self._queued = [c for c in marked if c.kind != "markdown"]
-        self._now, self._started, self._run_following = None, None, True
+        self.run_state.begin(marked)
+        self._run_following = True
         self._mark_running()
         done = []
 
@@ -1195,32 +1191,32 @@ class NotebookView(QtWidgets.QWidget):
             self._set_running(True)
         return True
 
+    def _mark(self, w):
+        """Show on ``w`` (a built cell widget) what the run says of its cell: running or waiting."""
+        phase = self.run_state.phase(w.cell)
+        if phase is not None:
+            w.set_running(phase, self.run_state.started if phase == RUNNING else None)
+
     def _mark_running(self):
         """Mark the cells of this run: waiting (``*``, like Jupyter) or running now."""
-        for c in self._queued:
-            w = self.widget_for(c, build=False)   # a stand-in is marked when it is built
-            if w is not None:
-                w.set_running("queued")
-        w = self.widget_for(self._now, build=False) if self._now is not None else None
-        if w is not None:
-            w.set_running("running", self._started)
+        rs = self.run_state
+        for c in [*rs.queued, rs.now]:
+            w = self.widget_for(c, build=False) if c is not None else None   # a stand-in is marked when built
+            if w is not None and not getattr(w, "pending", False):
+                self._mark(w)
 
     def _cell_run(self, cell, running: bool):
         """A cell of this run started or ended (:attr:`ewald.notebook.Notebook.on_cell`)."""
-        import time
-
         if not self.running:   # a run that ended within CELL_BUDGET: its results are drawn already
             return
         w = self.widget_for(cell, build=False)
         if running:
-            self._queued = [c for c in self._queued if c is not cell]
-            self._now, self._started = cell, time.monotonic()
+            self.run_state.cell_started(cell)
             if w is not None:
-                w.set_running("running", self._started)
+                w.set_running("running", self.run_state.started)
                 self._follow_running(cell)
         else:
-            if self._now is cell:
-                self._now, self._started = None, None
+            self.run_state.cell_ended(cell)
             if w is not None:
                 w.update_state(self.data)
         self._update_chip()
@@ -1239,25 +1235,25 @@ class NotebookView(QtWidgets.QWidget):
             self._run_following = False
 
     def _tick(self):
-        w = self.widget_for(self._now, build=False) if self._now is not None else None
+        now = self.run_state.now
+        w = self.widget_for(now, build=False) if now is not None else None
         if w is not None:
             w.tick()
         self._update_chip()
 
     def _update_chip(self):
         """The toolbar chip: "Cell 4 · 3.2 s · 5 waiting", with an arrow when the cell is off screen."""
-        import time
-
-        chip, cell = self.running_chip, self._now
+        chip, rs = self.running_chip, self.run_state
+        cell = rs.now
         if not self.running or cell is None or cell not in self.notebook.cells:
-            chip.setVisible(self.running and bool(self._queued))
-            chip.setText(f"{len(self._queued)} waiting")
+            chip.setVisible(self.running and bool(rs.waiting))
+            chip.setText(f"{rs.waiting} waiting")
             chip.setIcon(QtGui.QIcon())
             return
         n = self.notebook.cells.index(cell) + 1
-        parts = [f"Cell {n}", run_time(time.monotonic() - self._started)]
-        if self._queued:
-            parts.append(f"{len(self._queued)} waiting")
+        parts = [f"Cell {n}", run_time(rs.elapsed())]
+        if rs.waiting:
+            parts.append(f"{rs.waiting} waiting")
         text = " · ".join(parts)
         if chip.text() != text:
             chip.setText(text)
@@ -1283,7 +1279,7 @@ class NotebookView(QtWidgets.QWidget):
             self._run_timer.start()
         else:
             self._run_timer.stop()
-            self._queued, self._now, self._started = [], None, None
+            self.run_state.end()
             self.running_chip.setVisible(False)
             for w in self.widgets:
                 w.update_state(self.data)

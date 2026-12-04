@@ -214,6 +214,7 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   pipeline; step cells = one `pipe.add(...)`, view cells = one `show(pipe, ...)` from
   `views.py`). The GUI is built on it; the OVITO-style classic layout (pipeline list + properties
   panel) was removed on 2026-10-20 and must not come back.
+  `notebook_run.py` (`RunState`, Qt-free: which cells of a run wait and which one runs now).
   `notebook_io.py` reads and writes `.ipynb` and `.ewd` (zip: notebook.ipynb, manifest.json,
   figures/, data/, plugins/); an `.ewd` opens restricted until `Notebook.trust()`. `kernel.py`
   (`Kernel` via jupyter_client, `KernelSource`) runs a notebook's cells in another Python;
