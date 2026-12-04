@@ -1496,11 +1496,16 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   `workers.start` instead of hand-written QThread workers; the AI tool definitions split by group
   into `llm/tooldefs/` (the definitions the model sees stay byte for byte the same); the 8.5k-line
   `tests/test_gui.py` split into `tests/gui/`; and small cleanup (an unreachable
-  `titleChanged.emit()` in `NotebookView._insert`). Shared picking for both 3D views and the
-  HUD out of `Viewport`, the Display cards, the Preferences pages, the notebook GUI core and a
-  table-driven `plugins.py` stay open (docs/todo.md).
-- **Alternatives:** all of items 1-8; only the small items (2, 3 and 5); another combination.
-- **Landed:** public PR #163 (items 2-5), public PR #164 (item 1).
+  `titleChanged.emit()` in `NotebookView._insert`). The same day, after 1-5 landed, the owner
+  also took items 6, 8 and then 7 ("6번 8번은 바로 해도 될 듯", "7번도 바로 해도 될 듯"): one
+  Qt-free picking module for both 3D views and the HUD out of `Viewport`, now rather than after
+  the 1M-atom viewport phases 3-4 as the survey suggested; the AI, plot style and Codes pages
+  out of `PreferencesDialog` as a pure move (the API key path unchanged); the Display cards out
+  of `DisplayPanel`, keeping the file and class names while the gui renames stay deferred. The
+  notebook GUI core and a table-driven `plugins.py` stay open (docs/todo.md).
+- **Alternatives:** all of items 1-8; only the small items (2, 3 and 5); another combination;
+  for item 6, waiting for the 1M-atom viewport work.
+- **Landed:** public PR #163 (items 2-5), public PR #164 (item 1), public PR #166 (items 6-8).
 
 ### D112. Notebook GUI split: design first, then S0-S3 before deciding on the rest (2026-12-04)
 
