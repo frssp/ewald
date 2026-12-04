@@ -1618,7 +1618,13 @@ class NotebookPanel(QtWidgets.QWidget):
         return view
 
     def new_notebook(self, name=None) -> NotebookView:
+        from .viewport import wait_view_modules
+
         nb = new_notebook(name or self._next_name())
+        # the cells' shell imports IPython: not while the 3D view's modules still come in on the
+        # preload thread, or IPython stays half-imported and every later cell fails ("module
+        # 'IPython' has no attribute 'core'"), as NotebookView._execute already waits for
+        wait_view_modules()
         nb.run_all()  # just imports: gives the namespace the modifier names
         nb.dirty = False
         view = self.add_notebook(nb)
@@ -1772,6 +1778,9 @@ class NotebookPanel(QtWidgets.QWidget):
         if name is None:
             src = getattr(pipeline.source, "paths", None) or [getattr(pipeline.source, "path", "")]
             name = os.path.splitext(os.path.basename(str(src[0])))[0] or self._next_name()
+        from .viewport import wait_view_modules
+
+        wait_view_modules()   # from_pipeline may run the cells here: see new_notebook
         nb = Notebook.from_pipeline(pipeline, source_code, name=name, check=_may_check_here(pipeline))
         blank = self.view if self.view is not None and self._is_blank(self.view) else None
         view = self.add_notebook(nb)

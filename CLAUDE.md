@@ -226,7 +226,7 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   menus, activity bar and minimal mode, `window_files.py` open/export/sessions/notebooks, `viewport_menu.py`
   right-click menu, `window_links.py` picks, plot links (Plots tab and view cells), Ask AI and console),
   `notebook_panel.py` (`NotebookView`/`NotebookPanel`: running, undo, tabs; `cell_widget.py` one cell with its
-  step form, outputs and view cells with live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
+  step header and view cells, `cell_outputs.py` its outputs and live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
   open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `viewport_hud.py` its floating
   chips and tool rail; `legacy_viewport.py` + Qt-free `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`,
   chosen by `gui.viewport_backend`; both pick through the Qt-free `ewald/picking.py`), `pipeline_panel.py`
