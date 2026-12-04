@@ -1486,7 +1486,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Why:** only ALCHEMI users need Zarr, so the core's dependencies stay lean (the reason given
   with the proposal the owner accepted).
 - **Alternatives:** a built-in Zarr reader in core, as OPTIMADE and `.npz` became in D78.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #162.
 
 ## Adding an entry
 
