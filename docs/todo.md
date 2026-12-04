@@ -10,7 +10,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 - Refactoring picked from a tech-debt survey (D111): one `Job`/`start` for GUI worker threads,
   the AI tool definitions split by group into `llm/tooldefs/`, the GUI tests split into
-  `tests/gui/` and an unreachable `titleChanged.emit()` fixed are done (public PR #PRA). Next: one
+  `tests/gui/` and an unreachable `titleChanged.emit()` fixed are done (public PR #163). Next: one
   `SceneOptions` for the ~35 scene keywords that `render.build_scene`, `render.make_scene`,
   `raytrace.scene_from_data` and `vector.render_vector` each repeat. Left for later: one Qt-free
   picking module for the VTK and legacy GL views (`camera_ray`/`ray_spheres` and
