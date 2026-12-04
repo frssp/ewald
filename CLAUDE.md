@@ -227,10 +227,13 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   right-click menu, `window_links.py` picks, plot links (Plots tab and view cells), Ask AI and console),
   `notebook_panel.py` (`NotebookView`/`NotebookPanel`: running, undo, tabs; `cell_widget.py` one cell with its
   step header and view cells, `cell_outputs.py` its outputs and live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
-  open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `legacy_viewport.py` + Qt-free
-  `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`, chosen by `gui.viewport_backend`), `pipeline_panel.py`
-  (step menus and `DisplayPanel`, the visual elements side bar), `params.py`, `render_page.py`,
-  `preferences.py` (dialog; `pref_widgets.py`, `element_table.py`, `prefs_apply.py` apply settings to the window),
+  open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `viewport_hud.py` its floating
+  chips and tool rail; `legacy_viewport.py` + Qt-free `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`,
+  chosen by `gui.viewport_backend`; both pick through the Qt-free `ewald/picking.py`), `pipeline_panel.py`
+  (step menus and `DisplayPanel`, the visual elements side bar; its cards are mixins in `display_<card>.py`,
+  their shared widgets in `display_widgets.py`), `params.py`, `render_page.py`,
+  `preferences.py` (dialog; its AI, plot style and Codes pages are mixins in `pref_ai.py`, `pref_plotstyle.py`,
+  `pref_codes.py`; `pref_widgets.py`, `element_table.py`, `prefs_apply.py` apply settings to the window),
   `remote_dialog.py` (SSH browser), `workers.py` (`detach` for QThreads that may outlive their widget, `relay` for pool threads,
   `start`/`Job` to run a function off the GUI thread and call back with its result or error), `ask_panel.py` (AI chat side bar), `console.py`,
   `inspector.py`, `plots.py`, `timeline.py`, `palette.py`, `theme.py`, `collapsible.py` (fold buttons in dock

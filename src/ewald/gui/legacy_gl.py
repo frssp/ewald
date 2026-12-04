@@ -18,6 +18,7 @@ import sys
 
 import numpy as np
 
+from ..picking import ray_from_matrix
 from ..render import FLAT_OUTLINE, STICK_OUTLINE
 
 # sphere segments of the flat (ASE) style when nothing sets them: an unlit disc shows only its outline,
@@ -226,26 +227,7 @@ def _vtk_to_np(m) -> np.ndarray:
 def pick_ray(plotter: CameraPlotter, x: float, y: float, width: int, height: int):
     """World-space ray (origin, unit direction) under window pixel (x, y), y from the top."""
     proj, view = plotter.matrices(width / max(height, 1))
-    inv = np.linalg.inv(proj.T @ view.T)
-    ndc_x, ndc_y = 2 * x / width - 1, 1 - 2 * y / height
-    near = inv @ [ndc_x, ndc_y, -1, 1]
-    far = inv @ [ndc_x, ndc_y, 1, 1]
-    near, far = near[:3] / near[3], far[:3] / far[3]
-    d = far - near
-    return near, d / np.linalg.norm(d)
-
-
-def ray_spheres(origin, direction, centers, radii):
-    """Index of the first sphere hit by the ray, or None."""
-    oc = centers - origin
-    t = oc @ direction
-    d2 = np.einsum("ij,ij->i", oc, oc) - t * t
-    hit = d2 <= radii * radii
-    if not hit.any():
-        return None
-    t_hit = np.where(hit, t - np.sqrt(np.maximum(radii * radii - d2, 0)), np.inf)
-    i = int(np.argmin(t_hit))
-    return i if np.isfinite(t_hit[i]) else None
+    return ray_from_matrix(proj.T @ view.T, x, y, width, height)
 
 
 # ----------------------------------------------------------------------------- renderer

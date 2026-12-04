@@ -4,7 +4,8 @@ import pytest
 
 pytest.importorskip("pyvista")
 from ewald.gui import legacy_gl  # noqa: E402  (Qt-free)
-from ewald.gui.legacy_gl import CameraPlotter, align_matrices, pick_ray, ray_spheres  # noqa: E402
+from ewald.gui.legacy_gl import CameraPlotter, align_matrices, pick_ray  # noqa: E402
+from ewald.picking import ray_spheres  # noqa: E402
 
 
 def test_unit_geometry():
@@ -177,3 +178,23 @@ def test_flat_style_lines_and_light_follow_the_other_renderers():
     pos = [a for n, a in gl.calls if n == "glLightfv" and a[0] == legacy_gl.GL_LIGHT0 and a[1] == 0x1203][0][2]
     d = np.asarray(DEFAULT_LIGHT) / np.linalg.norm(DEFAULT_LIGHT)
     assert np.allclose(list(pos)[:3], d, atol=1e-6)
+
+
+def test_both_views_pick_through_the_same_ray():
+    """The VTK view (``viewport.camera_ray``) and the legacy GL view (``legacy_gl.pick_ray``) both
+    unproject through :func:`ewald.picking.ray_from_matrix`, so a click under the same camera gives
+    the same ray and the same atom."""
+    pytest.importorskip("PySide6")
+    from ewald.gui.viewport import camera_ray
+    from ewald.picking import ray_from_matrix
+
+    p = CameraPlotter()
+    p.camera.position, p.camera.focal_point, p.camera.up = (0, 0, 10), (0, 0, 0), (0, 1, 0)
+    p.reset_camera_clipping_range()
+    for x, y in ((100, 75), (20, 130)):
+        legacy = pick_ray(p, x, y, 200, 150)
+        vtk = camera_ray(p.camera, x, y, 200, 150)
+        assert np.allclose(legacy[0], vtk[0]) and np.allclose(legacy[1], vtk[1])
+    o, d = ray_from_matrix(np.eye(4), 100, 75, 200, 150)   # identity: the view axis through the center
+    assert np.allclose(o, (0, 0, -1)) and np.allclose(d, (0, 0, 1))
+    assert ray_spheres(o, d, [[0, 0, 5], [0, 0, 2], [3, 0, 0]], [1, 1, 1]) == 1
