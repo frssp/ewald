@@ -45,7 +45,7 @@ statically, so building the docs does not need the C++ extension.
   option, CLI command, AI tool, preference or GUI menu entry) regenerates the inventory with
   `python -m ewald inventory -o docs/features.md --gui` (under `xvfb-run -a` without a display)
   and updates `docs/todo.md`: remove what it finishes, add what it leaves open.
-  `tests/test_docs.py` fails when the non-GUI part is stale, `tests/test_gui.py` when the menus are.
+  `tests/test_docs.py` fails when the non-GUI part is stale, `tests/gui/test_gui_window.py` when the menus are.
 - A new or renamed modifier: add it to `docs/user/modifiers.md` (`tests/test_docs.py` checks),
   to README's list, to `__all__`, and regenerate `llms.txt`.
 - A new reader, option, CLI command or GUI feature: the matching page under `docs/user/`.

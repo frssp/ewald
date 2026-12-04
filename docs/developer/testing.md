@@ -4,7 +4,7 @@
 pip install -e ".[dev]"            # builds the C++ extension
 pip install -e ".[dev,gui]"        # adds the GUI tests' dependencies
 xvfb-run -a python -m pytest -q    # full suite
-python -m pytest -q --ignore=tests/test_render.py --ignore=tests/test_gui.py --ignore=tests/test_visual.py   # no display
+python -m pytest -q --ignore=tests/test_render.py --ignore=tests/gui --ignore=tests/test_visual.py   # no display
 ```
 
 Rendering, visual and GUI tests need an X display with OpenGL. Without one, VTK aborts the whole
@@ -42,8 +42,10 @@ Keep new scenes small: the whole reference folder is about 0.5 MB.
 
 One test module per area (`test_pipeline.py`, `test_io.py`, `test_lammps_readers.py`,
 `test_vasp_readers.py`, `test_neighbors.py`, `test_structure_analysis.py`, `test_trajectory.py`,
-`test_render.py`, `test_visual.py`, `test_gui.py`, `test_llm.py`, `test_settings.py`, `test_docs.py`, ...).
-`conftest.py` provides `cu_fcc`, a seeded `rng`, and the `vasp_dir`/`lammps_dir` fixture folders.
+`test_render.py`, `test_visual.py`, `test_llm.py`, `test_settings.py`, `test_docs.py`, ...).
+The GUI tests are in `tests/gui/`, one `test_gui_<area>.py` per part of the window (notebook, viewport,
+plots, view cards, AI chat, plugins, workflows, threads, and the window itself); `tests/gui/conftest.py`
+holds their `app`, `pipe` and window-closing fixtures. `conftest.py` provides `cu_fcc`, a seeded `rng`, and the `vasp_dir`/`lammps_dir` fixture folders.
 Reader fixtures in `tests/data/` come from real program output; `tests/data/lammps/generate.in`
 regenerates the LAMMPS ones.
 
@@ -52,14 +54,15 @@ regenerates the LAMMPS ones.
 - Optional dependencies are skipped with `pytest.importorskip("cupy")`, `("PySide6")`,
   `("ovito")`, `("anthropic")`.
 - Tests that touch settings or plugins set `EWALD_CONFIG_DIR` to a temporary folder.
-- `test_gui.py` destroys the windows each test leaves open (`_close_new_windows`). Leftover
+- The GUI tests destroy the windows each test leaves open (`_close_new_windows`). Leftover
   windows are restyled on every theme switch and repolished on every show, so without it later
   GUI tests ran minutes slower (the full suite took about 8 minutes, now about 3).
 - A segfault or "malloc(): ..." abort that moves between GUI tests is memory corruption from an
   earlier test, not the test it lands in. `MALLOC_PERTURB_=165` (glibc fills freed memory) with
-  three or four parallel `xvfb-run -a python -m pytest -v tests/test_gui.py` runs makes it frequent;
+  three or four parallel `xvfb-run -a python -m pytest -v tests/gui` runs makes it frequent;
   that is how issue #145 was found (pyvistaqt's stale GL surface wrapper, threads that outlived
-  their widget). GUI threads go through `gui/workers.py` (`detach`, `relay`).
+  their widget). GUI threads go through `gui/workers.py` (`detach`, `relay`, and `start`/`Job` for
+  "run this function, then call back with its result or error").
 - An SSH connection opened on the GUI thread fails the test (`ewald.io.remote.GuiThreadWarning`,
   turned into an error in `pyproject.toml`): the window cannot respond until it connects, and a
   host out of reach froze it for over a minute (2026-11-05). Each `MainWindow` marks its thread

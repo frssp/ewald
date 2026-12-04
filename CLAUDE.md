@@ -100,9 +100,9 @@ and CI are Linux. `docs/developer/portability.md` has the rules and the open ite
 
 ```bash
 pip install -e ".[dev]"          # builds the C++ extension ewald._native (needs a C++17 compiler)
-pip install -e ".[dev,gui]"      # + PySide6/pyvistaqt/qtconsole for tests/test_gui.py
+pip install -e ".[dev,gui]"      # + PySide6/pyvistaqt/qtconsole for tests/gui/
 xvfb-run -a python -m pytest -q  # full suite; rendering and GUI tests need an X display with OpenGL
-python -m pytest -q --ignore=tests/test_render.py --ignore=tests/test_gui.py --ignore=tests/test_visual.py   # no display
+python -m pytest -q --ignore=tests/test_render.py --ignore=tests/gui --ignore=tests/test_visual.py   # no display
 xvfb-run -a python -m pytest tests/test_visual.py [--update-references]   # visual regression (reference images)
 python -m ewald api > llms.txt   # regenerate the LLM API reference (see below)
 xvfb-run -a python -m ewald inventory -o docs/features.md --gui   # regenerate the feature inventory
@@ -231,7 +231,8 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`, chosen by `gui.viewport_backend`), `pipeline_panel.py`
   (step menus and `DisplayPanel`, the visual elements side bar), `params.py`, `render_page.py`,
   `preferences.py` (dialog; `pref_widgets.py`, `element_table.py`, `prefs_apply.py` apply settings to the window),
-  `remote_dialog.py` (SSH browser), `workers.py` (`detach` for QThreads that may outlive their widget, `relay` for pool threads), `ask_panel.py` (AI chat side bar), `console.py`,
+  `remote_dialog.py` (SSH browser), `workers.py` (`detach` for QThreads that may outlive their widget, `relay` for pool threads,
+  `start`/`Job` to run a function off the GUI thread and call back with its result or error), `ask_panel.py` (AI chat side bar), `console.py`,
   `inspector.py`, `plots.py`, `timeline.py`, `palette.py`, `theme.py`, `collapsible.py` (fold buttons in dock
   title bars), `header.py` (one panel header: height, inset, icon buttons; no glyph labels), `macos.py` (menu bar name; Finder file-open
   events go through `app.EwaldApplication`). Frozen apps: `packaging/windows/` and `packaging/macos/` (EWALD.app,
@@ -239,7 +240,8 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
 - `llm/`: AI agent (`agent.py`) over any provider: `providers.py` (Claude by default, OpenAI, Gemini,
   OpenAI-compatible servers such as Ollama; gateways with their own auth come as plugins;
   `@ai_provider` plugins; `llm.*` settings, `from_settings()` and saved connections `llm.profiles`) and `chat.py` (`Chat`: one conversation in a provider's format, `AnthropicChat`/`OpenAIChat`; the agent
-  loop, forge and narrator use only it), tools (`tools.py`), `credentials.py` (API keys in the OS keychain via
+  loop, forge and narrator use only it), tools (`tools.py`: `Toolset`, `CELL_WRITERS`; the built-in
+  tool definitions in `tooldefs/`, one module per group, in the order the model sees them), `credentials.py` (API keys in the OS keychain via
   `keyring`, one entry per provider, 0600 file fallback, never in settings.json or os.environ; every client comes
   from `credentials.client(provider=...)`), Modifier Forge (`forge.py`: the model writes a
   plugin + tests, verified in a subprocess, saved to the plugin folder), descriptors (`describe.py`, `narrate.py`),
@@ -279,7 +281,7 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   Claude tool, preference, GUI menu entry) regenerates docs/features.md with
   `xvfb-run -a python -m ewald inventory -o docs/features.md --gui` and updates docs/todo.md: drop
   finished items, add what is left open, keep "In progress" current. features.md is generated,
-  never hand-edited; `tests/test_docs.py` and `tests/test_gui.py` fail when it is stale. todo.md
+  never hand-edited; `tests/test_docs.py` and `tests/gui/test_gui_window.py` fail when it is stale. todo.md
   is the only TODO list; docs/ROADMAP.md keeps milestones and decisions.
 - The public API (names in `ewald.__all__`, modifier constructors, `ewald.plugin_api`, `render()`
   keywords, view settings) is pinned by `tests/data/api/current.txt`: after changing a signature or

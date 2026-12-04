@@ -79,7 +79,7 @@ The cloud container is Linux, so this was checked there:
 ## To test on a real Mac
 
 1. `xcode-select --install`, `pip install -e ".[dev,gui]"`, then `python -c "import ewald._native"`.
-2. `python -m pytest -q` (all of it, including `tests/test_gui.py` and `tests/test_render.py`,
+2. `python -m pytest -q` (all of it, including `tests/gui/` and `tests/test_render.py`,
    which need a display; OpenGL visual references skip on non-Mesa drivers).
 3. `ewald gui tests/data/vasp/XDATCAR`: the menu bar says EWALD, Preferences is under EWALD › Settings
    (Cmd+,), Cmd+K opens the palette.

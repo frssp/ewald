@@ -28,7 +28,7 @@ SEP_SITES = {
     ("deeplink.py", "_desktop_quote"): "backslash escapes of a desktop entry's Exec line, not paths",
     ("optimade/client.py", "entry_url"): "OPTIMADE URLs (base URL + /structures/ID), not files",
     ("optimade/uri.py", "parse"): "optimade:DB/ID addresses, split as text on every platform",
-    ("llm/tools.py", "open_workflow"): "step names down a workflow tree ('bands/scf'), not files",
+    ("llm/tooldefs/workflows.py", "open_workflow"): "step names down a workflow tree ('bands/scf'), not files",
     ("workflow.py", "target"): "step names down a workflow tree ('bands/scf'), not files",
     ("gui/window_plugins.py", "refresh_plugin_menu_items"): "menu paths ('Tools/Sub/Item'), not files",
     ("gui/window_plugins.py", "add_plugin_items"): "menu paths ('Tools/Sub/Item'), not files",

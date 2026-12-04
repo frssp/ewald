@@ -8,6 +8,16 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## In progress
 
+- Refactoring picked from a tech-debt survey (D111): one `Job`/`start` for GUI worker threads,
+  the AI tool definitions split by group into `llm/tooldefs/`, the GUI tests split into
+  `tests/gui/` and an unreachable `titleChanged.emit()` fixed are done (public PR #PRA). Next: one
+  `SceneOptions` for the ~35 scene keywords that `render.build_scene`, `render.make_scene`,
+  `raytrace.scene_from_data` and `vector.render_vector` each repeat. Left for later: one Qt-free
+  picking module for the VTK and legacy GL views (`camera_ray`/`ray_spheres` and
+  `pick_ray`/`ray_spheres` differ) and the HUD chips out of `Viewport`; the Display cards out of
+  `DisplayPanel`; the AI, plot style and Codes pages out of `PreferencesDialog`; then
+  `NotebookView`/`CellWidget`/`Notebook`, and a table-driven `plugins.py`.
+
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases

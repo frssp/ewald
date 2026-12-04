@@ -19,54 +19,12 @@ from .theme import TOKENS
 CATALOG_MAX_AGE = 600    # seconds: showing the side bar again reads older catalogs again
 
 
-class _CatalogLoader(QtCore.QThread):
-    """Reads the catalogs off the GUI thread (indexes may be URLs)."""
-
-    loaded = QtCore.Signal(list, dict, bool)   # entries, errors, whether a GitHub token exists
-
-    def __init__(self, urls, parent=None):
-        super().__init__(parent)
-        self.urls = urls
-
-    def run(self):
-        entries, errors = pc.catalog(self.urls)
-        # for the "private index? set GITHUB_TOKEN" hint; gh auth token is a subprocess
-        token = any(pc.is_missing(e) and pc._wants_token(u) for u, e in errors.items()) and bool(pc.github_token())
-        self.loaded.emit(entries, errors, token)
-
-
-class _FetchWorker(QtCore.QThread):
-    """Downloads or copies a plugin file into the plugin folder off the GUI thread
-    (:func:`ewald.plugin_catalog.fetch_file`); the import happens back on the GUI thread."""
-
-    fetched = QtCore.Signal(object, str)    # path (None on failure), error
-
-    def __init__(self, entry, parent=None):
-        super().__init__(parent)
-        self.entry = entry
-
-    def run(self):
-        try:
-            self.fetched.emit(pc.fetch_file(self.entry), "")
-        except Exception as exc:
-            self.fetched.emit(None, str(exc) or type(exc).__name__)
-
-
-class _Task(QtCore.QThread):
-    """Runs ``fn()`` off the GUI thread: the slow bookkeeping around a pip run (reading every
-    installed package's metadata, ``gh auth token``) froze the window for seconds."""
-
-    done = QtCore.Signal(object, str)    # result (None on failure), error
-
-    def __init__(self, fn, parent=None):
-        super().__init__(parent)
-        self.fn = fn
-
-    def run(self):
-        try:
-            self.done.emit(self.fn(), "")
-        except Exception as exc:
-            self.done.emit(None, str(exc) or type(exc).__name__)
+def _read_catalogs(urls):
+    """``(entries, errors, whether a GitHub token exists)``, read off the GUI thread (indexes may be URLs)."""
+    entries, errors = pc.catalog(urls)
+    # for the "private index? set GITHUB_TOKEN" hint; gh auth token is a subprocess
+    token = any(pc.is_missing(e) and pc._wants_token(u) for u, e in errors.items()) and bool(pc.github_token())
+    return entries, errors, token
 
 
 def _key(item) -> str:
@@ -292,9 +250,8 @@ class PluginsPanel(QtWidgets.QWidget):
         self.items = pc.installed()
         if self._loader is None or not self._loader.isRunning():
             self._loading = True
-            self._loader = workers.detach(_CatalogLoader(self.catalog_urls()))  # may outlive the panel
-            self._loader.loaded.connect(self._catalog_loaded)
-            self._loader.start()
+            urls = self.catalog_urls()
+            self._loader = workers.start(lambda: _read_catalogs(urls), self._catalogs_read)  # may outlive the panel
         self._fill()
 
     def wait(self, ms: int = 10000):
@@ -342,6 +299,9 @@ class PluginsPanel(QtWidgets.QWidget):
     def loading(self) -> bool:
         """The catalogs are being read."""
         return self._loading
+
+    def _catalogs_read(self, result, error):
+        self._catalog_loaded(*(result or ([], {"catalogs": error}, False)))
 
     def _catalog_loaded(self, entries, errors, has_token=False):
         self.entries, self.catalog_errors, self._has_token = entries, errors, has_token
@@ -545,11 +505,11 @@ class PluginsPanel(QtWidgets.QWidget):
             self._run_pip("update" if update else "install", entry.source[4:], key=key, busy=f"{verb}…")
             return
         old = pc.match(entry, self.items) if update else None
-        worker = workers.detach(_FetchWorker(entry))  # may outlive the panel
-        worker.fetched.connect(lambda path, error: self._fetched(worker, entry, update, old, path, error))
-        self._workers.append(worker)
+        # downloads or copies the file into the plugin folder; the import happens back on the GUI thread
         self._set_busy(key, f"{verb}…", f"{verb} {entry.name}…")
-        worker.start()
+        worker = workers.start(lambda: pc.fetch_file(entry),   # may outlive the panel
+                               lambda path, error: self._fetched(worker, entry, update, old, path, error))
+        self._workers.append(worker)
 
     def _fetched(self, worker, entry, update, old, path, error):
         worker.wait()
@@ -664,11 +624,11 @@ class PluginsPanel(QtWidgets.QWidget):
                          lambda result, error: self._pip_start(p, cmd, result))
 
     def _background(self, fn, then):
-        task = workers.detach(_Task(fn))        # may outlive the panel
-        task.done.connect(lambda result, error: (task in self._workers and self._workers.remove(task),
-                                                 then(result, error)))
+        """``fn()`` off the GUI thread: the slow bookkeeping around a pip run (reading every installed
+        package's metadata, ``gh auth token``) froze the window for seconds."""
+        task = workers.start(fn, lambda result, error: (task in self._workers and self._workers.remove(task),
+                                                        then(result, error)))   # may outlive the panel
         self._workers.append(task)
-        task.start()
         return task
 
     def _pip_start(self, p, cmd, result):

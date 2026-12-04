@@ -63,7 +63,7 @@ def _qt_app():
 @pytest.fixture(autouse=True)
 def _delete_new_windows():
     """Delete the top-level widgets a test leaves behind, now and in the GUI thread, in every test file
-    (tests/test_gui.py has its own copy). Left to the garbage collector, a window can be collected
+    (tests/gui/conftest.py has its own copy). Left to the garbage collector, a window can be collected
     while a later test builds another one or in a compute thread, and PySide then crashes the run."""
     app = _qt_app()
     before = set(app.topLevelWidgets()) if app is not None else set()

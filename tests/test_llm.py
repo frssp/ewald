@@ -1295,3 +1295,22 @@ def test_error_tool_results_carry_text_only():
     assert bad["is_error"] and [c["type"] for c in bad["content"]] == ["text"]
     assert "1 image(s) not sent" in bad["content"][0]["text"]
     assert [c["type"] for c in good["content"]] == ["text", "image"]
+
+
+def test_builtin_tools_come_from_their_group_modules_in_a_fixed_order():
+    """The built-in tools are defined in ``llm/tooldefs/`` (one module per group). Their order is
+    part of the cached prompt, so moving a tool between groups must not reorder them unnoticed."""
+    from ewald.llm.tools import Toolset
+
+    ts = Toolset()
+    builtin = [name for name, tool in ts.tools.items() if not tool.plugin]
+    assert builtin[:34] == [
+        "load_structure", "describe_frame", "describe_selection", "describe_trajectory", "event_details",
+        "list_modifiers", "add_modifier", "remove_modifier", "show_pipeline", "set_frame", "evaluate_expression",
+        "compute_rdf", "analyze_symmetry", "compute_diffraction", "compute_msd", "check_run",
+        "render_image", "get_view", "set_view", "list_visuals", "add_visual", "remove_visual", "list_overlays",
+        "add_overlay", "remove_overlay", "list_styles",
+        "export_file", "get_script", "python_api", "search_api",
+        "list_workflows", "open_workflow", "describe_workflow", "add_analysis"]
+    modules = {ts.tools[n].function.__module__.rsplit(".", 1)[-1] for n in builtin[:34]}
+    assert modules == {"structure", "analysis", "view", "export", "workflows"}

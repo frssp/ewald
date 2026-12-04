@@ -17,7 +17,7 @@ pip install -e ".[dev,gui]"        # builds the C++ extension ewald._native (nee
 
 ```bash
 xvfb-run -a python -m pytest -q    # full suite (rendering and GUI tests need an X display with OpenGL)
-python -m pytest -q --ignore=tests/test_render.py --ignore=tests/test_gui.py --ignore=tests/test_visual.py   # no display
+python -m pytest -q --ignore=tests/test_render.py --ignore=tests/gui --ignore=tests/test_visual.py   # no display
 xvfb-run -a python -m pytest tests/test_visual.py   # after touching a renderer (see docs/developer/testing.md)
 mkdocs build --strict              # after touching docs/ (pip install -r docs/requirements.txt)
 ```

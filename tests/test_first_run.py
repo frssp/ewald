@@ -1,5 +1,5 @@
 """The first-run notice's stamp (``ewald.gui.first_run``), without Qt: when a start counts as the
-first one after an install or update. The notice window itself is tested in tests/test_gui.py."""
+first one after an install or update. The notice window itself is tested in tests/gui/test_gui_window.py."""
 import json
 import ntpath
 import os
