@@ -214,7 +214,7 @@ def test_notebook_layout_tabs_steps_views_and_files(app, cu_path, tmp_path, monk
     mime.setData("application/x-ewald-cell", snap.id.encode())
     drop = QtGui.QDropEvent(QtCore.QPointF(20, -1), QtCore.Qt.MoveAction, mime, QtCore.Qt.LeftButton,
                             QtCore.Qt.NoModifier)
-    assert view.eventFilter(view.container, drop)              # Qt delivers synthetic drops only during a drag
+    assert view.drag.eventFilter(view.container, drop)              # Qt delivers synthetic drops only during a drag
     app.processEvents()
     assert view.notebook.cells[0] is snap and view.widgets[0].cell is snap
     view.move_cell(snap, len(view.notebook.cells))             # and back to the end
@@ -360,7 +360,7 @@ def test_notebook_tab_runs_its_cells_in_another_kernel(app, cu_path, tmp_path, m
     k = view.notebook.kernel
     import ewald.gui.notebook_panel as npn
 
-    monkeypatch.setattr(npn, "CELL_BUDGET", 0.1)
+    monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
     try:
         assert k is not None and view.kernel_button.text() == "This Python"
         view.run_all()
@@ -417,7 +417,7 @@ def test_in_process_cells_run_off_the_gui_thread_and_interrupt(app, cu_path, tmp
     try:
         view = w.open_notebook(str(tmp_path / "long.ipynb"))
         assert view.notebook.kernel is None
-        monkeypatch.setattr(npn, "CELL_BUDGET", 0.1)
+        monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
         t0 = time.monotonic()
         view.run_all()
         assert time.monotonic() - t0 < 5                       # run_all returned while the cell loops
@@ -463,7 +463,7 @@ def test_the_running_cell_is_marked_while_the_rest_wait(app, tmp_path, monkeypat
     try:
         view = w.open_notebook(str(tmp_path / "gate.ipynb"))
         first, loop, _, last = view.notebook.cells
-        monkeypatch.setattr(npn, "CELL_BUDGET", 0.1)
+        monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
 
         def until(test, timeout=10.0):
             end = time.monotonic() + timeout
@@ -521,23 +521,24 @@ def test_follow_the_running_cell_scrolls_until_you_scroll(app, tmp_path, monkeyp
         bar = view.scroll.verticalScrollBar()
         last = view.notebook.cells[-1]
         assert bar.maximum() > 0 and not view.ai_follow.visible(last)
-        view._worker = object()                                   # as while a run is on its way
+        view.runner.worker = object()                                   # as while a run is on its way
         try:
-            view._cell_run(last, True)
+            view.runner.cell_run(last, True)
             app.processEvents()
             assert view.ai_follow.visible(last)
             bar.setValue(0)
             view._scrolled_while_running()                        # you scrolled: it stops following
-            view._cell_run(view.notebook.cells[-2], True)
+            view.runner.cell_run(view.notebook.cells[-2], True)
             app.processEvents()
             assert bar.value() == 0
             monkeypatch.setattr(npn.NotebookView, "follow_running", "never")
             view._run_following = True
-            view._cell_run(last, True)
+            view.runner.cell_run(last, True)
             app.processEvents()
             assert bar.value() == 0
         finally:
-            view._worker = None
+            view.runner.worker = None
+            view.run_state.end()
             view._set_running(False)
     finally:
         w.close()
@@ -725,7 +726,7 @@ def test_notebook_drag_moves_the_selection_and_scrolls(app, monkeypatch):
     y = view.widgets[-1].geometry().bottom() + 5       # dropped below the last cell
     drop = QtGui.QDropEvent(QtCore.QPointF(20, y), QtCore.Qt.MoveAction, mime, QtCore.Qt.LeftButton,
                             QtCore.Qt.NoModifier)
-    assert view.eventFilter(view.container, drop)
+    assert view.drag.eventFilter(view.container, drop)
     app.processEvents()
     assert view.notebook.cells[-2:] == [a, b] and view.notebook.cells[:-2] == [c for c in order if c not in (a, b)]
     assert [x.cell for x in view.widgets] == view.notebook.cells and view.selected_cells == [a, b]
@@ -743,14 +744,14 @@ def test_notebook_drag_moves_the_selection_and_scrolls(app, monkeypatch):
     vp = view.scroll.viewport()
     bottom = view.container.mapFrom(vp, QtCore.QPoint(0, vp.height() - 4)).y()
     middle = view.container.mapFrom(vp, QtCore.QPoint(0, vp.height() // 2)).y()
-    assert view._drag_scroll_step(middle) == 0 and view._drag_scroll_step(bottom) > 0
+    assert view.drag.scroll_step(middle) == 0 and view.drag.scroll_step(bottom) > 0
     move = QtGui.QDragMoveEvent(QtCore.QPoint(20, bottom), QtCore.Qt.MoveAction, mime, QtCore.Qt.LeftButton,
                                 QtCore.Qt.NoModifier)
-    assert view.eventFilter(view.container, move) and view._drag_timer.isActive()
-    view._drag_scroll_tick()
+    assert view.drag.eventFilter(view.container, move) and view.drag.timer.isActive()
+    view.drag.scroll_tick()
     assert bar.value() > 0 and view.drop_line.isVisible()
-    view.eventFilter(view.container, QtGui.QDragLeaveEvent())
-    assert not view._drag_timer.isActive() and not view.drop_line.isVisible()
+    view.drag.eventFilter(view.container, QtGui.QDragLeaveEvent())
+    assert not view.drag.timer.isActive() and not view.drop_line.isVisible()
     w.close()
 
 def test_notebook_cell_controls_add_bar_and_running_mark(app):
@@ -1150,7 +1151,7 @@ def test_running_cell_shows_its_output_and_progress_bar_live(app, tmp_path, monk
     s["python.run_notebooks"] = "never"
     w = MainWindow(settings=s)
     monkeypatch.setattr(npn, "CONFIRM_UNSAVED", False)
-    monkeypatch.setattr(npn, "CELL_BUDGET", 0.05)
+    monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.05)
     try:
         view = w.open_notebook(str(tmp_path / "live.ipynb"))
         view.run(view.notebook.cells[0])
@@ -1358,7 +1359,7 @@ def test_console_shares_the_notebook_namespace(app, tmp_path, monkeypatch):
     s["python.run_notebooks"] = "never"
     w = MainWindow(settings=s)
     monkeypatch.setattr(npn, "CONFIRM_UNSAVED", False)
-    monkeypatch.setattr(npn, "CELL_BUDGET", None)
+    monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", None)
     try:
         view = w.open_notebook(str(tmp_path / "ns.ipynb"))
         view.run(view.notebook.cells[0])
@@ -1636,7 +1637,7 @@ def test_cells_built_during_a_run_show_its_marks(app, tmp_path, monkeypatch):
         nb = view.notebook
         loop, last = nb.cells[1], nb.cells[-1]
         assert isinstance(view.widget_for(last, build=False), PendingCell)
-        monkeypatch.setattr(npn, "CELL_BUDGET", 0.1)
+        monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
 
         def until(test, timeout=10.0):
             end = time.monotonic() + timeout
@@ -1762,3 +1763,40 @@ def test_cell_list_marks_only_the_current_and_selected_cells(app, monkeypatch):
         check()
     finally:
         w.close()
+
+
+def test_runner_runs_one_run_at_a_time_and_says_when_it_ends(app, monkeypatch):
+    """NotebookRunner (S5 of D112): a quick run ends before execute() returns; a long one goes on
+    in the background, refuses a second run, reports its cells and ends with run_state cleared."""
+    import threading
+
+    from ewald.gui.notebook_runner import NotebookRunner
+    from ewald.notebook import Notebook
+    from ewald.notebook_run import RunState
+
+    nb = Notebook.from_py("# %%\nx = 1\n\n# %%\ny = x + 1\n")
+    runner = NotebookRunner(nb, RunState())
+    seen = []
+    runner.begun.connect(lambda: seen.append("begun"))
+    runner.runningChanged.connect(lambda on: seen.append(("running", on)))
+    runner.ended.connect(lambda before: seen.append(("ended", before)))
+    runner.cellStarted.connect(lambda c: seen.append(("start", nb.cells.index(c))))
+    runner.cellEnded.connect(lambda c: seen.append(("end", nb.cells.index(c))))
+
+    monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", None)
+    assert runner.execute(nb.run_all, "before", lambda: seen.append("then"), marked=nb.cells)
+    app.processEvents()
+    assert seen == ["begun", ("running", False), ("ended", "before"), "then"]
+    assert nb.namespace["y"] == 2 and not runner.running and runner.run_state.now is None
+
+    seen.clear()
+    monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.05)
+    go = threading.Event()
+    assert runner.execute(lambda: (go.wait(10), nb.run_all()), None, marked=nb.cells)
+    assert runner.running and seen == ["begun", ("running", True)]
+    assert runner.run_state.waiting == 2
+    assert not runner.execute(lambda: None, None)         # one run at a time
+    go.set()
+    assert runner.wait(30)
+    assert seen[2:] == [("start", 0), ("end", 0), ("start", 1), ("end", 1), ("running", False), ("ended", None)]
+    assert not runner.run_state.active

@@ -17,12 +17,12 @@ from ewald import modifiers as mods  # noqa: E402
 
 @pytest.fixture(scope="module")
 def app():
-    from ewald.gui import compute, notebook_panel
+    from ewald.gui import compute, notebook_panel, notebook_runner
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
     notebook_panel.CONFIRM_UNSAVED = False  # no modal "unsaved changes" questions in tests
     compute.BUDGET = None  # every frame is shown before recompute() returns; background tests set it
-    notebook_panel.CELL_BUDGET = None  # cells finish before run() returns; background tests set it
+    notebook_runner.CELL_BUDGET = None  # cells finish before run() returns; background tests set it
     yield app
     # Destroy every window (VTK render windows, in-process kernels) while Qt is still alive;
     # leaving them to interpreter shutdown can segfault after all tests have passed.

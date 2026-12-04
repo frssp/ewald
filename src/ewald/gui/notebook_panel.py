@@ -7,7 +7,11 @@ modifier as a parameter form with what it did to the data; their Python source f
 the form, and editing the source re-creates the modifier.
 
 One cell's widget is :class:`ewald.gui.cell_widget.CellWidget` and the code editor
-:mod:`ewald.gui.code_editor`; this module runs cells, keeps undo history and holds the tabs.
+:mod:`ewald.gui.code_editor`. A tab's notebook, undo and run state are its
+:class:`~ewald.gui.notebook_session.NotebookSession`, its cell widgets a
+:class:`~ewald.gui.cell_list.CellList`; :class:`~ewald.gui.notebook_runner.NotebookRunner` runs the
+cells, :class:`~ewald.gui.notebook_toolbar.NotebookToolbar` is the bar above them and
+:class:`~ewald.gui.cell_drag.CellDrag` moves dragged cells. This module joins them and holds the tabs.
 """
 from __future__ import annotations
 
@@ -20,10 +24,13 @@ from ..data import DataCollection
 from ..notebook import Cell, Notebook, cell_from_source, new_notebook
 from ..pipeline import Pipeline
 from ..verbs import Table
-from . import header, workers
+from . import workers
 from .ai_follow import AiFollow
+from .cell_drag import CellDrag
 from .cell_list import CellList
+from .notebook_runner import NotebookRunner
 from .notebook_session import NotebookSession
+from .notebook_toolbar import NotebookToolbar
 
 # re-exported: the cell widgets and the editor moved to their own modules
 from .cell_widget import (  # noqa: F401
@@ -50,79 +57,14 @@ from .code_editor import (  # noqa: F401
 )
 from .icons import icon
 from .notebook_tabs import NotebookTabs
+
+# re-exported: the run chip's time format and the status label moved with the runner and toolbar
+from .notebook_runner import run_time  # noqa: F401
+from .notebook_toolbar import _ElidedLabel  # noqa: F401
 from .palette import CommandPalette, menu_entries, native_text
 from .pipeline_panel import FitWidthScrollArea as _FitWidthScrollArea
 from .pipeline_panel import FlowLayout, _discover, fill_modifier_menu
 from .theme import TOKENS
-
-# Seconds the window waits for cells to finish before it goes on and lets them run in the
-# background (Interrupt stops them); None waits for every run (tests that read results right away).
-CELL_BUDGET: float | None = 0.1
-
-
-class _ElidedLabel(QtWidgets.QLabel):
-    """A one-line label that shrinks instead of pushing its neighbours: a "a · b · c" text drops
-    whole parts from the end ("a · b", then "a") before anything is elided, so a narrow column
-    never shows a clipped "n…d" (the tooltip keeps the details)."""
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
-        self.setMinimumWidth(0)
-
-    def paintEvent(self, event):
-        p = QtGui.QPainter(self)
-        text = self.shown_text()
-        p.setPen(self.palette().color(QtGui.QPalette.WindowText))
-        p.drawText(self.contentsRect(), QtCore.Qt.AlignVCenter | QtCore.Qt.AlignRight, text)
-
-    def shown_text(self) -> str:
-        """The text as it fits the current width."""
-        fm, width = self.fontMetrics(), self.contentsRect().width()
-        parts = self.text().split(" · ")
-        for k in range(len(parts), 0, -1):
-            text = " · ".join(parts[:k])
-            if fm.horizontalAdvance(text) <= width:
-                return text
-        return ""
-
-
-class _CellWorker(QtCore.QThread):
-    """Runs cells off the GUI thread: in-process cells execute here (Interrupt raises into this
-    thread), kernel cells only wait here for the kernel's answers."""
-
-    def __init__(self, fn, parent=None):
-        super().__init__(parent)
-        self.fn = fn
-
-    def run(self):
-        try:
-            self.fn()
-        except Exception:  # noqa: BLE001 - kernel errors land in the cell's outputs
-            import traceback
-
-            traceback.print_exc()
-
-
-def run_time(seconds: float) -> str:
-    """How long a cell has run, for the toolbar chip: ``3.2 s``, ``42 s``, ``2:05``, ``1:02:05``."""
-    s = max(0.0, seconds)
-    if s < 10:
-        return f"{s:.1f} s"
-    if s < 60:
-        return f"{int(s)} s"
-    m, sec = divmod(int(s), 60)
-    return f"{m}:{sec:02d}" if m < 60 else f"{m // 60}:{m % 60:02d}:{sec:02d}"
-
-
-def _cells_draw_off_screen():
-    """pyplot in cells draws with Agg: the cells run on a worker thread, where a Qt figure window
-    must not be created (plt.show() only marks figures for the cell's output anyway). The app's own
-    plots use matplotlib's Qt canvas directly, not pyplot, so they are unaffected."""
-    import matplotlib
-
-    matplotlib.use("Agg", force=True)
-
 
 class NotebookView(QtWidgets.QWidget):
     """The cells of one notebook, a toolbar and the add-cell bar."""
@@ -134,8 +76,6 @@ class NotebookView(QtWidgets.QWidget):
     titleChanged = QtCore.Signal()
     pipRequested = QtCore.Signal(list)        # pip requirements of plugins the notebook needs
     plotCreated = QtCore.Signal(object)       # a new live PlotsPanel (view cell or show() output)
-    _liveOutput = QtCore.Signal(object)       # a running cell's outputs changed (sent from the cell's thread)
-    _cellRun = QtCore.Signal(object, bool)    # a cell started (True) or ended (False) (from the cell's thread)
     follow_running = "follow"                 # python.follow_running: scroll to the running cell, or "never"
 
     def __init__(self, notebook: Notebook, parent=None):
@@ -148,15 +88,17 @@ class NotebookView(QtWidgets.QWidget):
         self.session.changed.connect(self.changed.emit)
         self.session.pipelineReplaced.connect(self.pipelineReplaced.emit)
         self.session.titleChanged.connect(self.titleChanged.emit)
-        # what a running cell prints or shows appears while it runs (progress bars, downloads)
-        self._liveOutput.connect(self._show_live_output, QtCore.Qt.QueuedConnection)
-        notebook.on_output = self._liveOutput.emit
-        self._cellRun.connect(self._cell_run, QtCore.Qt.QueuedConnection)
-        notebook.on_cell = self._cellRun.emit
         self.run_state = self.session.run_state   # which cells of this run wait and which one runs now
+        # runs the cells off the GUI thread, one run at a time, and keeps run_state current
+        self.runner = NotebookRunner(notebook, self.run_state, self)
+        self.runner.output.connect(self._show_live_output, QtCore.Qt.QueuedConnection)
+        self.runner.begun.connect(self._run_begun)
+        self.runner.runningChanged.connect(self._set_running)
+        self.runner.ended.connect(self._after_run)
+        self.runner.cellStarted.connect(self._cell_started)
+        self.runner.cellEnded.connect(self._cell_ended)
+        self.runner.tick.connect(self._tick)
         self._run_following = True    # False once you scroll during the run
-        self._run_timer = QtCore.QTimer(self, interval=80)
-        self._run_timer.timeout.connect(self._tick)
         self.history = self.session.history   # Edit › Undo/Redo, one entry per session.edit()
         self.current = None      # also sets the anchor: with Shift+Up/Down or Shift+click, the cells
                                  # from the anchor to the current cell are selected
@@ -166,63 +108,20 @@ class NotebookView(QtWidgets.QWidget):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        bar = QtWidgets.QHBoxLayout()
-        bar.setContentsMargins(8, 6, 8, 6)
-        self._worker = None
-        run_all = self.run_all_button = QtWidgets.QPushButton("Run all", objectName="primary",
-                                                              toolTip=native_text("Restart and run every cell (Ctrl+Shift+Enter)"))
-        run_all.setProperty("ewald_icon", "play")
-        run_all.setProperty("ewald_icon_color", "on_accent")
-        run_all.setIcon(icon("play", TOKENS["on_accent"]))
-        run_all.setIconSize(QtCore.QSize(header.ICON, header.ICON))
-        run_all.clicked.connect(self.run_all)
-        restart = self.restart_button = QtWidgets.QToolButton(text="Restart",
-                                                              toolTip="Clear the namespace (cells keep their code and outputs)")
-        restart.clicked.connect(self.restart)
-        restart.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
-        restart_menu = QtWidgets.QMenu(restart)
-        restart_menu.addAction("Restart && clear outputs", lambda: self.restart(clear_outputs=True))
-        restart.setMenu(restart_menu)
-        self.interrupt_button = QtWidgets.QToolButton(text="Interrupt", objectName="interrupt",
-                                                      toolTip="Stop the running cell")
-        self.interrupt_button.setProperty("ewald_icon", "stop")
-        self.interrupt_button.setIcon(icon("stop"))
-        self.interrupt_button.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
-        self.interrupt_button.clicked.connect(self.interrupt)
-        self.interrupt_button.setVisible(False)
-        # which cell runs, how long it has run and how many wait; click: go to it
-        self.running_chip = QtWidgets.QToolButton(objectName="runningChip")
-        self.running_chip.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
-        self.running_chip.setCursor(QtCore.Qt.PointingHandCursor)
-        self.running_chip.setToolTip("Show the running cell")
-        self.running_chip.clicked.connect(lambda: self.run_state.now is not None and self.reveal(self.run_state.now))
-        self.running_chip.setVisible(False)
-        self.py_button = QtWidgets.QToolButton(text="Python file", checkable=True,
-                                            toolTip="Show the notebook as its Python file (percent format)")
-        self.py_button.toggled.connect(self._show_file)
-        self.kernel_button = QtWidgets.QToolButton(objectName="kernelButton", autoRaise=True,
-                                                   popupMode=QtWidgets.QToolButton.InstantPopup,
-                                                   toolTip="Where the cells run: this app's Python or another one")
-        self.kernel_button.setProperty("ewald_icon", "settings")
-        self.kernel_button.setIcon(icon("settings"))
-        self.kernel_button.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
-        self.kernel_menu = QtWidgets.QMenu(self.kernel_button)
-        self.kernel_menu.aboutToShow.connect(lambda: self.fill_kernel_menu(self.kernel_menu))
-        self.kernel_button.setMenu(self.kernel_menu)
-        # + Step next to Run all (the step goes after the current cell): a step list to search, D-entry in decisions.md
-        self.step_button = QtWidgets.QToolButton(text="+ Step", objectName="stepButton",
-                                                 toolTip="Add an analysis or modification step after the current cell")
-        self.step_button.clicked.connect(self.pick_step)
-        bar.addWidget(run_all)
-        bar.addWidget(self.step_button)
-        bar.addWidget(restart)
-        bar.addWidget(self.interrupt_button)
-        bar.addWidget(self.running_chip)
-        bar.addWidget(self.kernel_button)
-        self.status = _ElidedLabel(objectName="muted")
-        bar.addWidget(self.status, 1)
-        bar.addWidget(self.py_button)
-        lay.addLayout(bar)
+        tb = self.toolbar = NotebookToolbar(lambda: self.notebook.kernel, self)
+        tb.runAllRequested.connect(self.run_all)
+        tb.stepRequested.connect(self.pick_step)
+        tb.restartRequested.connect(lambda clear: self.restart(clear_outputs=clear))
+        tb.interruptRequested.connect(self.interrupt)
+        tb.chipClicked.connect(lambda: self.run_state.now is not None and self.reveal(self.run_state.now))
+        tb.fileToggled.connect(self._show_file)
+        tb.kernelChosen.connect(self.set_kernel)
+        # the toolbar's widgets keep their names on the view (menus, tests)
+        self.run_all_button, self.restart_button = tb.run_all_button, tb.restart_button
+        self.interrupt_button, self.running_chip = tb.interrupt_button, tb.running_chip
+        self.py_button, self.kernel_button, self.kernel_menu = tb.py_button, tb.kernel_button, tb.kernel_menu
+        self.step_button, self.status = tb.step_button, tb.status
+        lay.addWidget(tb)
         self.awaiting_run = False     # opened without running: the bar offers Run all
         self.banner = self._make_banner()
         lay.addWidget(self.banner)
@@ -240,13 +139,11 @@ class NotebookView(QtWidgets.QWidget):
         self.cells_layout.setContentsMargins(6, 6, 10, 16)
         self.cells_layout.setSpacing(6)
         self.scroll.setWidget(self.container)
-        self.container.setAcceptDrops(True)       # cells dragged by their ⠿ grip
-        self.container.installEventFilter(self)
-        self.drop_line = QtWidgets.QFrame(self.container, objectName="cellDropLine")
-        self.drop_line.setFixedHeight(3)
-        self.drop_line.hide()
-        self._drag_vy = None   # where a dragged cell is held, in viewport px
-        self._drag_timer = QtCore.QTimer(self, interval=30, timeout=self._drag_scroll_tick)
+        # cells dragged by their ⠿ grip
+        self.drag = CellDrag(self.container, self.scroll, lambda: self.widgets,
+                             lambda cid: next((c for c in self.notebook.cells if c.id == cid), None),
+                             self.drag_group, self.move_cells_to, self)
+        self.drop_line = self.drag.line
         self.stack.addWidget(self.scroll)
         self.ai_follow = AiFollow(self)   # how the scroll follows the cells the AI chat writes
         bar = self.scroll.verticalScrollBar()
@@ -270,7 +167,6 @@ class NotebookView(QtWidgets.QWidget):
         # lazily in a long notebook, given the notebook's state by _present
         self.cell_list = CellList(self.cells_layout, self._make_widget, self._present, tail=[self.add_bar], parent=self)
         self.cell_list.built.connect(lambda w: [self.plotCreated.emit(p) for p in w.panels()])
-        self._update_kernel_button()
         self.rebuild()
 
     def _make_banner(self):
@@ -600,7 +496,7 @@ class NotebookView(QtWidgets.QWidget):
 
     def _show_live_output(self, cell):
         w = self.widget_for(cell)
-        if w is not None and self._worker is not None:   # after the run, update_state shows the final outputs
+        if w is not None and self.running:   # after the run, update_state shows the final outputs
             w.show_live_outputs()
 
     def select(self, cell, extend: bool = False):
@@ -974,81 +870,6 @@ class NotebookView(QtWidgets.QWidget):
         """The cells a drag by ``cell``'s grip moves: the selection when ``cell`` is in it."""
         return self._group(cell)
 
-    def _drop_index(self, y: float) -> int:
-        """Where a cell dropped at height ``y`` of the page goes: before the first cell whose middle is lower."""
-        for k, w in enumerate(self.widgets):
-            if y < w.geometry().center().y():
-                return k
-        return len(self.widgets)
-
-    def _show_drop_line(self, y: float):
-        k = self._drop_index(y)
-        ref = self.widgets[k].geometry().top() - 5 if k < len(self.widgets) else \
-            (self.widgets[-1].geometry().bottom() + 3 if self.widgets else 0)
-        self.drop_line.setGeometry(8, max(0, ref), self.container.width() - 16, 3)
-        self.drop_line.show()
-        self.drop_line.raise_()
-
-    DRAG_EDGE = 48   # px at the top and bottom of the cells where a dragged cell scrolls them
-
-    def _drag_scroll_step(self, y: float) -> int:
-        """How far a drag held at height ``y`` of the page scrolls per tick: faster nearer the edge."""
-        vy = self.container.mapTo(self.scroll.viewport(), QtCore.QPoint(0, round(y))).y()
-        h = self.scroll.viewport().height()
-        edge = min(self.DRAG_EDGE, h // 4)
-        if vy < edge:
-            return -max(2, round(24 * (edge - vy) / edge))
-        if vy > h - edge:
-            return max(2, round(24 * (vy - (h - edge)) / edge))
-        return 0
-
-    def _drag_scroll_tick(self):
-        """While a dragged cell is held near an edge the cells scroll under it and the drop line follows."""
-        bar = self.scroll.verticalScrollBar()
-        if self._drag_vy is None:
-            self._drag_timer.stop()
-            return
-        y = self.container.mapFrom(self.scroll.viewport(), QtCore.QPoint(0, self._drag_vy)).y()
-        step = self._drag_scroll_step(y)
-        if not step or bar.value() == (bar.minimum() if step < 0 else bar.maximum()):
-            self._drag_timer.stop()
-            return
-        bar.setValue(bar.value() + step)
-        y = self.container.mapFrom(self.scroll.viewport(), QtCore.QPoint(0, self._drag_vy)).y()
-        self._show_drop_line(y)
-
-    def _end_drag(self):
-        self.drop_line.hide()
-        self._drag_vy = None
-        self._drag_timer.stop()
-
-    def eventFilter(self, obj, event):
-        if obj is self.container and event.type() in (QtCore.QEvent.DragEnter, QtCore.QEvent.DragMove,
-                                                      QtCore.QEvent.DragLeave, QtCore.QEvent.Drop):
-            if event.type() == QtCore.QEvent.DragLeave:
-                self._end_drag()
-                return True
-            if not event.mimeData().hasFormat(CELL_MIME):
-                return False
-            y = event.position().y()
-            k = self._drop_index(y)
-            if event.type() == QtCore.QEvent.Drop:
-                self._end_drag()
-                cid = bytes(event.mimeData().data(CELL_MIME)).decode()
-                cell = next((c for c in self.notebook.cells if c.id == cid), None)
-                if cell is not None:
-                    event.acceptProposedAction()
-                    cells = self.drag_group(cell)   # the selection moves as one block
-                    QtCore.QTimer.singleShot(0, self, lambda: self.move_cells_to(cells, k))  # not inside the drag
-                return True
-            event.acceptProposedAction()
-            self._show_drop_line(y)
-            self._drag_vy = self.container.mapTo(self.scroll.viewport(), QtCore.QPoint(0, round(y))).y()
-            if self._drag_scroll_step(y) and not self._drag_timer.isActive():
-                self._drag_timer.start()
-            return True
-        return super().eventFilter(obj, event)
-
     # ----------------------------------------------------------- running
     def _busy(self, fn):
         QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
@@ -1060,78 +881,38 @@ class NotebookView(QtWidgets.QWidget):
     @property
     def running(self) -> bool:
         """Cells are running (on a worker thread or in the kernel; the GUI stays usable meanwhile)."""
-        return self._worker is not None
+        return self.runner.running
 
     def _execute(self, fn, before, then=None, marked=()) -> bool:
-        """Run ``fn`` (cells; ``marked`` are the ones it runs) on a worker thread, so the window
-        keeps responding and Interrupt can stop them; a run that ends within :data:`CELL_BUDGET`
-        finishes before this returns. False when cells are running already: one run at a time,
-        and the caller says so (the AI's run_cell gets an error instead of the cell's old result)."""
+        """Run ``fn`` (cells; ``marked`` are the ones it runs) with :attr:`runner`; False when
+        cells are running already (the status bar says so)."""
         if self.running:
             self.status.setText("Cells are running: wait for them, or Interrupt")
             return False
         if self.awaiting_run:
             self.awaiting_run = False
             self._update_banner()
-        if self.notebook.kernel is None:
-            # pyvista imports IPython's completer while IPython is being imported: the cells'
-            # shell must not import IPython while the 3D view's modules are still coming in
-            from .viewport import wait_view_modules
+        return self.runner.execute(fn, before, then, marked)
 
-            wait_view_modules()
-            _cells_draw_off_screen()
-        worker = self._worker = workers.detach(_CellWorker(fn))  # survives closing the tab
-        self.run_state.begin(marked)
+    def _run_begun(self):
         self._run_following = True
         self._mark_running()
-        done = []
-
-        def finished():
-            if done:   # already handled synchronously, or the queued signal after that
-                return
-            done.append(True)
-            self._worker = None
-            if not workers.alive(self):   # the tab was closed while its cells ran
-                return
-            self._set_running(False)
-            self._after_run(before)
-            if then:
-                then()
-
-        worker.finished.connect(finished)
-        worker.start()
-        if CELL_BUDGET is None:
-            worker.wait()
-        else:
-            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
-            try:
-                worker.wait(int(CELL_BUDGET * 1000))
-            finally:
-                QtWidgets.QApplication.restoreOverrideCursor()
-        if worker.isFinished():
-            finished()
-        else:
-            self._set_running(True)
-        return True
 
     def _mark_running(self):
         """Mark the cells of this run: waiting (``*``, like Jupyter) or running now."""
         self.cell_list.mark_run(self.run_state)
 
-    def _cell_run(self, cell, running: bool):
-        """A cell of this run started or ended (:attr:`ewald.notebook.Notebook.on_cell`)."""
-        if not self.running:   # a run that ended within CELL_BUDGET: its results are drawn already
-            return
+    def _cell_started(self, cell):
         w = self.widget_for(cell, build=False)
-        if running:
-            self.run_state.cell_started(cell)
-            if w is not None:
-                w.set_running("running", self.run_state.started)
-                self._follow_running(cell)
-        else:
-            self.run_state.cell_ended(cell)
-            if w is not None:
-                w.update_state(self.data)
+        if w is not None:
+            w.set_running("running", self.run_state.started)
+            self._follow_running(cell)
+        self._update_chip()
+
+    def _cell_ended(self, cell):
+        w = self.widget_for(cell, build=False)
+        if w is not None:
+            w.update_state(self.data)
         self._update_chip()
 
     def _follow_running(self, cell):
@@ -1156,64 +937,38 @@ class NotebookView(QtWidgets.QWidget):
 
     def _update_chip(self):
         """The toolbar chip: "Cell 4 · 3.2 s · 5 waiting", with an arrow when the cell is off screen."""
-        chip, rs = self.running_chip, self.run_state
+        rs = self.run_state
         cell = rs.now
-        if not self.running or cell is None or cell not in self.notebook.cells:
-            chip.setVisible(self.running and bool(rs.waiting))
-            chip.setText(f"{rs.waiting} waiting")
-            chip.setIcon(QtGui.QIcon())
+        if not self.running:
+            self.running_chip.setVisible(False)
             return
-        n = self.notebook.cells.index(cell) + 1
-        parts = [f"Cell {n}", run_time(rs.elapsed())]
-        if rs.waiting:
-            parts.append(f"{rs.waiting} waiting")
-        text = " · ".join(parts)
-        if chip.text() != text:
-            chip.setText(text)
+        if cell is None or cell not in self.notebook.cells:
+            self.toolbar.show_chip(None, 0.0, rs.waiting)
+            return
         arrow = None
         w = self.widget_for(cell, build=False)
         if w is not None and not self.ai_follow.visible(cell):
-            vp = self.scroll.viewport()
-            arrow = "arrow_down" if w.mapTo(vp, QtCore.QPoint(0, 0)).y() > 0 else "arrow_up"
-        if chip.property("ewald_icon") != arrow:
-            chip.setProperty("ewald_icon", arrow)
-            chip.setIcon(icon(arrow, TOKENS["accent"]) if arrow else QtGui.QIcon())
-        chip.setVisible(True)
+            arrow = "arrow_down" if w.mapTo(self.scroll.viewport(), QtCore.QPoint(0, 0)).y() > 0 else "arrow_up"
+        self.toolbar.show_chip(self.notebook.cells.index(cell) + 1, rs.elapsed(), rs.waiting, arrow)
 
     def _set_running(self, on: bool):
-        for w in (self.run_all_button, self.restart_button, self.kernel_button):
-            w.setEnabled(not on)
-        self.interrupt_button.setVisible(on)
+        """A run went on in the background (True) or ended (False; run_state is cleared)."""
+        self.toolbar.set_running(on)
         if on:
-            kernel = self.notebook.kernel
-            self.status.setText(f"Running in {kernel.display_name}…" if kernel is not None else "Running…")
             self._mark_running()   # the marks stay until each cell's result arrives
             self._update_chip()
-            self._run_timer.start()
         else:
-            self._run_timer.stop()
-            self.run_state.end()
-            self.running_chip.setVisible(False)
             for w in self.widgets:
                 w.update_state(self.data)
         self.titleChanged.emit()   # the tab shows that this notebook runs
 
     def interrupt(self):
         """Stop the running cell, like Jupyter's ■ (:meth:`ewald.notebook.Notebook.interrupt`)."""
-        if self.running:
-            self.notebook.interrupt()
+        self.runner.interrupt()
 
     def wait(self, timeout: float = 120.0) -> bool:
         """Process events until kernel cells finish (scripts and tests); False on timeout."""
-        import time
-
-        end = time.monotonic() + timeout
-        while self.running and time.monotonic() < end:
-            QtWidgets.QApplication.processEvents(QtCore.QEventLoop.AllEvents, 50)
-            if self._worker is not None:
-                self._worker.wait(20)
-        QtWidgets.QApplication.processEvents()
-        return not self.running
+        return self.runner.wait(timeout)
 
     def _after_run(self, before):
         nb = self.notebook
@@ -1315,50 +1070,15 @@ class NotebookView(QtWidgets.QWidget):
         self.update_results()
 
     # ------------------------------------------------------------ kernel
-    def _update_kernel_button(self):
-        k = self.notebook.kernel
-        self.kernel_button.setText(k.display_name if k else "This app")
-
     def fill_kernel_menu(self, menu):
         """Kernel choices: this app's Python, the installed Jupyter kernels, another Python."""
-        from .. import kernel as kmod
-
-        menu.clear()
-        current = self.notebook.kernel
-        here = menu.addAction("This app's Python", lambda: self.set_kernel(None))
-        here.setCheckable(True)
-        here.setChecked(current is None)
-        menu.addSeparator()
-        try:
-            specs = kmod.available()
-        except Exception:  # noqa: BLE001 - no jupyter_client: only this app and "Other Python…"
-            specs = []
-        for spec in specs:
-            a = menu.addAction(spec["display_name"], lambda sp=spec: self.set_kernel(
-                kmod.Kernel(name=sp["name"], display_name=sp["display_name"])))
-            a.setCheckable(True)
-            a.setChecked(current is not None and current.name == spec["name"])
-            a.setToolTip(spec["python"])
-        if current is not None and not current.name:
-            a = menu.addAction(current.display_name)
-            a.setCheckable(True)
-            a.setChecked(True)
-            a.setToolTip(current.python or "")
-        menu.addAction("Other Python…", self._choose_python)
-
-    def _choose_python(self):
-        from ..kernel import Kernel
-
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Python to run the cells", "",
-                                                        "Python (python* python*.exe);;All files (*)")
-        if path:
-            self.set_kernel(Kernel(python=path))
+        self.toolbar.fill_kernel_menu(menu)
 
     def set_kernel(self, kernel):
         """Run this notebook's cells in ``kernel`` (None: in this app). The namespace starts over."""
         before = self.notebook.pipeline
         self.notebook.set_kernel(kernel)
-        self._update_kernel_button()
+        self.toolbar.show_kernel()
         self.update_results()
         self._after_run(before)
         self.titleChanged.emit()
