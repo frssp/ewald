@@ -1500,7 +1500,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   HUD out of `Viewport`, the Display cards, the Preferences pages, the notebook GUI core and a
   table-driven `plugins.py` stay open (docs/todo.md).
 - **Alternatives:** all of items 1-8; only the small items (2, 3 and 5); another combination.
-- **Landed:** public PR #163 (items 2-5).
+- **Landed:** public PR #163 (items 2-5), public PR #PRB (item 1).
 
 ## Adding an entry
 

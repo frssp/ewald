@@ -871,6 +871,96 @@ def visual_to_dict(el: VisualElement) -> dict:
     return {"name": visual_name(type(el)), "params": el.parameters(), "enabled": bool(el.enabled)}
 
 
+@dataclass
+class SceneOptions:
+    """The scene keywords every renderer takes (``render()``, :func:`ewald.render.build_scene`,
+    :func:`ewald.raytrace.scene_from_data`, :func:`ewald.vector.render_vector`), with their
+    defaults, in one place: a keyword added here reaches every renderer, so no renderer can quietly
+    draw without it. :meth:`build` makes the :class:`Scene` they all draw.
+
+    ``radius_scale`` scales every atom. ``type_colors``/``type_radii`` override per-type defaults,
+    e.g. ``{"Cu": "#c8794a"}``. ``radius_preset`` picks the default radii: 'covalent' (default),
+    'atomic', 'atomic (calc.)', 'vdW', 'vdW (Bondi)', 'ionic' or 'ionic (crystal)' (Shannon;
+    ``oxidation_states={"Ti": 4, "O": -2}`` and ``coordination={"Ti": 6}`` per type, else guessed
+    from the structure; see :mod:`ewald.radii`).
+    ``bonds``: draw bonds shorter than this (Angstrom); ``bond_pairs``: VESTA-style list of
+    ``(A, B, dmin, dmax)``, '*' matching any type; ``bond_radius`` their radius. Bonds in
+    ``data.bonds`` (CreateBonds, EditBonds) are drawn whenever present and take precedence over
+    ``bonds``/``bond_pairs``; ``data.surfaces`` meshes (polyhedra) are drawn too.
+    ``vectors``: particle properties to draw as arrows on top of ``data.vectors`` (VectorVis), e.g.
+    ``"Force"``, ``["Force", "Velocity"]`` or ``{"Force": {"scaling": 2, "color": "red"}}`` (see
+    :class:`ewald.arrows.VectorStyle`).
+    ``trajectory_width``: line width of ``tables['trajectory-lines']`` (GenerateTrajectoryLines); 0
+    hides them. ``trajectory_color_by`` ('Time', 'Frame', 'Step Length', a table column or a particle
+    property) colors them with ``trajectory_colormap`` over ``trajectory_color_range``;
+    ``trajectory_time_range`` ``(t0, t1)`` and ``trajectory_trail`` (True: up to the current frame, a
+    number: that much Time before it) cut them; ``trajectory_style`` 'tube' draws them as thin
+    cylinders of ``trajectory_radius`` (Angstrom, default 0.08) in every renderer; with 'line'
+    ``trajectory_radius`` only sizes ray-traced tubes (see :class:`TrajectoryLinesVis`).
+    ``show_cell`` draws the cell in ``cell_color`` (None: the renderer's ink), ``cell_width`` pixels
+    wide, or as tubes of ``cell_radius`` Angstrom.
+    ``show_atoms=False`` leaves the atoms out (bonds keep their colors); ``surfaces`` restyles
+    ``data.surfaces`` by name (``{name: {"visible", "color", "transparency", "edges"}}``);
+    ``selection_color`` draws the particles of a 'Selection' property in that color (OVITO's red);
+    ``measurements`` draws the lines of distances, angles and dihedrals (:mod:`ewald.measure`; the
+    values are an overlay). ``visuals``: extra visual elements (plugins).
+    ``boundary``, ``boundary_bonds``, ``replicate``, ``replicate_cell`` and ``type_transparency``:
+    see :func:`build`. ``frame``: the frame the elements are told about (trajectory trails)."""
+
+    radius_scale: float = 1.0
+    type_colors: dict | None = None
+    type_radii: dict | None = None
+    radius_preset: str = "covalent"
+    oxidation_states: dict | None = None
+    coordination: dict | None = None
+    bonds: float | None = None
+    bond_pairs: list | None = None
+    bond_radius: float = 0.15
+    vectors: object = None
+    trajectory_width: float = 2.0
+    trajectory_color_by: object = None
+    trajectory_colormap: str = "viridis"
+    trajectory_color_range: object = None
+    trajectory_time_range: object = None
+    trajectory_trail: object = None
+    trajectory_radius: float | None = None
+    trajectory_style: str = "line"
+    show_cell: bool = True
+    cell_color: object = None
+    cell_width: float = 2.0
+    cell_radius: float | None = None
+    show_atoms: bool = True
+    surfaces: dict | None = None
+    selection_color: object = None
+    measurements: object = None
+    visuals: object = None
+    boundary: object = None
+    boundary_bonds: str = "half"
+    replicate: object = None
+    replicate_cell: str = "super"
+    type_transparency: dict | None = None
+    frame: int = 0
+
+    @classmethod
+    def names(cls) -> tuple[str, ...]:
+        """The keyword names, in declaration order."""
+        return tuple(cls.__dataclass_fields__)
+
+    @classmethod
+    def of(cls, caller: str, kwargs: dict) -> SceneOptions:
+        """The options in ``kwargs``; a name that is not one raises TypeError as a misspelled keyword
+        argument of ``caller`` would."""
+        unknown = set(kwargs) - set(cls.__dataclass_fields__)
+        if unknown:
+            raise TypeError(f"{caller}() got unexpected keyword arguments {sorted(unknown)}")
+        return cls(**kwargs)
+
+    def build(self, data, ctx: SceneContext | None = None) -> Scene:
+        """The :class:`Scene` of ``data`` with these options (``ctx`` default: one for ``frame``)."""
+        kw = {name: getattr(self, name) for name in self.names() if name != "frame"}
+        return build(data, ctx=ctx if ctx is not None else SceneContext(frame=self.frame), **kw)
+
+
 def build(data, elements=None, ctx: SceneContext | None = None, *, visuals=None, boundary=None,
           boundary_bonds: str = "half", replicate=None, replicate_cell: str = "super", type_transparency=None,
           **render_kwargs) -> Scene:

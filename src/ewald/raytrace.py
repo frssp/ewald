@@ -105,35 +105,20 @@ class Scene:
         return lo, hi
 
 
-def scene_from_data(data, *, radius_scale=1.0, type_colors=None, type_radii=None, bonds=None, bond_pairs=None,
-                    bond_radius=0.15, show_cell=True, cell_color=(0.0, 0.0, 0.0), cell_radius=None,
-                    radius_preset="covalent", oxidation_states=None, coordination=None, vectors=None,
-                    arrow_resolution=24, view_direction=None, trajectory_width=2.0, trajectory_color_by=None,
-                    trajectory_colormap="viridis", trajectory_color_range=None, trajectory_time_range=None,
-                    trajectory_trail=None, trajectory_radius=None, trajectory_style="line", visuals=None, frame=0, boundary=None, boundary_bonds="half", replicate=None, replicate_cell="super",
-                    show_atoms=True, surfaces=None, type_transparency=None, selection_color=None, measurements=None,
-                    pixel=None, flat=False):
-    """Build a Scene with the same colors/radii/bonds/arrows as :func:`ewald.render.build_scene`.
+def scene_from_data(data, *, cell_color=(0.0, 0.0, 0.0), arrow_resolution=24, view_direction=None, pixel=None,
+                    flat=False, **options):
+    """Ray-tracer primitives for ``data`` with the scene keywords ``options`` of
+    :class:`ewald.scene.SceneOptions` (the same colors/radii/bonds/arrows as
+    :func:`ewald.render.build_scene`). ``cell_color`` is the ink of lines without a color of their own.
 
     ``view_direction`` (scene -> camera) lets 'flat' arrows face the viewer evenly lit.
     ``pixel``: ``(size of a pixel in Angstrom, image height)`` sizes lines as in the other renderers.
     ``flat``: the flat (ASE) style's outlines (see :func:`scene_from_ir`).
-    ``visuals``: extra visual elements (plugins), see :mod:`ewald.scene`.
     """
     from . import scene as ir
 
-    scene = ir.build(data, ctx=ir.SceneContext(frame=frame, view_direction=view_direction), visuals=visuals,
-                     radius_scale=radius_scale, type_colors=type_colors, type_radii=type_radii,
-                     radius_preset=radius_preset, oxidation_states=oxidation_states, coordination=coordination,
-                     bonds=bonds, bond_pairs=bond_pairs, bond_radius=bond_radius, vectors=vectors,
-                     trajectory_width=trajectory_width, trajectory_color_by=trajectory_color_by,
-                     trajectory_colormap=trajectory_colormap, trajectory_color_range=trajectory_color_range,
-                     trajectory_time_range=trajectory_time_range, trajectory_trail=trajectory_trail,
-                     trajectory_radius=trajectory_radius, trajectory_style=trajectory_style, show_cell=show_cell, cell_radius=cell_radius,
-                     boundary=boundary, boundary_bonds=boundary_bonds, replicate=replicate,
-                     replicate_cell=replicate_cell, show_atoms=show_atoms, surfaces=surfaces,
-                     type_transparency=type_transparency, selection_color=selection_color,
-                     measurements=measurements)
+    opts = ir.SceneOptions.of("scene_from_data", options)
+    scene = opts.build(data, ir.SceneContext(frame=opts.frame, view_direction=view_direction))
     return scene_from_ir(scene, arrow_resolution=arrow_resolution, view_direction=view_direction, ink=cell_color,
                          pixel=pixel, flat=flat)
 

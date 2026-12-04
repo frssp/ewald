@@ -379,16 +379,8 @@ def _line_prims(lines, camera, size, ink):
 
 
 def render_vector(data, filename=None, *, camera, size=(1600, 1200), background="white",
-                  transparent_background=False, radius_scale=1.0, type_colors=None, type_radii=None,
-                  bonds=None, bond_pairs=None, bond_radius=0.15, show_cell=True, cell_color=None,
-                  cell_width=2.0, shading="gradient", text=None, legend=True, type_legend=False,
-                  scale_bar=None, dpi=None, radius_preset="covalent", oxidation_states=None, coordination=None,
-                  vectors=None, trajectory_width=2.0, trajectory_color_by=None, trajectory_colormap="viridis",
-                  trajectory_color_range=None, trajectory_time_range=None, trajectory_trail=None,
-                  trajectory_radius=None, trajectory_style="line", visuals=None, frame=0, overlays=None, boundary=None,
-                  boundary_bonds="half", replicate=None, replicate_cell="super", show_atoms=True, surfaces=None,
-                  type_transparency=None, selection_color=None, light=None, measurements=None,
-                  large_vector="warn"):
+                  transparent_background=False, shading="gradient", text=None, legend=True, type_legend=False,
+                  scale_bar=None, dpi=None, overlays=None, light=None, large_vector="warn", **options):
     """Draw ``data`` as a vector figure and save it (format from the extension).
 
     ``shading``: 'gradient' (shaded discs) or 'flat' (one color plus outline, VESTA's
@@ -396,8 +388,8 @@ def render_vector(data, filename=None, *, camera, size=(1600, 1200), background=
     not given). ``large_vector``: what a scene with many shapes does (a large, slow file; see
     :func:`vector_cost`): 'warn' (a :class:`LargeVectorWarning`, then draws it), 'ignore' or 'raise'
     (:class:`LargeVectorError` before drawing). ``light``: the key light (see :func:`ewald.render.light_params`) that places the highlights.
-    ``visuals``: extra visual elements (plugins), see :mod:`ewald.scene`;
-    ``overlays``: overlay elements, see :mod:`ewald.overlays`.
+    ``overlays``: overlay elements, see :mod:`ewald.overlays`. ``options``: the scene keywords of
+    :class:`ewald.scene.SceneOptions` (radii, colors, bonds, cell, visual elements, ...).
     Returns the rasterized image as an RGB(A) uint8 array.
     """
     from matplotlib.collections import PatchCollection
@@ -420,18 +412,8 @@ def render_vector(data, filename=None, *, camera, size=(1600, 1200), background=
     ax.patch.set_alpha(0.0)
     pt = 72.0 / dpi  # points per pixel
 
-    scene = ir.build(data, ctx=ir.SceneContext(frame=frame), visuals=visuals, radius_scale=radius_scale,
-                     type_colors=type_colors, type_radii=type_radii, radius_preset=radius_preset,
-                     oxidation_states=oxidation_states, coordination=coordination, bonds=bonds,
-                     bond_pairs=bond_pairs, bond_radius=bond_radius, vectors=vectors,
-                     trajectory_width=trajectory_width, trajectory_color_by=trajectory_color_by,
-                     trajectory_colormap=trajectory_colormap, trajectory_color_range=trajectory_color_range,
-                     trajectory_time_range=trajectory_time_range, trajectory_trail=trajectory_trail,
-                     trajectory_radius=trajectory_radius, trajectory_style=trajectory_style, show_cell=show_cell, cell_color=cell_color,
-                     cell_width=cell_width, boundary=boundary, boundary_bonds=boundary_bonds,
-                     replicate=replicate, replicate_cell=replicate_cell, show_atoms=show_atoms,
-                     surfaces=surfaces, type_transparency=type_transparency, selection_color=selection_color,
-                     measurements=measurements)
+    opts = ir.SceneOptions.of("render_vector", options)
+    scene = opts.build(data)
     if large_vector != "ignore":
         est = vector_cost(scene, filename)
         if est["large"]:
@@ -449,7 +431,7 @@ def render_vector(data, filename=None, *, camera, size=(1600, 1200), background=
                                           match_original=False, antialiased=True))
 
     lay = overlay_layout(data, (w, h), text=text, legend=legend, type_legend=type_legend, scale_bar=scale_bar,
-                         camera=camera, type_colors=type_colors, overlays=overlays, frame=frame,
+                         camera=camera, type_colors=opts.type_colors, overlays=overlays, frame=opts.frame,
                          background=background, transparent=transparent_background, colorbars=scene.legends)
     ink = ink_color(background, transparent_background)
     fs, small = lay["font_size"] * pt, lay["small"] * pt
