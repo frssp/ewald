@@ -12,8 +12,9 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtOpenGL import QOpenGLWindow
 
+from ..picking import ray_spheres
 from ..render import default_radii
-from .legacy_gl import FLAT_SPHERE_RESOLUTION, CameraPlotter, LegacyRenderer, pick_ray, ray_spheres
+from .legacy_gl import FLAT_SPHERE_RESOLUTION, CameraPlotter, LegacyRenderer, pick_ray
 from .theme import TOKENS
 from .viewport import EMPTY_HINT, Viewport, _is_dark, control_click
 

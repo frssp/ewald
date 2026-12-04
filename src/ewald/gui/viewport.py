@@ -15,6 +15,7 @@ check_qt_binding()  # before PySide6: a clear error when another Qt binding is l
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
+from ..picking import ray_from_matrix, ray_spheres
 from ..render import (
     _RADIUS_KEYS,
     add_atoms,
@@ -54,26 +55,7 @@ def camera_ray(camera, x, y, width, height):
     """World-space ray (origin, unit direction) under window position (x, y from the top-left)
     of a ``vtkCamera`` drawn into a width x height view."""
     m = camera.GetCompositeProjectionTransformMatrix(width / height, -1, 1)
-    inv = np.linalg.inv(np.array([[m.GetElement(i, j) for j in range(4)] for i in range(4)]))
-    ndc = (2 * x / width - 1, 1 - 2 * y / height)
-    near = inv @ [ndc[0], ndc[1], -1, 1]
-    far = inv @ [ndc[0], ndc[1], 1, 1]
-    near, far = near[:3] / near[3], far[:3] / far[3]
-    d = far - near
-    return near, d / np.linalg.norm(d)
-
-
-def ray_spheres(origin, direction, centers, radii):
-    """Index of the first sphere hit by the ray, or None."""
-    oc = centers - origin
-    t = oc @ direction
-    d2 = np.einsum("ij,ij->i", oc, oc) - t * t
-    r2 = radii * radii
-    hit = np.flatnonzero(d2 <= r2)
-    if not len(hit):
-        return None
-    t_hit = t[hit] - np.sqrt(np.maximum(r2[hit] - d2[hit], 0))
-    return int(hit[np.argmin(t_hit)])
+    return ray_from_matrix([[m.GetElement(i, j) for j in range(4)] for i in range(4)], x, y, width, height)
 
 
 class _Placeholder(QOpenGLWidget):
