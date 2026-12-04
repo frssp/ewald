@@ -108,6 +108,7 @@ python -m ewald api > llms.txt   # regenerate the LLM API reference (see below)
 xvfb-run -a python -m ewald inventory -o docs/features.md --gui   # regenerate the feature inventory
 python benchmarks/neighbors.py   # neighbor-list timings
 python benchmarks/large_files.py # open/frame-switch/memory on generated multi-million-atom files
+xvfb-run -a python benchmarks/notebook_cells.py   # notebook GUI: rebuild, lazy cells, selection
 python benchmarks/readers.py     # native readers vs ASE/OVITO/MDAnalysis/chemfiles (docs/developer/readers.md)
 python examples/demo.py          # sample trajectories + figures into demo_out/
 mkdocs build --strict            # the manual (pip install -r docs/requirements.txt); CI runs it
@@ -227,7 +228,8 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   menus, activity bar and minimal mode, `window_files.py` open/export/sessions/notebooks, `viewport_menu.py`
   right-click menu, `window_links.py` picks, plot links (Plots tab and view cells), Ask AI and console),
   `notebook_panel.py` (`NotebookView`/`NotebookPanel`: running, undo, tabs; `notebook_session.py`
-  `NotebookSession`, a tab's notebook, undo and run state: change cells only inside `session.edit(label)`; `cell_widget.py` one cell with its
+  `NotebookSession`, a tab's notebook, undo and run state: change cells only inside `session.edit(label)`;
+  `cell_list.py` `CellList`, the cell widgets: kept, built lazily, marked; `cell_widget.py` one cell with its
   step header and view cells, `cell_outputs.py` its outputs and live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
   open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `viewport_hud.py` its floating
   chips and tool rail; `legacy_viewport.py` + Qt-free `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`,

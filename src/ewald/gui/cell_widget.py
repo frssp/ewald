@@ -915,7 +915,7 @@ class CellWidget(QtWidgets.QFrame):
 
 class PendingCell(QtWidgets.QWidget):
     """Stands in for the :class:`CellWidget` of a cell off screen in a long notebook, at about
-    its height, until it scrolls into view (:meth:`NotebookView._build_pending`): opening a
+    its height, until it scrolls into view (:meth:`ewald.gui.cell_list.CellList.build_visible`): opening a
     notebook of a few hundred cells built every widget at once, a second or two. It takes the
     calls a notebook makes on every widget and does nothing with them; the widget built later
     reads the cell's state itself."""

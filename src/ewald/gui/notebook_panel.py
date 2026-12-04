@@ -18,11 +18,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..data import DataCollection
 from ..notebook import Cell, Notebook, cell_from_source, new_notebook
-from ..notebook_run import RUNNING
 from ..pipeline import Pipeline
 from ..verbs import Table
 from . import header, workers
 from .ai_follow import AiFollow
+from .cell_list import CellList
 from .notebook_session import NotebookSession
 
 # re-exported: the cell widgets and the editor moved to their own modules
@@ -158,7 +158,6 @@ class NotebookView(QtWidgets.QWidget):
         self._run_timer = QtCore.QTimer(self, interval=80)
         self._run_timer.timeout.connect(self._tick)
         self.history = self.session.history   # Edit › Undo/Redo, one entry per session.edit()
-        self.widgets: list[CellWidget] = []
         self.current = None      # also sets the anchor: with Shift+Up/Down or Shift+click, the cells
                                  # from the anchor to the current cell are selected
         self._deleted = []       # (index, snapshot entries) of deleted cells, for Z
@@ -267,6 +266,10 @@ class NotebookView(QtWidgets.QWidget):
         self.stack.addWidget(self.file_view)
         lay.addWidget(self.stack, 1)
         self.add_bar = self._make_add_bar()
+        # the cell widgets in the notebook's order: kept when their cell did not change, built
+        # lazily in a long notebook, given the notebook's state by _present
+        self.cell_list = CellList(self.cells_layout, self._make_widget, self._present, tail=[self.add_bar], parent=self)
+        self.cell_list.built.connect(lambda w: [self.plotCreated.emit(p) for p in w.panels()])
         self._update_kernel_button()
         self.rebuild()
 
@@ -495,51 +498,19 @@ class NotebookView(QtWidgets.QWidget):
     def current(self, cell):
         self._current = self.anchor = cell   # a new current cell drops a multi-cell selection
 
+    @property
+    def widgets(self) -> list:
+        """The cell widgets (or stand-ins) in the notebook's order (:attr:`cell_list`)."""
+        return self.cell_list.widgets
+
     def rebuild(self, fresh: bool = False):
         """Make the cell widgets match the notebook's cells (after cells were added, removed,
-        moved or replaced). A widget that still shows its cell (:meth:`CellWidget.fits`) is
-        kept, with its plots: building every widget again took most of a second for a notebook
-        with a few plots, on every new cell, undo and cell the AI wrote. ``fresh`` builds all
-        of them anew."""
+        moved or replaced): :meth:`CellList.reconcile` keeps the widget of every cell that did
+        not change, with its plots; ``fresh`` builds all of them anew. Then the current cell,
+        the results and the run's marks are shown again."""
         keep, anchor = self.current, self.anchor
         focused = self._park_focus()
-        old = {} if fresh else {id(w.cell): w for w in self.widgets}
-        kept = set()
-        widgets = []
-        for cell in self.notebook.cells:
-            w = old.get(id(cell))
-            if w is not None and id(w) not in kept and w.fits(cell):
-                kept.add(id(w))
-                if getattr(w, "pending", False) or w.content.isHidden() != bool(cell.collapsed):
-                    w.set_collapsed(cell.collapsed)
-            else:
-                w = None
-            widgets.append(w)
-        for w in self.widgets:
-            if id(w) not in kept:
-                w.setParent(None)
-                w.deleteLater()
-        while self.cells_layout.count():   # the stretch and every widget, kept ones to go back in order
-            self.cells_layout.takeAt(0)
-        self.widgets = []
-        # many new widgets (a notebook opened): those below the first screens wait as stand-ins
-        lazy = sum(w is None for w in widgets) > self.LAZY_CELLS
-        y = 0
-        for cell, w in zip(self.notebook.cells, widgets):
-            new = w is None
-            if new:
-                w = PendingCell(cell) if lazy and y > self.EAGER_PIXELS and cell is not keep \
-                    else self._make_widget(cell)
-            y += estimated_height(cell)
-            self.widgets.append(w)
-            self.cells_layout.addWidget(w)
-            if new:
-                for p in w.panels():
-                    self.plotCreated.emit(p)
-        self.cells_layout.addWidget(self.add_bar)
-        # the spare height goes below the cells, not into them: a cell's gutter stretch makes it
-        # count as vertically expanding, so a plain addStretch() would share the space with it
-        self.cells_layout.addStretch(1)
+        self.cell_list.reconcile(self.notebook.cells, keep=keep, fresh=fresh)
         self.current = keep if keep in self.notebook.cells else (self.notebook.cells[-1] if self.notebook.cells else None)
         if anchor in self.notebook.cells and keep is self.current:
             self.anchor = anchor
@@ -549,7 +520,7 @@ class NotebookView(QtWidgets.QWidget):
             self._mark_running()
         if focused is not None:
             self._restore_focus(*focused)
-        if any(getattr(w, "pending", False) for w in self.widgets):
+        if self.cell_list.has_pending:
             self._pending_timer.start()
 
     def _cells_changed(self, select=None):
@@ -558,11 +529,6 @@ class NotebookView(QtWidgets.QWidget):
         if select is not None and select in self.notebook.cells:
             self.current = select
         self.rebuild()
-
-    #: a rebuild that makes more widgets than this builds those past :attr:`EAGER_PIXELS` (of
-    #: estimated height) only when they scroll into view; :class:`PendingCell` stands in for them
-    LAZY_CELLS = 30
-    EAGER_PIXELS = 1600
 
     def _make_widget(self, cell) -> CellWidget:
         w = CellWidget(self.notebook, cell)
@@ -574,39 +540,21 @@ class NotebookView(QtWidgets.QWidget):
         return w
 
     def _build_pending(self):
-        """Build the widgets of the cells that stand in (:class:`PendingCell`) within a screen of
-        the part of the notebook on screen. A cell above it that grows or shrinks moves the
-        page by as much, so what you look at stays put."""
-        if not self.scroll.viewport().isVisible() or not any(getattr(w, "pending", False) for w in self.widgets):
+        """Build the stand-ins within a screen of the part of the notebook on screen; a cell
+        above it that grows or shrinks moves the page by as much, so what you look at stays put."""
+        if not self.scroll.viewport().isVisible() or not self.cell_list.has_pending:
             return
-        self.cells_layout.activate()
         bar = self.scroll.verticalScrollBar()
-        top, h = bar.value(), self.scroll.viewport().height()
-        lo, hi = top - h // 2, top + 2 * h
-        built = []
-        for i, w in enumerate(self.widgets):
-            if not getattr(w, "pending", False):
-                continue
-            g = w.geometry()
-            if g.bottom() >= lo and g.top() <= hi:
-                built.append((self._build_at(i), g.height(), g.bottom() < top))
-        if not built:
-            return
-        self.cells_layout.activate()
-        shift = sum(w.height() - old for w, old, above in built if above)
+        top = bar.value()
+        shift = self.cell_list.build_visible(top, self.scroll.viewport().height())
         if shift:
             bar.setValue(top + shift)
 
-    def _build_at(self, i: int) -> CellWidget:
-        """Replace the stand-in at ``self.widgets[i]`` by the cell's widget, in the state the
-        notebook shows (current, results, running marks)."""
-        stand_in = self.widgets[i]
-        cell = stand_in.cell
-        w = self._make_widget(cell)
-        self.cells_layout.replaceWidget(stand_in, w)
-        stand_in.setParent(None)
-        stand_in.deleteLater()
-        self.widgets[i] = w
+    def _present(self, w):
+        """Give ``w``, a cell widget built after the others were drawn (a stand-in scrolled into
+        view or asked for), what the notebook shows now: current and selected, the results at
+        this frame, its plot's data and the run's marks."""
+        cell = w.cell
         sel = self.selected_cells
         w.set_current(cell is self.current)
         w.set_selected(len(sel) > 1 and cell in sel)
@@ -615,10 +563,7 @@ class NotebookView(QtWidgets.QWidget):
             w.set_view_data(*self.view_source(cell))
         w.set_live_data(self.data, self.notebook.pipeline)
         if self.running:
-            self._mark(w)
-        for p in w.panels():
-            self.plotCreated.emit(p)
-        return w
+            self.cell_list.mark_run(self.run_state, [w])
 
     def _park_focus(self):
         """Before the cell widgets go: move the keyboard focus out of them. A focused cell that is
@@ -651,10 +596,7 @@ class NotebookView(QtWidgets.QWidget):
         """The widget of ``cell`` (None when it is not in this notebook). A cell off screen in a
         long notebook may have only a stand-in (:class:`PendingCell`): it is built now, unless
         ``build`` is False (a question about where the cell is)."""
-        for i, w in enumerate(self.widgets):
-            if w.cell is cell:
-                return self._build_at(i) if build and getattr(w, "pending", False) else w
-        return None
+        return self.cell_list.widget_for(cell, build)
 
     def _show_live_output(self, cell):
         w = self.widget_for(cell)
@@ -682,10 +624,7 @@ class NotebookView(QtWidgets.QWidget):
         return cells[i:j + 1]
 
     def _mark_current(self):
-        sel = self.selected_cells
-        for w in self.widgets:
-            w.set_current(w.cell is self.current)
-            w.set_selected(len(sel) > 1 and w.cell in sel)
+        self.cell_list.mark_selection(self.current, self.selected_cells)
 
     def reveal(self, cell) -> bool:
         """Make ``cell`` current, scroll to it and light it up (a cell link in the AI chat);
@@ -1175,19 +1114,9 @@ class NotebookView(QtWidgets.QWidget):
             self._set_running(True)
         return True
 
-    def _mark(self, w):
-        """Show on ``w`` (a built cell widget) what the run says of its cell: running or waiting."""
-        phase = self.run_state.phase(w.cell)
-        if phase is not None:
-            w.set_running(phase, self.run_state.started if phase == RUNNING else None)
-
     def _mark_running(self):
         """Mark the cells of this run: waiting (``*``, like Jupyter) or running now."""
-        rs = self.run_state
-        for c in [*rs.queued, rs.now]:
-            w = self.widget_for(c, build=False) if c is not None else None   # a stand-in is marked when built
-            if w is not None and not getattr(w, "pending", False):
-                self._mark(w)
+        self.cell_list.mark_run(self.run_state)
 
     def _cell_run(self, cell, running: bool):
         """A cell of this run started or ended (:attr:`ewald.notebook.Notebook.on_cell`)."""

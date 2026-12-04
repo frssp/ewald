@@ -1709,3 +1709,56 @@ def test_session_edit_sends_redraw_undo_recompute_and_title_once(app):
     with s.edit("Run cell", recompute=True, before=object()):
         pass
     assert got == [("cells", None), "changed", "title"]
+
+
+def test_cell_list_marks_only_the_current_and_selected_cells(app, monkeypatch):
+    """CellList.mark_selection touches only the widgets whose marks change, and the marks stay
+    right across a range selection, a single selection, a rebuild that drops the marked cell
+    and stand-ins built later."""
+    import ewald.gui.notebook_panel as npn
+    from ewald import settings
+    from ewald.gui.app import MainWindow
+    from ewald.gui.cell_list import CellList
+
+    monkeypatch.setattr(npn, "CONFIRM_UNSAVED", False)
+    monkeypatch.setattr(CellList, "LAZY_CELLS", 3)
+    monkeypatch.setattr(CellList, "EAGER_PIXELS", 0)
+    w = MainWindow(settings=settings.Settings())
+    try:
+        view = w.panel.new_notebook()
+        nb = view.notebook
+        for k in range(8):
+            view.add_cell("code", f"x{k} = {k}")
+        view.rebuild(fresh=True)                                  # most cells stand in now
+        cells = nb.cells
+
+        def marks():
+            return {i: (bool(x.property("current")), bool(x.property("selected")))
+                    for i, x in enumerate(view.widgets) if not getattr(x, "pending", False)}
+
+        def check():
+            sel = view.selected_cells
+            for i, (cur, selected) in marks().items():
+                assert cur == (cells[i] is view.current), i
+                assert selected == (len(sel) > 1 and cells[i] in sel), i
+
+        view.select(cells[2])
+        view.select(cells[5], extend=True)                        # builds nothing: stand-ins stay
+        check()
+        for c in cells[2:6]:
+            view.widget_for(c)                                    # built later: presented as selected
+        check()
+        assert sum(sel for _, sel in marks().values()) == 4
+        view.select(cells[1])
+        check()
+        assert sum(sel for _, sel in marks().values()) == 0
+        calls = []
+        x = view.widget_for(cells[7])
+        monkeypatch.setattr(type(x), "set_current", lambda self, on, f=type(x).set_current: (calls.append(self), f(self, on)))
+        view.select(cells[2])
+        assert view.widget_for(cells[2], build=False) in calls and len(set(calls)) <= 2   # not all eight
+        view.delete_cells([cells[2]])                             # the marked widget goes
+        cells = nb.cells
+        check()
+    finally:
+        w.close()

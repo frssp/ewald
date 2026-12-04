@@ -1519,7 +1519,8 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   `CellList`, S5 per-kind cell bodies, S6 cleanup) the owner chose to land S0-S3 first and decide
   on S4-S6 after seeing them.
 - **Alternatives:** all seven steps in order; revising the design first.
-- **Landed:** public PR #165 (S0), public PR #167 (S1), public PR #168 (S2), public PR #169 (S3).
+- **Landed:** public PR #165 (S0), public PR #167 (S1), public PR #168 (S2), public PR #169 (S3), public PR #170 (S4; after S3 the owner chose
+  "S4만 하고 다시 보기": S4 alone, then decide on S5-S6).
 
 ## Adding an entry
 
