@@ -226,7 +226,8 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
 - `gui/`: `app.py` main window (frames, recompute, styling; built from mixins: `window_menus.py` toolbar,
   menus, activity bar and minimal mode, `window_files.py` open/export/sessions/notebooks, `viewport_menu.py`
   right-click menu, `window_links.py` picks, plot links (Plots tab and view cells), Ask AI and console),
-  `notebook_panel.py` (`NotebookView`/`NotebookPanel`: running, undo, tabs; `cell_widget.py` one cell with its
+  `notebook_panel.py` (`NotebookView`/`NotebookPanel`: running, undo, tabs; `notebook_session.py`
+  `NotebookSession`, a tab's notebook, undo and run state: change cells only inside `session.edit(label)`; `cell_widget.py` one cell with its
   step header and view cells, `cell_outputs.py` its outputs and live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
   open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `viewport_hud.py` its floating
   chips and tool rail; `legacy_viewport.py` + Qt-free `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`,
