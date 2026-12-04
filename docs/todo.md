@@ -11,11 +11,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Refactoring picked from a tech-debt survey (D111): one `Job`/`start` for GUI worker threads,
   the AI tool definitions split by group into `llm/tooldefs/`, the GUI tests split into
   `tests/gui/` and an unreachable `titleChanged.emit()` fixed (public PR #163); one
-  `SceneOptions` for the scene keywords of every renderer (public PR #164). Left for later: one
-  Qt-free picking module for the VTK and legacy GL views (`camera_ray`/`ray_spheres` and
-  `pick_ray`/`ray_spheres` differ) and the HUD chips out of `Viewport`; the Display cards out of
-  `DisplayPanel`; the AI, plot style and Codes pages out of `PreferencesDialog`; then
-  `NotebookView`/`CellWidget`/`Notebook`, and a table-driven `plugins.py`.
+  `SceneOptions` for the scene keywords of every renderer (public PR #164); one Qt-free
+  `picking.py` for both 3D views, the HUD in `viewport_hud.py`, the Display cards in
+  `display_*.py` and the AI, plot style and Codes pages in `pref_*.py` (public PR #166). Left
+  for later: `NotebookView`/`CellWidget`/`Notebook` (designed first), and a table-driven
+  `plugins.py`.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
