@@ -17,6 +17,13 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `DisplayPanel`; the AI, plot style and Codes pages out of `PreferencesDialog`; then
   `NotebookView`/`CellWidget`/`Notebook`, and a table-driven `plugins.py`.
 
+- Notebook GUI split (refactor item 9, D112): state moves out of `NotebookView`/`CellWidget` into
+  a Qt-free `RunState` (queued and running cells), a `NotebookSession` with one `edit()`
+  transaction (redraw, undo entry, recompute and retitle together) and later a `CellList` (kept
+  and lazily built cell widgets). Done: S0 characterization tests (public PR #165). Next: S1 the
+  output widgets into `gui/cell_outputs.py`, S2 `RunState`, S3 `NotebookSession.edit()`.
+  S4-S6 (`CellList`, per-kind cell bodies, cleanup) wait for the owner after S3.
+
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases
