@@ -21,10 +21,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   a Qt-free `RunState` (queued and running cells), a `NotebookSession` with one `edit()`
   transaction (redraw, undo entry, recompute and retitle together) and later a `CellList` (kept
   and lazily built cell widgets). Done: S0 characterization tests (public PR #165). Next: S1 the
-  output widgets into `gui/cell_outputs.py`, S2 `RunState`, S3 `NotebookSession.edit()`, which
-  also gives dragging cells (`move_cells_to`) its own "Move cells" undo entry (now it is folded
-  into the next "Edit cell"). S4-S6 (`CellList`, per-kind cell bodies, cleanup) wait for the
-  owner after S3.
+  output widgets into `gui/cell_outputs.py`, S2 `RunState`, S3 `NotebookSession.edit()`.
+  S4-S6 (`CellList`, per-kind cell bodies, cleanup) wait for the owner after S3.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread

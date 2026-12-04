@@ -1598,6 +1598,7 @@ def test_each_notebook_edit_is_one_undo_step_and_tells_the_window(app, monkeypat
         edit("Merge cells", lambda: view.merge_cells([a, nb.cells[nb.cells.index(a) + 1]]))
         edit("Delete cell", lambda: view.delete_cells([b]))
         edit("Undo delete", view.undelete)
+        edit("Move cell", lambda: view.move_cells_to([nb.cells[-1]], 0))   # dragged by its card
 
         bridge = NotebookBridge(w, nb)
         cell = Cell("c = 3")
