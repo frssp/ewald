@@ -105,13 +105,13 @@ class NotebookBridge(NotebookAccess):
             if not view.run(cell):
                 raise NotRun("not run: cells of this notebook are running already (the user started them); "
                              "wait for them to finish, then run it again")
-            self._waiting = (view, view._worker)   # this run's worker, not a run the user starts later
-            return view, view._worker
+            self._waiting = (view, view.runner.worker)   # this run's worker, not a run the user starts later
+            return view, view.runner.worker
 
         view, worker = self.call(start)
         try:
             # the cell runs on the notebook's own worker thread (None: it finished within the budget)
-            while worker is not None and self.call(lambda: view._worker is worker):
+            while worker is not None and self.call(lambda: view.runner.worker is worker):
                 time.sleep(0.05)
         finally:
             self._waiting = None
@@ -130,7 +130,7 @@ class NotebookBridge(NotebookAccess):
         if waiting is None:
             return
         view, worker = waiting
-        if worker is not None and workers.alive(view) and view._worker is worker:
+        if worker is not None and workers.alive(view) and view.runner.worker is worker:
             view.interrupt()
 
 

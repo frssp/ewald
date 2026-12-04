@@ -15,13 +15,13 @@ from ewald import Pipeline, StaticSource  # noqa: E402
 
 @pytest.fixture(scope="module")
 def app():
-    from ewald.gui import compute, notebook_panel
+    from ewald.gui import compute, notebook_panel, notebook_runner
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    old = notebook_panel.CONFIRM_UNSAVED, compute.BUDGET, notebook_panel.CELL_BUDGET
-    notebook_panel.CONFIRM_UNSAVED, compute.BUDGET, notebook_panel.CELL_BUDGET = False, None, None
+    old = notebook_panel.CONFIRM_UNSAVED, compute.BUDGET, notebook_runner.CELL_BUDGET
+    notebook_panel.CONFIRM_UNSAVED, compute.BUDGET, notebook_runner.CELL_BUDGET = False, None, None
     yield app
-    notebook_panel.CONFIRM_UNSAVED, compute.BUDGET, notebook_panel.CELL_BUDGET = old
+    notebook_panel.CONFIRM_UNSAVED, compute.BUDGET, notebook_runner.CELL_BUDGET = old
     for w in app.topLevelWidgets():
         w.close()
         w.deleteLater()
@@ -94,7 +94,7 @@ def test_closing_the_window_interrupts_running_cells(app, cu_path, tmp_path, mon
     s["python.run_notebooks"] = "never"
     w = MainWindow(settings=s)
     view = w.open_notebook(str(tmp_path / "long.ipynb"))
-    monkeypatch.setattr(npn, "CELL_BUDGET", 0.1)
+    monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
     view.run_all()
     assert view.running
     t0 = time.monotonic()

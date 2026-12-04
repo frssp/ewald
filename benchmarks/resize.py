@@ -88,7 +88,7 @@ def main():
     os.environ.setdefault("EWALD_CONFIG_DIR", tempfile.mkdtemp(prefix="ewald-resize-"))
 
     from ewald import settings
-    from ewald.gui import notebook_panel
+    from ewald.gui import notebook_panel, notebook_runner
     from ewald.gui.app import MainWindow, _app
     from PySide6 import QtCore
 
@@ -104,7 +104,7 @@ def main():
         QtGui.QSurfaceFormat.setDefaultFormat(fmt)
     app = _app()
     notebook_panel.CONFIRM_UNSAVED = False
-    notebook_panel.CELL_BUDGET = None
+    notebook_runner.CELL_BUDGET = None
     w = MainWindow(settings=settings.Settings())
     w.resize(1100, 700)
     w.show()

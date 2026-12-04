@@ -62,7 +62,7 @@ def test_one_run_at_a_time_and_its_stops(app, cu_path, tmp_path, monkeypatch):
 
     def settle(view, seconds=30):
         end = time.monotonic() + seconds
-        while view._worker is not None and time.monotonic() < end:
+        while view.runner.worker is not None and time.monotonic() < end:
             app.processEvents()
             time.sleep(0.01)
         app.processEvents()
@@ -70,14 +70,14 @@ def test_one_run_at_a_time_and_its_stops(app, cu_path, tmp_path, monkeypatch):
     try:
         view = w.open_notebook(str(tmp_path / "long.ipynb"))
         view.trust(ask=False)
-        monkeypatch.setattr(npn, "CELL_BUDGET", 0.1)
+        monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
         loop, after = view.notebook.cells[1], view.notebook.cells[2]
         assert view.run_all() and view.running
         assert view.run(after) is False and "running" in view.status.text()
         bridge = w.ask_panel.notebook_access(view.notebook)
         with pytest.raises(RuntimeError, match="running already"):
             bridge.run(view.notebook, after)
-        bridge._waiting = (view, view._worker)                  # as while its run_cell waits for the loop
+        bridge._waiting = (view, view.runner.worker)                  # as while its run_cell waits for the loop
         bridge.stop()                             # the chat's Stop
         assert view.wait(30)
         assert loop.state == "error" and "after" not in view.notebook.namespace
@@ -89,7 +89,7 @@ def test_one_run_at_a_time_and_its_stops(app, cu_path, tmp_path, monkeypatch):
         assert view.run(loop) and view.running
         w.panel.close_tab(w.panel.tabs.indexOf(view))   # Ctrl+W while the loop runs
         settle(view)
-        assert view._worker is None and loop.state == "error"   # interrupted, not left running
+        assert view.runner.worker is None and loop.state == "error"   # interrupted, not left running
         with pytest.raises(RuntimeError, match="closed"):
             bridge.run(view.notebook, after)
     finally:
