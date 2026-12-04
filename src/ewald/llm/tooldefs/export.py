@@ -1,0 +1,105 @@
+"""Tools that write files or the script, and the Python API reference.
+
+Part of :class:`ewald.llm.tools.Toolset`: ``register(toolset)`` adds these tools to it, in the
+order the model sees them (the order is part of the cached prompt)."""
+from __future__ import annotations
+
+import os
+import pathlib
+
+from ... import plugins
+from ..tools import _obj, _settings_folder
+
+
+def register(self) -> None:
+    """Add this group's tools to the :class:`~ewald.llm.tools.Toolset` ``self``."""
+    T = self.tool
+
+    writer_names = ", ".join(sorted(plugins.writers()))
+
+    @T("export_file",
+       "Write frames of the pipeline (after its modifiers) to a file: POSCAR, LAMMPS data/dump, extxyz, "
+       "CIF, XSF, H5MD, XTC, cube/CHGCAR, ASE db, ... as an export_file(...) cell in the notebook, run at "
+       "once. The format follows the file name (POSCAR, *.data, "
+       "*.extxyz, *.h5md) unless given. One-frame formats (POSCAR, LAMMPS data, CHGCAR, cube) write the "
+       "frame they are given (default: the current one). Relative paths go to the work dir; an existing "
+       "file is only replaced with overwrite=true, and only inside the work dir. Outside it, only new "
+       "files in folders that are not hidden can be written.",
+       _obj({"path": {"type": "string"},
+             "format": {"type": "string", "description": f"optional writer name or ASE format; writers: {writer_names}"},
+             "frames": {"type": ["string", "array"], "items": {"type": "integer"},
+                        "description": "'current' (default), 'all', or a list of frame indices"},
+             "overwrite": {"type": "boolean", "description": "replace an existing file (default false)"}},
+            ["path"]))
+    def export_file(path, format=None, frames="current", overwrite=False):
+        from ...io import export_file as _export
+
+        pipe = self._need_pipeline()
+        target = os.path.expanduser(path)
+        if not os.path.isabs(target):
+            target = os.path.join(self.workdir, target)
+        target = os.path.realpath(target)
+        work = os.path.realpath(self.workdir)
+        try:
+            inside = os.path.commonpath([target, work]) == work
+        except ValueError:  # another drive on Windows
+            inside = False
+        if not inside:
+            # the request may come from text inside a structure file (prompt injection):
+            # never replace the user's files or write into ~/.ssh, ~/.config, ...
+            if any(part.startswith(".") for part in pathlib.PurePath(target).parts[1:]):
+                raise PermissionError(f"{target}: writing into hidden folders or files is not allowed")
+            from ..access import unc_host
+
+            if unc_host(target) is not None:   # a share: the write would sign in to that machine
+                raise PermissionError(f"{target}: the AI does not write to network shares or devices")
+            protected = _settings_folder(target)
+            if protected:
+                raise PermissionError(f"{target}: writing into {protected} (settings, plugins, start-up "
+                                      "programs) is not allowed")
+            if os.path.exists(target):
+                raise FileExistsError(f"{target} exists; files outside the work dir {work} are never replaced")
+        elif os.path.exists(target) and not overwrite:
+            raise FileExistsError(f"{target} exists; pass overwrite=true to replace it")
+        writer = plugins.find_writer(target, format)   # missing folders are made by the cell
+        if frames == "all":
+            idx = list(range(pipe.num_frames))
+        elif frames in (None, "current"):
+            idx = [self.frame]
+        else:
+            idx = [int(i) % pipe.num_frames for i in frames]
+        args = [self.pipeline_name, repr(target)] + ([f"format={str(format)!r}"] if format else [])
+        frames_arg = "None" if frames == "all" else repr(idx)
+        nb = self._need_notebook()
+        nb, cell = self._run_new_cell(self._code(nb, f"export_file({', '.join(args)}, frames={frames_arg})",
+                                                 ("ewald.io", "export_file", _export)), "AI: export file")
+        return {"path": target, "writer": writer.name, "frames": len(idx), **self._cell_ref(nb, cell)}
+
+    @T("get_script", "The notebook as a standalone Python script (percent format): it reproduces everything "
+       "the tools did, since they work only through its cells.", _obj({}))
+    def get_script():
+        return {"script": self.to_script()}
+
+    @T("python_api",
+       "Reference for the ewald Python API (data model, expression syntax, differences from OVITO, every "
+       "modifier signature, the notebook's cell kinds, show/view/paint, and the modifier plugins installed here). "
+       "Read it before writing notebook cells (insert_cell, edit_cell, or code blocks in answers).", _obj({}))
+    def python_api():
+        from ..reference import api_reference
+
+        return api_reference(with_plugins=True)
+
+    @T("search_api",
+       "Search the ewald API reference (steps, verbs, functions, recipes and the modifier plugins installed "
+       "here) for what does a job, e.g. 'Li site hops residence time' or 'ring statistics'. Returns the best "
+       "matching entries with their signatures and outputs. Call it before you write a Python step or "
+       "hand-written numpy/matplotlib for an analysis, and use the step it finds instead.",
+       _obj({"query": {"type": "string", "description": "what you want to compute or draw, in plain words "
+                                                        "(English; Korean terms of the field are read too)"},
+             "limit": {"type": "integer", "description": "entries to return (default 6)"}}, ["query"]))
+    def search_api(query, limit=6):
+        from ..reference import search_reference
+
+        hits = search_reference(str(query), max(1, min(int(limit), 15)), with_plugins=True)
+        return {"query": query, "results": [{"section": h["section"], "text": h["text"][:4000]} for h in hits],
+                **({} if hits else {"note": "nothing matched; python_api has the whole reference"})}

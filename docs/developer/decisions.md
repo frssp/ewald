@@ -1488,6 +1488,20 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** a built-in Zarr reader in core, as OPTIMADE and `.npz` became in D78.
 - **Landed:** public PR #162.
 
+### D111. Refactoring: the owner picked five of ten tech-debt candidates (2026-12-04)
+
+- **Decision:** after a read-only survey ranked ten refactoring candidates (oversized classes,
+  repeated code, module boundaries, dead code), the owner picked the recommended bundle, items
+  1-5: one `SceneOptions` for the scene keywords every renderer repeats; one `workers.Job` /
+  `workers.start` instead of hand-written QThread workers; the AI tool definitions split by group
+  into `llm/tooldefs/` (the definitions the model sees stay byte for byte the same); the 8.5k-line
+  `tests/test_gui.py` split into `tests/gui/`; and small cleanup (an unreachable
+  `titleChanged.emit()` in `NotebookView._insert`). Shared picking for both 3D views and the
+  HUD out of `Viewport`, the Display cards, the Preferences pages, the notebook GUI core and a
+  table-driven `plugins.py` stay open (docs/todo.md).
+- **Alternatives:** all of items 1-8; only the small items (2, 3 and 5); another combination.
+- **Landed:** public PR #163 (items 2-5).
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

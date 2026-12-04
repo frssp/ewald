@@ -3,7 +3,7 @@
 ``python -m ewald inventory -o docs/features.md`` rewrites the file from the registries
 (modifiers, readers, writers, renderers, CLI parser, AI tools and providers, settings). The GUI section
 needs a live main window, so it is regenerated only with ``--gui`` (PySide6 and a display) and
-otherwise carried over from the existing file. ``tests/test_docs.py`` and ``tests/test_gui.py``
+otherwise carried over from the existing file. ``tests/test_docs.py`` and ``tests/gui/test_gui_window.py``
 fail when the file is stale, like ``llms.txt``.
 """
 from __future__ import annotations
@@ -38,7 +38,7 @@ HEADER = """# Feature inventory
 
 Everything ewald has on `main`, generated from the code by
 `python -m ewald inventory -o docs/features.md --gui`. Do not edit it by hand: `tests/test_docs.py`
-(and `tests/test_gui.py` for the GUI section) fail when it is out of date. Open work and ideas are
+(and `tests/gui/test_gui_window.py` for the GUI section) fail when it is out of date. Open work and ideas are
 in the [TODO list](todo.md); how each feature works is in the rest of this manual.
 """
 

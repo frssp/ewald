@@ -45,7 +45,7 @@ for in words ends up as an ordinary pipeline.
 | `trust.py`, `keychain.py`, `fileops.py` | the gates that keep untrusted notebooks, sessions and files from running code; secrets in the OS keychain; replacing files safely on every platform |
 | `settings.py` | user preferences as a registry of `Option`s, stored as JSON with only non-default values |
 | `gui/` | PySide6 main window (`app.py` plus the `window_*.py` mixins), notebook tabs and cells, viewport (and the OpenGL 1.x one for `ssh -X`), View tab (`DisplayPanel`), generated parameter forms, render page, preferences, side bars (AI chat, Plugins, Workflows, Remotes), console, inspector, plots |
-| `llm/` | AI agent and providers (`providers.py`, `chat.py`), tools (`tools.py`; `notebook_tools.py` and `notebook_prompt.py` for the notebook the GUI chat works in; `access.py` for which files and SSH hosts the tools may read), descriptors, narration, Modifier Forge, MCP server, the eval suite (`evals.py`, `eval_tasks.py`), and `reference.py`, the source of `llms.txt` |
+| `llm/` | AI agent and providers (`providers.py`, `chat.py`), tools (`tools.py`, with the built-in tool definitions in `tooldefs/`, one module per group; `notebook_tools.py` and `notebook_prompt.py` for the notebook the GUI chat works in; `access.py` for which files and SSH hosts the tools may read), descriptors, narration, Modifier Forge, MCP server, the eval suite (`evals.py`, `eval_tasks.py`), and `reference.py`, the source of `llms.txt` |
 
 ### One feature, three layers
 

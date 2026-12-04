@@ -25,6 +25,56 @@ def detach(thread: QtCore.QThread) -> QtCore.QThread:
     return thread
 
 
+def error_text(exc: BaseException) -> str:
+    """What a side bar shows for a failed :class:`Job`: the message, or the exception's name."""
+    return str(exc) or type(exc).__name__
+
+
+class Job(QtCore.QThread):
+    """``fn()`` on another thread; ``done(result, error)`` back on the GUI thread, with
+    ``error`` "" on success and ``describe(exc)`` (default :func:`error_text`) on failure, when
+    ``result`` is None. A failure never crashes the application: it is shown where the result
+    would be."""
+
+    done = QtCore.Signal(object, str)
+
+    def __init__(self, fn, describe=None, parent=None):
+        super().__init__(parent)
+        self.fn = fn
+        self.describe = describe or error_text
+
+    def run(self):
+        try:
+            result = self.fn()
+        except Exception as exc:  # noqa: BLE001 - handed to the GUI thread as text
+            self.done.emit(None, self.describe(exc))
+            return
+        self.done.emit(result, "")
+
+
+def start(fn, then, *, jobs: list | None = None, describe=None) -> Job:
+    """Run ``fn()`` in a detached :class:`Job` (it may outlive the widget that started it) and call
+    ``then(result, error)`` on the GUI thread. ``jobs``: a list that holds the job while it runs
+    (for :func:`wait_jobs`)."""
+    job = detach(Job(fn, describe))
+    job.done.connect(then)
+    if jobs is not None:
+        jobs.append(job)
+        job.finished.connect(lambda: jobs.remove(job) if job in jobs else None)
+    job.start()
+    return job
+
+
+def wait_jobs(jobs: list, msecs: int = 10000) -> None:
+    """Block until every job in ``jobs`` (see :func:`start`) has answered, processing events so
+    their ``done`` slots run (tests, screenshots)."""
+    from PySide6 import QtWidgets
+
+    while jobs:
+        jobs[0].wait(msecs)
+        QtWidgets.QApplication.processEvents()
+
+
 def hold(thread: QtCore.QThread) -> QtCore.QThread:
     """Keep an already started ``thread`` alive until it has finished, as :func:`detach` does."""
     _RUNNING.add(thread)

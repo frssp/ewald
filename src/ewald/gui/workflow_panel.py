@@ -38,21 +38,9 @@ _ID = re.compile(r"^(\d+|[0-9a-fA-F-]{8,36})$")
 EMPTY_PAGES = 10
 
 
-class _Job(QtCore.QThread):
-    """``fn()`` on another thread; ``done(result, error)`` back on the GUI thread."""
-
-    done = QtCore.Signal(object, str)
-
-    def __init__(self, fn, parent=None):
-        super().__init__(parent)
-        self.fn = fn
-
-    def run(self):
-        try:
-            self.done.emit(self.fn(), "")
-        except Exception as exc:  # a source's failure shows in the side bar, never as a crash
-            self.done.emit(None, str(exc) if isinstance(exc, (LookupError, ValueError, OSError))
-                           else f"{type(exc).__name__}: {exc}")
+def _describe(exc: Exception) -> str:
+    """A source's failure as the side bar shows it (never as a crash)."""
+    return str(exc) if isinstance(exc, (LookupError, ValueError, OSError)) else f"{type(exc).__name__}: {exc}"
 
 
 class _GroupDelegate(QtWidgets.QStyledItemDelegate):
@@ -98,7 +86,7 @@ class WorkflowPanel(QtWidgets.QWidget):
         super().__init__(parent)
         self.context = context
         self.source_name = source
-        self.jobs: list[_Job] = []
+        self.jobs: list[workers.Job] = []
         self.next_page = None
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
@@ -173,18 +161,11 @@ class WorkflowPanel(QtWidgets.QWidget):
 
     # ------------------------------------------------------------ requests
     def _run(self, fn, then):
-        job = workers.detach(_Job(fn))  # a slow request may outlive the panel
-        job.done.connect(then)
-        job.finished.connect(lambda: self.jobs.remove(job) if job in self.jobs else None)
-        self.jobs.append(job)
-        job.start()
-        return job
+        return workers.start(fn, then, jobs=self.jobs, describe=_describe)  # may outlive the panel
 
     def wait(self, ms: int = 10000):
         """Block until every request has answered (tests, screenshots)."""
-        while self.jobs:
-            self.jobs[0].wait(ms)
-            QtWidgets.QApplication.processEvents()
+        workers.wait_jobs(self.jobs, ms)
 
     # ------------------------------------------------------------ list
     def refresh(self, more: bool = False):

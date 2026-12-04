@@ -8,24 +8,11 @@ from PySide6 import QtCore, QtWidgets
 
 from ..optimade import providers as P
 from ..optimade.search import search
-from .workers import detach
+from . import workers
 
 
 def OptimadePanel(context, parent=None):
     HIT = QtCore.Qt.UserRole
-
-    class _Job(QtCore.QThread):
-        done = QtCore.Signal(object, str)
-
-        def __init__(self, fn):
-            super().__init__()
-            self.fn = fn
-
-        def run(self):
-            try:
-                self.done.emit(self.fn(), "")
-            except Exception as exc:  # noqa: BLE001 (a failed search shows in the side bar, never a crash)
-                self.done.emit(None, str(exc))
 
     class Panel(QtWidgets.QWidget):
         def __init__(self):
@@ -94,17 +81,12 @@ def OptimadePanel(context, parent=None):
             self.tree.clear()
             for b in self.buttons.values():
                 b.setEnabled(False)
-            job = detach(_Job(lambda: search(text, db=db)))
-            job.done.connect(self._show)
-            job.finished.connect(lambda: self.jobs.remove(job) if job in self.jobs else None)
-            self.jobs.append(job)
-            job.start()
+            # a failed search shows in the side bar, never a crash
+            workers.start(lambda: search(text, db=db), self._show, jobs=self.jobs, describe=str)
 
         def wait(self, ms: int = 10000):
             """Block until every search has answered (tests, screenshots)."""
-            while self.jobs:
-                self.jobs[0].wait(ms)
-                QtWidgets.QApplication.processEvents()
+            workers.wait_jobs(self.jobs, ms)
 
         def _show(self, results, error):
             self.results = results
