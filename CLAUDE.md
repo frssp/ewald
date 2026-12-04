@@ -230,7 +230,8 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `viewport_hud.py` its floating
   chips and tool rail; `legacy_viewport.py` + Qt-free `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`,
   chosen by `gui.viewport_backend`; both pick through the Qt-free `ewald/picking.py`), `pipeline_panel.py`
-  (step menus and `DisplayPanel`, the visual elements side bar), `params.py`, `render_page.py`,
+  (step menus and `DisplayPanel`, the visual elements side bar; its cards are mixins in `display_<card>.py`,
+  their shared widgets in `display_widgets.py`), `params.py`, `render_page.py`,
   `preferences.py` (dialog; `pref_widgets.py`, `element_table.py`, `prefs_apply.py` apply settings to the window),
   `remote_dialog.py` (SSH browser), `workers.py` (`detach` for QThreads that may outlive their widget, `relay` for pool threads,
   `start`/`Job` to run a function off the GUI thread and call back with its result or error), `ask_panel.py` (AI chat side bar), `console.py`,
