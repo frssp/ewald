@@ -11,7 +11,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Refactoring picked from a tech-debt survey (D111): one `Job`/`start` for GUI worker threads,
   the AI tool definitions split by group into `llm/tooldefs/`, the GUI tests split into
   `tests/gui/` and an unreachable `titleChanged.emit()` fixed (public PR #163); one
-  `SceneOptions` for the scene keywords of every renderer (public PR #PRB). Left for later: one
+  `SceneOptions` for the scene keywords of every renderer (public PR #164). Left for later: one
   Qt-free picking module for the VTK and legacy GL views (`camera_ray`/`ray_spheres` and
   `pick_ray`/`ray_spheres` differ) and the HUD chips out of `Viewport`; the Display cards out of
   `DisplayPanel`; the AI, plot style and Codes pages out of `PreferencesDialog`; then
