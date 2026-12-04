@@ -1477,6 +1477,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - Analysis cells are off by default; the owner did not choose a default.
 - **Landed:** public PR #161; plugin in frssp/ewald-plugins.
 
+### D110. ALCHEMI Zarr stores stay a plugin format; core takes no zarr dependency (2026-12-04)
+
+- **Decision:** reading NVIDIA ALCHEMI Toolkit Zarr stores stays in the `ewald-alchemi` plugin
+  (frssp/ewald-plugins); the core gets no Zarr reader and no `zarr` dependency or extra, and the
+  open item to check the plugin on a store written by nvalchemi's `ZarrData` sink was dropped.
+  The owner answered "빼" to the proposal to keep Zarr out of core.
+- **Why:** only ALCHEMI users need Zarr, so the core's dependencies stay lean (the reason given
+  with the proposal the owner accepted).
+- **Alternatives:** a built-in Zarr reader in core, as OPTIMADE and `.npz` became in D78.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
