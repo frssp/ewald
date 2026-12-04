@@ -232,6 +232,12 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- A new notebook made right after the window opened (File › New notebook, or opening a structure
+  file) could import IPython at the same time as the 3D view's modules loading in the background,
+  leaving IPython half-imported: every cell then failed with "module 'IPython' has no attribute
+  'core'" until a restart. The new notebook now waits for those modules first, as running a cell
+  already did.
+
 - Every renderer takes the same scene keywords, from one list (`ewald.scene.SceneOptions`, D111):
   the ray tracer now draws `cell_width` and vector files `cell_radius`, which they used to accept
   and drop. `render.build_scene`, `raytrace.scene_from_data` and `vector.render_vector` take
