@@ -1520,7 +1520,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   on S4-S6 after seeing them.
 - **Alternatives:** all seven steps in order; revising the design first.
 - **Landed:** public PR #165 (S0), public PR #167 (S1), public PR #168 (S2), public PR #169 (S3), public PR #170 (S4; after S3 the owner chose
-  "S4만 하고 다시 보기": S4 alone, then decide on S5-S6), public PR #NNN (after S4 the owner chose
+  "S4만 하고 다시 보기": S4 alone, then decide on S5-S6), public PR #171 (after S4 the owner chose
   "실행 worker·drag·toolbar 분리": move the run worker, drag and drop and the toolbar out of
   `NotebookView` next, over S5-S6 as designed or stopping there).
 

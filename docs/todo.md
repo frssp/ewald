@@ -28,7 +28,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   with one `present()` for widgets built late (public PR #170; `benchmarks/notebook_cells.py`).
   Then, as the owner chose after S4, the run worker (`gui/notebook_runner.py` `NotebookRunner`),
   drag and drop (`gui/cell_drag.py` `CellDrag`) and the toolbar (`gui/notebook_toolbar.py`
-  `NotebookToolbar`) left `NotebookView` (public PR #NNN); the class is about 1,000 lines now.
+  `NotebookToolbar`) left `NotebookView` (public PR #171); the class is about 1,000 lines now.
   Still in it: the banners and run picker over the cells, command-mode keys, copy/paste and the
   step menus. S5 (per-kind cell bodies, widgets that send requests) and S6 (cleanup) wait for
   the owner.
