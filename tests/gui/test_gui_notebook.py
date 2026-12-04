@@ -473,7 +473,7 @@ def test_the_running_cell_is_marked_while_the_rest_wait(app, tmp_path, monkeypat
 
         for stop_with_button in (False, True):
             view.run_all()
-            assert until(lambda: view._now is loop)
+            assert until(lambda: view.run_state.now is loop)
             cw, waiting = view.widget_for(loop), view.widget_for(last)
             assert cw.property("state") == "running" and cw.run_button.property("ewald_icon") == "stop"
             assert not cw.ring.isHidden() and cw.counter.text().endswith("s")
@@ -1645,7 +1645,7 @@ def test_cells_built_during_a_run_show_its_marks(app, tmp_path, monkeypatch):
             return test()
 
         view.run_all()
-        assert until(lambda: view._now is loop)
+        assert until(lambda: view.run_state.now is loop)
         built = view.widget_for(last)                              # built while the cells run
         assert isinstance(built, CellWidget) and built.property("state") == "queued"
         middle = nb.cells[40]

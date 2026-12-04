@@ -770,3 +770,53 @@ def test_ai_tool_name_in_a_cell_says_what_to_write():
     nb = Notebook.from_py("# %%\nundefined_thing\n")
     nb.run_all(stop_on_error=False)
     assert "AI chat" not in nb.cells[0].outputs[0].data
+
+
+def test_run_state_knows_which_cells_wait_and_which_one_runs():
+    """RunState (Qt-free): the GUI's running and waiting marks, the toolbar chip and cells built
+    during a run all read it; the notebook's on_cell moves it on, one cell at a time."""
+    from ewald.notebook import Cell
+    from ewald.notebook_run import QUEUED, RUNNING, RunState
+
+    t = [10.0]
+    rs = RunState(clock=lambda: t[0])
+    a, note, b, c, other = Cell("a = 1"), Cell("x", kind="markdown"), Cell("b = 2"), Cell("c = 3"), Cell("d")
+    assert not rs.active and rs.phase(a) is None and rs.elapsed() == 0.0
+    rs.begin([a, note, b, c])
+    assert rs.active and rs.waiting == 3 and rs.now is None
+    assert [rs.phase(x) for x in (a, note, b, c, other, None)] == [QUEUED, None, QUEUED, QUEUED, None, None]
+    rs.cell_started(a)
+    t[0] = 12.5
+    assert rs.phase(a) == RUNNING and rs.waiting == 2 and rs.elapsed() == 2.5
+    rs.cell_ended(b)                      # not the running cell: nothing changes
+    assert rs.now is a
+    rs.cell_ended(a)
+    assert rs.phase(a) is None and rs.now is None and rs.elapsed() == 0.0
+    rs.cell_started(b)
+    assert rs.phase(b) == RUNNING and rs.phase(c) == QUEUED
+    same_source = Cell("c = 3")           # cells are told apart by identity, not by equal source
+    assert rs.phase(same_source) is None
+    rs.end()
+    assert not rs.active and rs.waiting == 0 and rs.phase(b) is None
+
+
+def test_run_state_follows_on_cell_through_a_run(nb):
+    """Wired to Notebook.on_cell as the GUI does, RunState sees each cell start and end in order."""
+    from ewald.notebook_run import RUNNING, RunState
+
+    rs = RunState()
+    seen = []
+
+    def on_cell(cell, running):
+        (rs.cell_started if running else rs.cell_ended)(cell)
+        seen.append((nb.cells.index(cell), running, rs.phase(cell), rs.waiting))
+
+    nb.on_cell = on_cell
+    rs.begin(nb.cells)
+    for cell in nb.cells:
+        nb.run_cell(cell, run_below=False)
+    code = [i for i, c in enumerate(nb.cells) if c.kind == "code"]
+    assert [s[:2] for s in seen] == [x for i in code for x in ((i, True), (i, False))]
+    assert all(s[2] == RUNNING for s in seen if s[1]) and all(s[2] is None for s in seen if not s[1])
+    assert seen[-1][3] == 0
+    rs.end()
