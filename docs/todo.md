@@ -14,7 +14,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `SceneOptions` for the scene keywords of every renderer (public PR #164); one Qt-free
   `picking.py` for both 3D views, the HUD in `viewport_hud.py`, the Display cards in
   `display_*.py` and the AI, plot style and Codes pages in `pref_*.py` (public PR #166). `NotebookView`/`CellWidget` were split in
-  steps S0-S6 (D112, public PRs #165 and #167-#172 and #NNN). Left for later: a table-driven `plugins.py`.
+  steps S0-S6 (D112, public PRs #165 and #167-#172 and #173). Left for later: a table-driven `plugins.py`.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
