@@ -430,7 +430,7 @@ class NotebookView(QtWidgets.QWidget):
         w = CellWidget(self.notebook, cell)
         w.runRequested.connect(self.run)
         w.selected.connect(self.select)
-        w.edited.connect(self._step_edited)
+        w.edit_hook = self._edit_cell
         w.actionRequested.connect(self._cell_action)
         w.plotCreated.connect(self.plotCreated.emit)
         return w
@@ -637,14 +637,21 @@ class NotebookView(QtWidgets.QWidget):
             QtCore.QTimer.singleShot(0, w, lambda: self.scroll.ensureWidgetVisible(w))
         return cell
 
-    def _step_edited(self, cell):
+    def _edit_cell(self, cell, fn) -> bool:
+        """A cell's widget changes its cell (a step's checkbox, a view's plot settings, where a
+        plot goes): ``fn`` runs as one undo step, merged with the cell's previous such change;
+        False when ``fn`` says it changed nothing. A step that lives in a kernel runs again there."""
         mod = cell.modifier
         kernel = self.notebook.kernel is not None
         with self.session.edit(f"Edit {mod.name if mod is not None else 'step'}", merge=("form", id(cell)),
-                               redraw=False, recompute=not kernel):
-            pass   # the cell's widget changed it already
+                               redraw=False, recompute=not kernel) as e:
+            if fn() is False:
+                e.cancel()
+        if e.cancelled:
+            return False
         if kernel:  # the step lives in the kernel: run its new code there
             self.run(cell)
+        return True
 
     def _group(self, cell) -> list:
         """The selected cells when ``cell`` is one of them, else ``cell`` alone."""

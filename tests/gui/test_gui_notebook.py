@@ -555,9 +555,10 @@ def test_notebook_undo_redo_from_the_edit_menu(app, cu_path):
     step = view.notebook.cells[-1]
     form = view.widget_for(step)
     for cutoff in (2.0, 2.6):  # what the form does on each change, twice: one entry
-        step.modifier.cutoff = cutoff
-        view.notebook.update_step(step)
-        form.edited.emit(step)
+        def change(cutoff=cutoff):
+            step.modifier.cutoff = cutoff
+            view.notebook.update_step(step)
+        assert form.edit_cell(change)
     assert w.data["Coordination"].max() == 12
     w._update_undo_actions()
     assert w.undo_action.text() == "&Undo Edit CoordinationAnalysis" and not w.redo_action.isEnabled()
@@ -1800,3 +1801,48 @@ def test_runner_runs_one_run_at_a_time_and_says_when_it_ends(app, monkeypatch):
     assert runner.wait(30)
     assert seen[2:] == [("start", 0), ("end", 0), ("start", 1), ("end", 1), ("running", False), ("ended", None)]
     assert not runner.run_state.active
+
+
+def test_cell_bodies_change_their_cell_only_through_the_view(app, cu_path):
+    """S5 of D112: each kind of cell has its body (cell_bodies.py), and what a body changes (a
+    step's checkbox, a view's plot settings) runs in the view's session.edit(): one undo step,
+    none for a change that leaves the cell as it was. Without a view the change just runs."""
+    from ewald import settings
+    from ewald.gui.app import MainWindow
+    from ewald.gui.cell_bodies import CodeBody, MarkdownBody, StepBody, ViewBody
+    from ewald.gui.cell_widget import CellWidget
+    from ewald.notebook import Notebook
+
+    nb = Notebook.from_py("# %%\nx = 1\n\n# %% [markdown]\n# Title\n")
+    widgets = [CellWidget(nb, c) for c in nb.cells]
+    assert [type(w.part) for w in widgets] == [CodeBody, MarkdownBody]
+    assert "Title" in widgets[1].view.text() and widgets[1].outputs is None and widgets[1].run_button.isHidden()
+    assert widgets[0].edit_cell(lambda: setattr(nb.cells[0], "source", "x = 2")) and nb.cells[0].source == "x = 2"
+    assert not widgets[0].edit_cell(lambda: False)
+
+    w = MainWindow(settings=settings.Settings())
+    try:
+        w.open_any(cu_path, ask_types=False)
+        view = w.panel.view
+        w.panel.add_modifier(mods.CoordinationAnalysis(cutoff=3.0))
+        step = view.notebook.cells[-1]
+        sw = view.widget_for(step)
+        assert isinstance(sw.part, StepBody)
+        sw.enabled_box.setChecked(False)                     # the step's checkbox
+        assert not step.modifier.enabled and "Coordination" not in w.data.particles
+        w._update_undo_actions()
+        assert w.undo_action.text() == "&Undo Edit CoordinationAnalysis"
+        w.undo()
+        assert view.notebook.cells[-1].modifier.enabled and "Coordination" in w.data.particles
+
+        cell = view.add_view(histogram="Coordination")
+        vw = view.widget_for(cell)
+        assert isinstance(vw.part, ViewBody) and vw.panels() == [vw.plot_panel]
+        undo = len(view.history._undo)
+        vw.part.view_changed()                               # the plot shows what its call says: no edit
+        assert len(view.history._undo) == undo
+        vw.place_view(True)                                  # its menu › Show in Plots panel
+        assert cell.source.endswith("panel=True)") and vw.editor.toPlainText() == cell.source
+        assert len(view.history._undo) == undo + 1 and view.widget_for(cell) is vw
+    finally:
+        w.close()

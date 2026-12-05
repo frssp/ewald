@@ -30,8 +30,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   drag and drop (`gui/cell_drag.py` `CellDrag`) and the toolbar (`gui/notebook_toolbar.py`
   `NotebookToolbar`) left `NotebookView` (public PR #171); the class is about 1,000 lines now.
   Still in it: the banners and run picker over the cells, command-mode keys, copy/paste and the
-  step menus. S5 (per-kind cell bodies, widgets that send requests) and S6 (cleanup) wait for
-  the owner.
+  step menus. S5: the code, text, step and view parts of a cell are bodies in
+  `gui/cell_bodies.py`, and what a body changes in its cell (a step's checkbox, a view's plot
+  settings, where a plot goes) runs in the view's `session.edit()` through `CellWidget.edit_cell`
+  (public PR #172). Next, S6: cleanup.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
