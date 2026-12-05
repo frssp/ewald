@@ -1,13 +1,28 @@
-"""One notebook cell in the window: :class:`CellWidget` (gutter, editor, step header, outputs)
-with its result chips, and :class:`PendingCell`, the stand-in of a cell not built yet. What a
-cell shows under its code (outputs, mini plots, live plots) is in :mod:`ewald.gui.cell_outputs`."""
+"""One notebook cell in the window: :class:`CellWidget` (gutter, actions menu, folding, run and
+selection marks, command-mode keys, dragging) and :class:`PendingCell`, the stand-in of a cell
+not built yet. What each kind of cell shows (code, text, step header, view plot) is its body in
+:mod:`ewald.gui.cell_bodies`; the outputs, mini plots and live plots are in
+:mod:`ewald.gui.cell_outputs`."""
 from __future__ import annotations
 
-import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..notebook import Cell, Notebook, step_call
+from ..notebook import Cell, Notebook
 from . import header
+from .cell_bodies import (  # noqa: F401  (the helpers of the step body lived here before)
+    CellBody,
+    CodeBody,
+    MarkdownBody,
+    StepBody,
+    ViewBody,
+    _badge,
+    _call_name,
+    _fmt,
+    _show_calls,
+    body_for,
+    result_chips,
+    result_plot,
+)
 from .cell_outputs import (  # noqa: F401  (the output widgets lived here before)
     _num_frames,
     _rich_label,
@@ -29,64 +44,10 @@ from .cell_outputs import (  # noqa: F401  (the output widgets lived here before
     step_figures,
     svg_png,
 )
-from .code_editor import MAX_EDITOR_LINES, CodeEditor, mono_font
+from .code_editor import MAX_EDITOR_LINES, mono_font
 from .icons import icon
 from .palette import native_text
 from .theme import TOKENS
-
-
-def _fmt(v) -> str:
-    if isinstance(v, (float, np.floating)):
-        return f"{v:.4g}"
-    if isinstance(v, (int, np.integer)):
-        return f"{v:,}"
-    s = repr(v)
-    return s if len(s) <= 24 else s[:22] + "…"
-
-
-def result_chips(out: dict | None, data) -> list[str]:
-    """Short texts for what a modifier did (from ``Modifier.last_output``)."""
-    if not out:
-        return []
-    chips = []
-    if out["count"] != out["count_before"]:
-        d = out["count"] - out["count_before"]
-        chips.append(f"{'+' if d > 0 else '−'}{abs(d):,} particles → {out['count']:,}")
-    if out.get("selected") is not None:
-        chips.append(f"{out['selected']:,} selected")
-    chips += [f"+ {k}" for k in out["properties"] if k != "Selection"]
-    for k in out["attributes"][:3]:
-        v = None if data is None else data.attributes.get(k)
-        chips.append(f"{k} = {_fmt(v)}" if np.isscalar(v) else k)
-    chips += [f"table {k}" for k in out["tables"]]
-    return chips
-
-
-def result_plot(out: dict | None, data):
-    """('bars', counts, label) for a new numeric property, ('line', x, y, label) for a new table, or None."""
-    if not out or data is None:
-        return None
-    for k in out["properties"]:
-        a = data.particles.get(k)
-        if a is not None and a.ndim == 1 and a.dtype.kind in "iuf" and k != "Selection" and len(a):
-            a = a[np.isfinite(a)] if a.dtype.kind == "f" else a
-            if not len(a):
-                continue
-            if a.dtype.kind in "iu" and a.max() - min(a.min(), 0) <= 40:
-                lo = min(int(a.min()), 0)  # counts from 0, so a single value is one bar among its peers
-                counts = np.bincount((a - lo).astype(int))
-                label = f"{k}: {a.min()} … {a.max()}"
-            else:
-                counts, edges = np.histogram(a, bins=24)
-                label = f"{k}: {edges[0]:.3g} … {edges[-1]:.3g}"
-            return ("bars", counts, label)
-    for k in out["tables"]:
-        t = data.tables.get(k)
-        cols = [v for v in (t or {}).values() if isinstance(v, np.ndarray) and v.ndim == 1 and v.dtype.kind in "iuf"]
-        if len(cols) >= 2:
-            names = [n for n, v in t.items() if v is cols[0] or v is cols[1]]
-            return ("line", cols[0], cols[1], f"{k}: {' vs '.join(names[::-1])}")
-    return None
 
 
 # ---------------------------------------------------------------- cells
@@ -171,7 +132,6 @@ class CellWidget(QtWidgets.QFrame):
 
     runRequested = QtCore.Signal(object, bool)   # cell, advance
     selected = QtCore.Signal(object)
-    edited = QtCore.Signal(object)               # a step's checkbox or a view's plot rewrote the cell
     # cell, 'up' | 'down' | 'delete' | 'code' | 'below' | 'clear' | 'kind:code' | 'kind:markdown' |
     # 'above' | 'after' (insert a code cell) | 'ask' | 'frames:...'
     actionRequested = QtCore.Signal(object, str)
@@ -182,7 +142,8 @@ class CellWidget(QtWidgets.QFrame):
         self.notebook = notebook
         self.cell = cell
         self.editor = None
-        self.plot_panel = None
+        self.outputs = None
+        self.edit_hook = None    # (cell, fn) -> bool: the notebook view runs fn as one undo step
         self.built_for = _shape(cell)
         self._built = (cell.title, cell.id)
         self.setObjectName("cell")
@@ -234,20 +195,31 @@ class CellWidget(QtWidgets.QFrame):
         tools.addWidget(self.fold_button)
         tools.addWidget(self._menu_button())
         outer.addWidget(self.tools, 0, QtCore.Qt.AlignTop)
-        if cell.kind == "markdown":
+        # what this kind of cell shows (code, text, step or view): its widgets are reached through
+        # this widget too (w.chips, w.plot_slot, ...), see __getattr__
+        self.part = body_for(cell)(self)
+        if not self.part.counter:
             self.run_button.setVisible(False)
             self.counter.setVisible(False)
-            self._build_markdown()
-        elif cell.is_step:
-            self._build_step()
-        elif cell.is_view:
-            self._build_view()
-        else:
-            self._build_code()
+        self.part.build()
         self.update_state()
         self.set_collapsed(cell.collapsed)
         self._hovered = False
         self._show_controls()
+
+    def __getattr__(self, name):
+        # the widgets and methods of the cell's body (CellBody), as if they were this widget's
+        part = self.__dict__.get("part")
+        if part is None:
+            raise AttributeError(name)
+        return getattr(part, name)
+
+    def edit_cell(self, fn) -> bool:
+        """Change the cell by calling ``fn`` (False when it changed nothing), as one undo step of
+        the notebook view (``edit_hook``); without a view, ``fn`` just runs. True when it changed."""
+        if self.edit_hook is not None:
+            return self.edit_hook(self.cell, fn)
+        return fn() is not False
 
     def _show_controls(self):
         """The fold chevron appears on hover and on the current cell, like VS Code's
@@ -316,7 +288,7 @@ class CellWidget(QtWidgets.QFrame):
             m.addAction(native_text("Run\tCtrl+Enter"), lambda: self.runRequested.emit(self.cell, False))
             m.addAction("Run this and below", act("below"))
         else:
-            m.addAction("Edit", self.edit_markdown)
+            m.addAction("Edit", self.part.edit)
         m.addSeparator()
         kind = m.addMenu("Cell type")
         group = QtGui.QActionGroup(kind)
@@ -382,7 +354,7 @@ class CellWidget(QtWidgets.QFrame):
         menu.setToolTipsVisible(True)
         return menu
 
-    def _frames_badge(self):
+    def frames_badge_button(self):
         """The cell's ``[each frame]`` / ``[all frames]`` tag; a click changes it."""
         label, tip = self.FRAMES[self.cell.frames]
         b = QtWidgets.QToolButton(text=label, objectName="cellFrames", toolTip=tip)
@@ -390,118 +362,33 @@ class CellWidget(QtWidgets.QFrame):
         b.setMenu(self._frames_menu(QtWidgets.QMenu(b)))
         return b
 
-    def _build_code(self):
-        tagged = self.cell.frames in ("each", "all")
-        if self.cell.title or tagged:
-            row = QtWidgets.QHBoxLayout()
-            if self.cell.title:
-                row.addWidget(QtWidgets.QLabel(self.cell.title, objectName="cellTitle"))
-            if tagged:
-                self.frames_badge = self._frames_badge()
-                row.addWidget(self.frames_badge)
-            row.addStretch()
-            self.body.addLayout(row)
-        row = QtWidgets.QHBoxLayout()
-        self.editor = CodeEditor(self.cell.source)
-        self.editor.escaped.connect(self.leave_editor)
-        self.editor.textChanged.connect(self._source_edited)
-        self.editor.runRequested.connect(lambda adv: self.runRequested.emit(self.cell, adv))
-        self.editor.focused.connect(lambda: self.selected.emit(self.cell))
-        row.addWidget(self.editor, 1)
-        self.body.addLayout(row)
-        self.outputs = OutputArea()
-        self.outputs.key = self.cell.id
-        self.outputs.plotCreated.connect(self.plotCreated.emit)
-        self.outputs.placeRequested.connect(self._place_output)
-        self.body.addWidget(self.outputs)
-        self.outputs.set_outputs(self.cell.outputs)
-
     def panels(self) -> list:
         """The live plots in this cell: a view cell's, and those of its ``show(pipe, ...)`` outputs."""
         live = [p for p, _ in self.outputs.panels] if isinstance(self.outputs, OutputArea) else []
-        return ([self.plot_panel] if self.plot_panel is not None else []) + live
+        return ([self.part.plot_panel] if self.part.plot_panel is not None else []) + live
 
     def set_live_data(self, data, pipeline=None, force: bool = False):
         """The current frame for the live plots of ``show(pipe, ...)`` outputs (``force``: a new
         frame; else only plots that have none yet)."""
-        self._update_figures(data)
-        if not isinstance(self.outputs, OutputArea):
-            return
-        for slot in self.outputs.slots:
-            slot.decide(data, pipeline)
-        for p, args in self.outputs.panels:
-            if force or p.data is None:
-                p._applied = apply_view_args(p, args, data, pipeline, getattr(p, "_applied", None))
+        self.part.set_live_data(data, pipeline, force)
 
-    def _update_figures(self, data):
-        """The figures this cell's Python steps drew at this frame: an each-frame step's in the
-        Plots panel (a thumbnail here), following the frame; an all-frames step's under the cell."""
-        found = step_figures(self.cell, data) if self.cell.kind == "code" else {}
-        slots = self.__dict__.setdefault("_figure_slots", {})
-        if not found and not slots:
-            return
-        for key in [k for k in slots if k not in found]:
-            slot = slots.pop(key)
-            slot.release()
-            slot.deleteLater()
-        for key, (fig, each) in found.items():
-            slot = slots.get(key)
-            if slot is None:
-                view_id = f"{self.cell.id}-" + "".join(c if c.isalnum() else "-" for c in key)
-                slot = PlotSlot({}, fig.png, view_id, panel=FigureView(), title=key[len("Figure: "):])
-                slot.placeRequested.connect(slot.place)   # the code says when it runs, not where: kept here
-                self.body.addWidget(slot)
-                slots[key] = slot
-                slot.place(each)
-            elif slot._pending:
-                slot.place(each)
-            slot.panel.set_png(fig.png)
-            if slot.docked:
-                slot.card.set_png(fig.png)
-
-    def _source_edited(self):
+    def source_edited(self):
         text = self.editor.toPlainText()
         if text != self.cell.source:  # not when the widget only shows the source
             self.cell.source = text
             self.notebook.dirty = True
 
-    def _build_markdown(self):
-        self.view = QtWidgets.QLabel(objectName="cellMarkdown")
-        self.view.setTextFormat(QtCore.Qt.MarkdownText)
-        self.view.setWordWrap(True)
-        self.view.setText(self.cell.source or "*Empty text cell; double-click to edit*")
-        self.view.setToolTip(native_text("Double-click to edit; Ctrl+Enter shows the text"))
-        self.editor = CodeEditor(self.cell.source)
-        self.editor.escaped.connect(self.leave_editor)
-        self.editor.highlighter.setDocument(None)
-        self.editor.setVisible(False)
-        self.editor.textChanged.connect(self._source_edited)
-        self.editor.runRequested.connect(lambda adv: self._render_markdown())
-        row = QtWidgets.QHBoxLayout()
-        col = QtWidgets.QVBoxLayout()
-        col.addWidget(self.view)
-        col.addWidget(self.editor)
-        row.addLayout(col, 1)
-        self.body.addLayout(row)
-        self.outputs = None
-
     def mouseDoubleClickEvent(self, event):
         if self.cell.collapsed:
             self.set_collapsed(False)
-        elif self.cell.kind == "markdown":
-            self.edit_markdown()
+        else:
+            self.part.double_clicked()
         super().mouseDoubleClickEvent(event)
-
-    def edit_markdown(self):
-        self.view.setVisible(False)
-        self.editor.setVisible(True)
-        self.editor.setFocus()
 
     def leave_editor(self):
         """Esc in the editor: the cell keeps the keyboard (command mode: Y, M, A, B, DD, X, C, V,
         Z, Shift+arrows, Enter), as in Jupyter."""
-        if self.cell.kind == "markdown":
-            self._render_markdown()
+        self.part.left_editor()
         self.selected.emit(self.cell)
         self.setFocus()
 
@@ -531,174 +418,9 @@ class CellWidget(QtWidgets.QFrame):
             self.actionRequested.emit(self.cell, "run")   # runs the selected cells
             return
         if key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter) and not mods and self.editor is not None:
-            if self.cell.kind == "markdown":
-                self.edit_markdown()
-            elif self.editor.isVisible():
-                self.editor.setFocus()
+            self.part.enter()
             return
         super().keyPressEvent(event)
-
-    def _render_markdown(self):
-        self.view.setText(self.cell.source or "*Empty text cell; double-click to edit*")
-        self.editor.setVisible(False)
-        self.view.setVisible(True)
-
-    def _build_step(self):
-        mod = self.cell.modifier
-        head = QtWidgets.QHBoxLayout()
-        head.setSpacing(6)
-        self.enabled_box = QtWidgets.QCheckBox(toolTip="Enabled")
-        self.enabled_box.setChecked(mod is None or mod.enabled)
-        self.enabled_box.toggled.connect(self._toggle_enabled)
-        self.enabled_box.setEnabled(mod is not None)
-        head.addWidget(self.enabled_box)
-        name = mod.name if mod is not None else _call_name(self.cell.source)
-        self.title = QtWidgets.QLabel(name, objectName="stepTitle")
-        head.addWidget(self.title)
-        badge = _badge(mod)
-        if badge:
-            head.addWidget(QtWidgets.QLabel(badge, objectName="stepBadge"))
-        head.addStretch()
-        self.timing = QtWidgets.QLabel(objectName="muted")
-        head.addWidget(self.timing)
-        self.code_button = QtWidgets.QToolButton(text="Python", checkable=True, objectName="segment")
-        self.code_button.toggled.connect(self.show_code)
-        head.addWidget(self.code_button)
-        self.body.addLayout(head)
-        self.summary = QtWidgets.QLabel(objectName="stepSummary")
-        self.summary.setFont(mono_font())
-        self.summary.setWordWrap(True)
-        self.body.addWidget(self.summary)
-        self.editor = CodeEditor(self.cell.source)
-        self.editor.escaped.connect(self.leave_editor)
-        self.editor.setVisible(False)
-        self.editor.textChanged.connect(self._source_edited)
-        self.editor.runRequested.connect(lambda adv: self.runRequested.emit(self.cell, adv))
-        self.editor.focused.connect(lambda: self.selected.emit(self.cell))
-        self.body.addWidget(self.editor)
-        res = QtWidgets.QHBoxLayout()
-        self.chips = QtWidgets.QLabel(objectName="stepResult")
-        self.chips.setWordWrap(True)
-        res.addWidget(self.chips, 1)
-        self.plot = MiniPlot()
-        res.addWidget(self.plot, 0, QtCore.Qt.AlignRight)
-        self.body.addLayout(res)
-        self.outputs = OutputArea()  # errors of the step's own code
-        self.body.addWidget(self.outputs)
-        self.outputs.set_outputs([o for o in self.cell.outputs if o.kind == "error"])
-        if mod is None and self.cell.state in ("new", "stale"):
-            self.code_button.setChecked(True)
-
-    def _build_view(self):
-        head = QtWidgets.QHBoxLayout()
-        head.addWidget(QtWidgets.QLabel("View", objectName="stepTitle"))
-        head.addWidget(QtWidgets.QLabel("linked to the 3D view", objectName="muted"))
-        head.addStretch()
-        self.code_button = QtWidgets.QToolButton(text="Python", checkable=True, objectName="segment")
-        self.code_button.toggled.connect(lambda on: self.editor.setVisible(on))
-        head.addWidget(self.code_button)
-        self.body.addLayout(head)
-        self.editor = CodeEditor(self.cell.source)
-        self.editor.escaped.connect(self.leave_editor)
-        self.editor.setVisible(False)
-        self.editor.textChanged.connect(self._source_edited)
-        self.editor.runRequested.connect(lambda adv: self.runRequested.emit(self.cell, adv))
-        self.editor.focused.connect(lambda: self.selected.emit(self.cell))
-        self.body.addWidget(self.editor)
-        png = next((o.data for o in self.cell.outputs if o.kind == "image" and o.view is not None), None)
-        self.plot_slot = PlotSlot(self.cell.view or {}, png, self.cell.id)
-        self.plot_slot.placeRequested.connect(self._place_view)
-        self.plot_panel = self.plot_slot.panel
-        for combo in (self.plot_panel.table, self.plot_panel.column, self.plot_panel.hist):
-            combo.currentTextChanged.connect(self._view_changed)
-        self.plot_panel.viewChanged.connect(self._view_changed)
-        self.body.addWidget(self.plot_slot)
-        self.outputs = OutputArea(live=False)  # errors (and a saved image until run): the plot replaces it
-        self.body.addWidget(self.outputs)
-        self._applying = False
-
-    def set_view_data(self, data, pipeline=None):
-        """Give a view cell's plot the current frame and select what its ``show(...)`` names."""
-        args = dict(self.cell.view or {})
-        if args.get("panel") != self.plot_slot.args.get("panel"):   # panel= edited in the code
-            self.plot_slot.args = args
-            self.plot_slot.decide(data, pipeline, force=True)
-        else:
-            self.plot_slot.decide(data, pipeline)
-        self._applying = True
-        try:
-            self._applied_view = apply_view_args(self.plot_panel, self.cell.view or {}, data, pipeline,
-                                                 getattr(self, "_applied_view", None))
-        finally:
-            self._applying = False
-
-    def _view_changed(self, *_):
-        if self._applying or self.plot_panel is None:
-            return
-        p = self.plot_panel
-        hist = p.hist.currentText() or None
-        y = p.column.currentText()
-        kw = {"histogram": hist, "table": None if hist else (p.table.currentText() or None),
-              "y": None if hist or y in ("", "(all)") or not p.column.isEnabled() else y}
-        kw["xlim"], kw["ylim"] = (None if lim is None else tuple(float(f"{v:.4g}") for v in lim)
-                                  for lim in p.view_limits())
-        self._applied_view = (kw["xlim"], kw["ylim"])
-        old = self.cell.source
-        self.notebook.update_view(self.cell, **kw)  # other arguments (frame, bins) stay
-        if self.cell.source != old:
-            self.editor.blockSignals(True)
-            self.editor.setPlainText(self.cell.source)
-            self.editor.blockSignals(False)
-            self.edited.emit(self.cell)
-
-    def _place_view(self, docked: bool):
-        """The view cell's plot moves (its menu): ``panel=`` goes into its ``show(...)`` call."""
-        self.notebook.update_view(self.cell, panel=docked)
-        self.plot_slot.args = dict(self.cell.view or {})
-        self._source_rewritten()
-        self.plot_slot.place(docked)
-
-    def _place_output(self, k: int, docked: bool):
-        """The k-th live plot under a code cell moves: ``panel=`` goes into the k-th ``show(...)``
-        call when the cell's calls and plots match one to one (else only this run's plot moves)."""
-        from ..views import set_keyword
-
-        slot = self.outputs.slots[k]
-        slot.args["panel"] = docked
-        live = [o for o in self.cell.outputs if o.kind == "image" and o.view is not None]
-        if k < len(live):
-            live[k].view["panel"] = docked     # kept with the outputs (.ipynb, .ewd)
-        calls = _show_calls(self.cell.source)
-        new = set_keyword(self.cell.source, "panel", docked, index=k) if calls == len(live) else None
-        if new is not None and new != self.cell.source:
-            self.cell.source = new
-            self.notebook.dirty = True
-            self._source_rewritten()
-        slot.place(docked)
-
-    def _source_rewritten(self):
-        if self.editor is not None and self.editor.toPlainText() != self.cell.source:
-            self.editor.blockSignals(True)
-            self.editor.setPlainText(self.cell.source)
-            self.editor.blockSignals(False)
-        self.edited.emit(self.cell)
-
-    def show_code(self, on: bool = True):
-        """Show or hide a step cell's Python (+ Step and View › Edit step open it)."""
-        self.code_button.blockSignals(True)
-        self.code_button.setChecked(on)
-        self.code_button.blockSignals(False)
-        if on and not self.editor.isVisible():
-            self.editor.setPlainText(self.cell.source)
-        self.editor.setVisible(on)
-        self.summary.setVisible(not on)   # the one-line summary would repeat the code shown under it
-
-    def _toggle_enabled(self, on):
-        mod = self.cell.modifier
-        if mod is not None and mod.enabled != on:
-            mod.enabled = on
-            self.notebook.update_step(self.cell)
-            self.edited.emit(self.cell)
 
     # ----------------------------------------------------------- state
     def update_state(self, data=None):
@@ -709,72 +431,15 @@ class CellWidget(QtWidgets.QFrame):
         self.counter.setToolTip({"new": "Not run yet", "stale": "Out of date: an earlier cell changed",
                                  "error": "Failed"}.get(c.state, f"Run {c.count}" if c.count else ""))
         self.setProperty("state", c.state)
-        if c.kind == "markdown":
+        if self.outputs is None:   # a text cell
             return
-        if c.is_view:  # the plot replaces show()'s image, except for results saved in the file
-            self.plot_slot.card.set_png(next((o.data for o in c.outputs if o.kind == "image" and o.view is not None), None))
-            self.outputs.set_outputs(c.outputs if c.state == "new" else [o for o in c.outputs if o.kind == "error"])
-            self._repolish()
-            return
-        if not c.is_step:
-            self.outputs.set_outputs(c.outputs + self._step_errors())
-            self._repolish()
-            return
-        mod = c.modifier
-        if mod is not None:
-            params = ", ".join(f"{k}={_fmt(v)}" for k, v in mod.parameters().items() if k not in ("source", "params"))
-            self.summary.setText(params or "no parameters")
-            if mod.status:
-                self.timing.setText("error")
-                self.chips.setText(mod.status)
-                self.chips.setObjectName("stepError")
-            else:
-                t = mod.last_time
-                self.timing.setText("" if t is None or not mod.enabled else (f"{t * 1000:.0f} ms" if t >= 0.001 else "<1 ms"))
-                self.chips.setObjectName("stepResult")
-                self.chips.setText("   ".join(result_chips(mod.last_output, data)) if mod.enabled else "disabled")
-            plot = result_plot(mod.last_output, data) if mod.enabled and not mod.status else None
-            if plot and plot[0] == "bars":
-                self.plot.set_bars(plot[1], plot[2])
-            elif plot:
-                self.plot.set_line(plot[1], plot[2], plot[3])
-            self.plot.setVisible(plot is not None)
-            if self.editor is not None and not self.editor.isVisible() and self.editor.toPlainText() != c.source:
-                self.editor.blockSignals(True)
-                self.editor.setPlainText(c.source)
-                self.editor.blockSignals(False)
-        else:
-            self.summary.setText(c.source.splitlines()[-1] if c.source else "")
-            self.chips.setText("")
-            self.plot.setVisible(False)
-        self.chips.setVisible(bool(self.chips.text()))   # an empty result line would leave a gap
-        self.outputs.set_outputs([o for o in c.outputs if o.kind == "error"])
+        self.part.update_state(data)
         self._repolish()
-
-    def _step_errors(self) -> list:
-        """The error of the step an ``[each frame]`` / ``[all frames]`` cell added, at this frame
-        (the same Output object while the message stays, so the output is not rebuilt per frame)."""
-        c = self.cell
-        if not c.frames:
-            return []
-        status = next((m.status for m in c.added if getattr(m, "status", None)), None) or \
-            next((s.get("status") for s in c.steps if s.get("status")), None)
-        if not status:
-            return []
-        if getattr(self, "_status_output", None) is None or self._status_output.data != status:
-            from ..notebook import Output
-
-            self._status_output = Output("error", status)
-        return [self._status_output]
 
     def show_live_outputs(self):
         """The outputs of this cell while it runs: everything for a code cell; for a step or a
         view cell what it printed, its errors and progress bars (its header or plot is the rest)."""
-        c = self.cell
-        outs = list(c.outputs)
-        if c.is_step or c.is_view:
-            outs = [o for o in outs if o.kind in ("text", "error") or (o.kind == "rich" and o.display_id)]
-        self.outputs.set_outputs(outs)
+        self.outputs.set_outputs(self.part.live_outputs())
 
     def set_running(self, phase: str = "running", started: float | None = None):
         """Show that this cell runs now (``running``: a tinted card with a 2 px accent border, the
@@ -836,7 +501,7 @@ class CellWidget(QtWidgets.QFrame):
         self._repolish()
 
     def _repolish(self):
-        chips = self.chips if self.cell.is_step else None
+        chips = getattr(self.part, "chips", None)
         key = (self.property("state"), self.property("current"), self.property("selected"), self.property("flash"),
                chips.objectName() if chips is not None else None)
         if key == getattr(self, "_polished", None):
@@ -996,42 +661,8 @@ def _shape(cell: Cell):
     return cell, cell.modifier, (cell.kind, cell.is_step, cell.is_view, cell.frames)
 
 
-def _show_calls(source: str) -> int:
-    """How many ``show(<name>, ...)`` calls ``source`` has (0 when it does not parse)."""
-    import ast
-
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return 0
-    return sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "show"
-               and bool(n.args) and isinstance(n.args[0], ast.Name) for n in ast.walk(tree))
-
-
 def _same_shape(a, b) -> bool:
     return a[0] is b[0] and a[1] is b[1] and a[2] == b[2]
-
-
-def _badge(mod) -> str:
-    if mod is None:
-        return ""
-    from .. import modifiers as mods
-    from ..pipeline import PythonModifier
-
-    if isinstance(mod, (PythonModifier, mods.PythonScript)):
-        return "Python"
-    if type(mod).__name__ not in mods.__all__:
-        return "plugin"
-    return ""
-
-
-def _call_name(source: str) -> str:
-    arg = step_call(source)
-    if arg is not None:
-        import ast
-
-        return ast.unparse(arg).split("(")[0]
-    return "Step"
 
 
 def fill_view_menu(menu, data, add):

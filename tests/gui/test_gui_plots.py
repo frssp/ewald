@@ -499,13 +499,13 @@ def test_linked_plots_open_in_the_plots_panel_others_stay_under_the_cell(app, tm
     app.processEvents()
     assert linked.panel.data.attributes["SourceFrame"] == 3      # still follows the frame there
 
-    cell._place_output(0, False)                                 # right-click › Show under the cell
+    cell.place_output(0, False)                                 # right-click › Show under the cell
     assert "show(pipe, histogram='Displacement Magnitude', panel=False)\nshow(pipe, histogram=" in cell.cell.source
     assert not linked.docked and linked.panel.parent() is linked and linked.view_id not in w.docked_plots()
-    cell._place_output(1, True)                                  # ... › Show in Plots panel
+    cell.place_output(1, True)                                  # ... › Show in Plots panel
     assert cell.cell.source.endswith("show(pipe, histogram='Displacement Magnitude', panel=True)")
     assert inline.docked and inline.view_id in w.docked_plots()
-    view_cell._place_view(False)                                 # a view cell writes it into its call
+    view_cell.place_view(False)                                 # a view cell writes it into its call
     assert view_cell.cell.source.endswith("show(pipe, histogram='Displacement Magnitude', panel=False)")
     assert not view_cell.plot_slot.docked and view_cell.plot_slot.view_id not in w.docked_plots()
 

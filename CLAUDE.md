@@ -231,8 +231,9 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   `NotebookSession`, a tab's notebook, undo and run state: change cells only inside `session.edit(label)`;
   `cell_list.py` `CellList`, the cell widgets: kept, built lazily, marked; `notebook_runner.py` `NotebookRunner`,
   runs the cells off the GUI thread (`CELL_BUDGET`); `notebook_toolbar.py` the bar over the cells; `cell_drag.py`
-  dragging cells by their grip; `cell_widget.py` one cell with its
-  step header and view cells, `cell_outputs.py` its outputs and live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
+  dragging cells by their grip; `cell_widget.py` one cell (gutter, menu, folding, marks, keys, drag),
+  `cell_bodies.py` what each kind shows (code, text, step header, view plot; changes go through
+  `CellWidget.edit_cell`), `cell_outputs.py` its outputs and live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
   open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `viewport_hud.py` its floating
   chips and tool rail; `legacy_viewport.py` + Qt-free `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`,
   chosen by `gui.viewport_backend`; both pick through the Qt-free `ewald/picking.py`), `pipeline_panel.py`
