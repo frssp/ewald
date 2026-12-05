@@ -854,7 +854,7 @@ def test_search_box_centered_and_step_button(app, cu_fcc, monkeypatch):
 
     view = w.panel.view
     current = view.current
-    view.step_button.click()
+    view.toolbar.step_button.click()
     pal = opened.pop()
     labels = [label for label, _kind, _fn in pal.entries]
     assert "Common neighbor analysis" in labels and "Mean squared displacement / diffusion" not in labels  # one frame

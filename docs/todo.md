@@ -13,27 +13,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `tests/gui/` and an unreachable `titleChanged.emit()` fixed (public PR #163); one
   `SceneOptions` for the scene keywords of every renderer (public PR #164); one Qt-free
   `picking.py` for both 3D views, the HUD in `viewport_hud.py`, the Display cards in
-  `display_*.py` and the AI, plot style and Codes pages in `pref_*.py` (public PR #166). Left
-  for later: a table-driven `plugins.py`; `NotebookView`/`CellWidget`/`Notebook` is the next
-  item.
-
-- Notebook GUI split (refactor item 9, D112): state moves out of `NotebookView`/`CellWidget` into
-  a Qt-free `RunState` (queued and running cells), a `NotebookSession` with one `edit()`
-  transaction (redraw, undo entry, recompute and retitle together) and later a `CellList` (kept
-  and lazily built cell widgets). Done: S0 characterization tests (public PR #165), S1 the output
-  widgets into `gui/cell_outputs.py` (public PR #167), S2 one Qt-free `RunState`
-  in `notebook_run.py` (public PR #168), S3 `NotebookSession.edit()` in
-  `gui/notebook_session.py`, the one way every edit path changes the cells (public PR #169).
-  S4 `CellList` in `gui/cell_list.py`: the cell widgets, their reuse, stand-ins and marks,
-  with one `present()` for widgets built late (public PR #170; `benchmarks/notebook_cells.py`).
-  Then, as the owner chose after S4, the run worker (`gui/notebook_runner.py` `NotebookRunner`),
-  drag and drop (`gui/cell_drag.py` `CellDrag`) and the toolbar (`gui/notebook_toolbar.py`
-  `NotebookToolbar`) left `NotebookView` (public PR #171); the class is about 1,000 lines now.
-  Still in it: the banners and run picker over the cells, command-mode keys, copy/paste and the
-  step menus. S5: the code, text, step and view parts of a cell are bodies in
-  `gui/cell_bodies.py`, and what a body changes in its cell (a step's checkbox, a view's plot
-  settings, where a plot goes) runs in the view's `session.edit()` through `CellWidget.edit_cell`
-  (public PR #172). Next, S6: cleanup.
+  `display_*.py` and the AI, plot style and Codes pages in `pref_*.py` (public PR #166). `NotebookView`/`CellWidget` were split in
+  steps S0-S6 (D112, public PRs #165 and #167-#172 and #173). Left for later: a table-driven `plugins.py`.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread

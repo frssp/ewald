@@ -100,4 +100,7 @@ loads Qt.
 `pipeline.py` and `data.py` are short and define the contracts everything else follows.
 `modifiers/coloring.py` is a small complete modifier, `modifiers/trajectory.py` shows modifiers
 that read other frames, and `io/xdatcar.py` a small lazy reader. For the notebook side, `notebook.py` (cells and how a step or view cell is recognised) and
-`views.py` come first; the GUI's `gui/notebook_panel.py` and `gui/cell_widget.py` build on them.
+`views.py` come first. In the GUI, a notebook tab is `gui/notebook_panel.py` `NotebookView`, which
+joins its `NotebookSession` (`gui/notebook_session.py`: the notebook, undo and run state; every
+change of the cells goes through `session.edit()`), `CellList` (`gui/cell_list.py`), the runner,
+toolbar and drag handler; one cell is `gui/cell_widget.py` with its body from `gui/cell_bodies.py`.

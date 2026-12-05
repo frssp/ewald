@@ -486,7 +486,7 @@ class MenusMixin:
         n.addSeparator()
         self.trust_action = n.addAction("Tru&st notebook…", lambda: self._on_view("trust"))
         self.trust_action.setToolTip("Allow a notebook received as an .ewd file to run its code and plugins")
-        n.addAction("Show as Python &file", lambda: self.panel.view is not None and self.panel.view.py_button.toggle())
+        n.addAction("Show as Python &file", lambda: self.panel.view is not None and self.panel.view.toolbar.py_button.toggle())
 
         ins = mb.addMenu("&Insert")
         ins.addAction("&Code cell", lambda: self._notebook_view().add_cell("code"), "Ctrl+Shift+N")

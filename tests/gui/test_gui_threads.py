@@ -73,7 +73,7 @@ def test_one_run_at_a_time_and_its_stops(app, cu_path, tmp_path, monkeypatch):
         monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
         loop, after = view.notebook.cells[1], view.notebook.cells[2]
         assert view.run_all() and view.running
-        assert view.run(after) is False and "running" in view.status.text()
+        assert view.run(after) is False and "running" in view.toolbar.status.text()
         bridge = w.ask_panel.notebook_access(view.notebook)
         with pytest.raises(RuntimeError, match="running already"):
             bridge.run(view.notebook, after)
