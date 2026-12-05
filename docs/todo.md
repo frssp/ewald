@@ -33,7 +33,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   step menus. S5: the code, text, step and view parts of a cell are bodies in
   `gui/cell_bodies.py`, and what a body changes in its cell (a step's checkbox, a view's plot
   settings, where a plot goes) runs in the view's `session.edit()` through `CellWidget.edit_cell`
-  (public PR #NNN). Next, S6: cleanup.
+  (public PR #172). Next, S6: cleanup.
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
