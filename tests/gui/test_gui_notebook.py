@@ -351,30 +351,30 @@ def test_notebook_tab_runs_its_cells_in_another_kernel(app, cu_path, tmp_path, m
     s["python.run_notebooks"] = "never"
     w = MainWindow(settings=s)
     view = w.open_notebook(str(tmp_path / "k.ipynb"))
-    assert view.kernel_button.text() == "This app"
-    view.fill_kernel_menu(view.kernel_menu)
-    labels = [a.text() for a in view.kernel_menu.actions()]
+    assert view.toolbar.kernel_button.text() == "This app"
+    view.fill_kernel_menu(view.toolbar.kernel_menu)
+    labels = [a.text() for a in view.toolbar.kernel_menu.actions()]
     assert labels[0] == "This app's Python" and labels[-1] == "Other Python…"
     monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileName", lambda *a, **k: (sys.executable, ""))
-    view.kernel_menu.actions()[-1].trigger()                      # Other Python…
+    view.toolbar.kernel_menu.actions()[-1].trigger()                      # Other Python…
     k = view.notebook.kernel
     import ewald.gui.notebook_panel as npn
 
     monkeypatch.setattr("ewald.gui.notebook_runner.CELL_BUDGET", 0.1)
     try:
-        assert k is not None and view.kernel_button.text() == "This Python"
+        assert k is not None and view.toolbar.kernel_button.text() == "This Python"
         view.run_all()
-        assert view.running and not view.interrupt_button.isHidden()  # on a thread: the window keeps responding
+        assert view.running and not view.toolbar.interrupt_button.isHidden()  # on a thread: the window keeps responding
         assert view.wait()
-        assert view.interrupt_button.isHidden() and view.run_all_button.isEnabled()
+        assert view.toolbar.interrupt_button.isHidden() and view.toolbar.run_all_button.isEnabled()
         assert k.alive and [c.state for c in view.notebook.cells] == ["ok", "ok"]
         assert w.pipeline is view.notebook.pipeline and "Coordination" in w.pipeline.compute(0).particles
-        assert "1 step" in view.status.text()
+        assert "1 step" in view.toolbar.status.text()
         view.notebook.save(tmp_path / "k2.ipynb")
         (tmp_path / "k3.ipynb").write_bytes((tmp_path / "k2.ipynb").read_bytes())
         reopened = w.open_notebook(str(tmp_path / "k3.ipynb"))      # the kernel choice is kept
         assert reopened.notebook.kernel is not None and not reopened.notebook.kernel.alive
-        assert reopened.kernel_button.text() == "This Python"
+        assert reopened.toolbar.kernel_button.text() == "This Python"
         w.panel.tabs.setCurrentWidget(view)
         view.add_cell("code")
         sleeper = view.notebook.cells[-1]
@@ -421,7 +421,7 @@ def test_in_process_cells_run_off_the_gui_thread_and_interrupt(app, cu_path, tmp
         t0 = time.monotonic()
         view.run_all()
         assert time.monotonic() - t0 < 5                       # run_all returned while the cell loops
-        assert view.running and not view.interrupt_button.isHidden()
+        assert view.running and not view.toolbar.interrupt_button.isHidden()
         assert not view.wait(0.3)                              # still running, events keep flowing
         view.interrupt()                                       # ■ Interrupt
         assert view.wait(30)
@@ -431,7 +431,7 @@ def test_in_process_cells_run_off_the_gui_thread_and_interrupt(app, cu_path, tmp
         assert any(o.kind == "image" for o in loop.outputs)    # pyplot drew off screen (Agg)
         assert after.state != "ok" and "after" not in view.notebook.namespace   # Run all stopped
         assert view.notebook.namespace["where"] != threading.main_thread().name
-        assert view.interrupt_button.isHidden() and view.run_all_button.isEnabled()
+        assert view.toolbar.interrupt_button.isHidden() and view.toolbar.run_all_button.isEnabled()
         assert not view.notebook.interrupt()                   # nothing running now
         view.run(after)                                        # quick cells still finish in run()
         assert after.state == "ok" and view.notebook.namespace["after"] == 1
@@ -448,10 +448,11 @@ def test_the_running_cell_is_marked_while_the_rest_wait(app, tmp_path, monkeypat
     from ewald import settings
     from ewald.gui.app import MainWindow
     from ewald.gui.cell_widget import elapsed_text
+    from ewald.gui.notebook_runner import run_time
     from ewald.notebook import Notebook
 
     assert [elapsed_text(t) for t in (0.04, 9.94, 42.5, 125, 725, 4000)] == ["0s", "9s", "42s", "125s", "12m", "1h"]
-    assert [npn.run_time(t) for t in (3.21, 42.5, 125, 3725)] == ["3.2 s", "42 s", "2:05", "1:02:05"]
+    assert [run_time(t) for t in (3.21, 42.5, 125, 3725)] == ["3.2 s", "42 s", "2:05", "1:02:05"]
     nb = Notebook.from_py("# %%\nimport threading, time\ngate = threading.Event()\n\n"
                           "# %%\nwhile not gate.is_set():\n    time.sleep(0.01)\n\n"
                           "# %%\n# a note\n\n# %%\ndone = 1\n")
@@ -479,8 +480,8 @@ def test_the_running_cell_is_marked_while_the_rest_wait(app, tmp_path, monkeypat
             assert not cw.ring.isHidden() and cw.counter.text().endswith("s")
             assert waiting.property("state") == "queued" and waiting.counter.text() == "*"
             assert view.widget_for(first).property("state") == "ok"
-            assert until(lambda: view.running_chip.text().startswith("Cell 2 · ") and view.running_chip.text().endswith(" · 2 waiting"))
-            assert not view.running_chip.isHidden()
+            assert until(lambda: view.toolbar.running_chip.text().startswith("Cell 2 · ") and view.toolbar.running_chip.text().endswith(" · 2 waiting"))
+            assert not view.toolbar.running_chip.isHidden()
             i = w.panel.tabs.indexOf(view)
             assert not w.panel.tabs.tabBar().tabIcon(i).isNull()
             view.rebuild()                                        # e.g. the AI inserted a cell meanwhile
@@ -496,7 +497,7 @@ def test_the_running_cell_is_marked_while_the_rest_wait(app, tmp_path, monkeypat
                 assert view.widget_for(c).property("state") in ("ok", "error", "stale")
             cw = view.widget_for(loop)
             assert cw.run_button.property("ewald_icon") == "play" and cw.ring.isHidden()
-            assert view.running_chip.isHidden() and w.panel.tabs.tabBar().tabIcon(i).isNull()
+            assert view.toolbar.running_chip.isHidden() and w.panel.tabs.tabBar().tabIcon(i).isNull()
     finally:
         w.close()
 
@@ -750,9 +751,9 @@ def test_notebook_drag_moves_the_selection_and_scrolls(app, monkeypatch):
                                 QtCore.Qt.NoModifier)
     assert view.drag.eventFilter(view.container, move) and view.drag.timer.isActive()
     view.drag.scroll_tick()
-    assert bar.value() > 0 and view.drop_line.isVisible()
+    assert bar.value() > 0 and view.drag.line.isVisible()
     view.drag.eventFilter(view.container, QtGui.QDragLeaveEvent())
-    assert not view.drag.timer.isActive() and not view.drop_line.isVisible()
+    assert not view.drag.timer.isActive() and not view.drag.line.isVisible()
     w.close()
 
 def test_notebook_cell_controls_add_bar_and_running_mark(app):
@@ -1124,7 +1125,7 @@ def test_second_start_hands_links_to_the_running_ewald(app):
     assert not links.forward(["ewald://open?location=fakeloc%3A9"], timeout_ms=300)
 
 def test_notebook_status_drops_parts_instead_of_clipping(app):
-    from ewald.gui.notebook_panel import _ElidedLabel
+    from ewald.gui.notebook_toolbar import _ElidedLabel
 
     label = _ElidedLabel("3 steps · not saved")
     fm = label.fontMetrics()
@@ -1141,7 +1142,7 @@ def test_running_cell_shows_its_output_and_progress_bar_live(app, tmp_path, monk
     import ewald.gui.notebook_panel as npn
     from ewald import settings
     from ewald.gui.app import MainWindow
-    from ewald.gui.cell_widget import ProgressOutput
+    from ewald.gui.cell_outputs import ProgressOutput
     from ewald.notebook import Notebook
 
     nb = Notebook.from_py("# %%\nimport time\nfrom ewald.progress import progress\nprint('start')\n"
@@ -1174,7 +1175,7 @@ def test_rich_outputs_render_in_cells(app):
     """HTML (a pandas-style table), Markdown, LaTeX and SVG outputs are drawn, not shown as text."""
     from PySide6 import QtCore
 
-    from ewald.gui.cell_widget import OutputArea
+    from ewald.gui.cell_outputs import OutputArea
     from ewald.notebook import Cell, Notebook
 
     svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/></svg>'
@@ -1406,8 +1407,8 @@ def test_restart_keeps_outputs_and_restart_and_clear_drops_them(app):
     assert "x" not in view.notebook.namespace and cell.state == "stale"
     assert [o.kind for o in cell.outputs] == ["text", "value"]
     assert view.widget_for(cell).outputs.outputs == cell.outputs
-    assert [a.text() for a in view.restart_button.menu().actions()] == ["Restart && clear outputs"]
-    view.restart_button.menu().actions()[0].trigger()
+    assert [a.text() for a in view.toolbar.restart_button.menu().actions()] == ["Restart && clear outputs"]
+    view.toolbar.restart_button.menu().actions()[0].trigger()
     assert cell.outputs == [] and not view.widget_for(cell).outputs.outputs
     labels = [a.text() for a in w.notebook_menu.actions()]
     assert labels[labels.index("&Restart") + 1] == "Restart && cl&ear outputs"

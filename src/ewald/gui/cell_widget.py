@@ -9,46 +9,12 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..notebook import Cell, Notebook
 from . import header
-from .cell_bodies import (  # noqa: F401  (the helpers of the step body lived here before)
-    CellBody,
-    CodeBody,
-    MarkdownBody,
-    StepBody,
-    ViewBody,
-    _badge,
-    _call_name,
-    _fmt,
-    _show_calls,
-    body_for,
-    result_chips,
-    result_plot,
-)
-from .cell_outputs import (  # noqa: F401  (the output widgets lived here before)
-    _num_frames,
-    _rich_label,
-    _same_widget,
-    _text_label,
-    _update_widget,
-    apply_view_args,
-    FigureView,
-    latex_png,
-    live_plot,
-    LIVE_PLOT_HEIGHT,
-    MiniPlot,
-    OutputArea,
-    OutputRule,
-    PlotCard,
-    PlotSlot,
-    progress_label,
-    ProgressOutput,
-    step_figures,
-    svg_png,
-)
+from .cell_bodies import body_for
+from .cell_outputs import OutputArea
 from .code_editor import MAX_EDITOR_LINES, mono_font
 from .icons import icon
 from .palette import native_text
 from .theme import TOKENS
-
 
 # ---------------------------------------------------------------- cells
 CELL_MIME = "application/x-ewald-cell"

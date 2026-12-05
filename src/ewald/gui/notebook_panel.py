@@ -28,43 +28,24 @@ from . import workers
 from .ai_follow import AiFollow
 from .cell_drag import CellDrag
 from .cell_list import CellList
-from .notebook_runner import NotebookRunner
-from .notebook_session import NotebookSession
-from .notebook_toolbar import NotebookToolbar
-
-# re-exported: the cell widgets and the editor moved to their own modules
-from .cell_widget import (  # noqa: F401
-    CELL_MIME,
+from .cell_widget import (
     GUTTER_WIDTH,
     CellWidget,
-    MiniPlot,
-    OutputArea,
-    PendingCell,
-    _badge,
-    _call_name,
     _same_shape,
     _shape,
-    estimated_height,
     fill_view_menu,
-    result_chips,
-    result_plot,
 )
-from .code_editor import (  # noqa: F401
-    MAX_EDITOR_LINES,
-    CodeEditor,
-    PythonHighlighter,
-    mono_font,
-)
+from .code_editor import CodeEditor
 from .icons import icon
+from .notebook_runner import NotebookRunner
+from .notebook_session import NotebookSession
 from .notebook_tabs import NotebookTabs
-
-# re-exported: the run chip's time format and the status label moved with the runner and toolbar
-from .notebook_runner import run_time  # noqa: F401
-from .notebook_toolbar import _ElidedLabel  # noqa: F401
+from .notebook_toolbar import NotebookToolbar
 from .palette import CommandPalette, menu_entries, native_text
 from .pipeline_panel import FitWidthScrollArea as _FitWidthScrollArea
 from .pipeline_panel import FlowLayout, _discover, fill_modifier_menu
 from .theme import TOKENS
+
 
 class NotebookView(QtWidgets.QWidget):
     """The cells of one notebook, a toolbar and the add-cell bar."""
@@ -116,11 +97,6 @@ class NotebookView(QtWidgets.QWidget):
         tb.chipClicked.connect(lambda: self.run_state.now is not None and self.reveal(self.run_state.now))
         tb.fileToggled.connect(self._show_file)
         tb.kernelChosen.connect(self.set_kernel)
-        # the toolbar's widgets keep their names on the view (menus, tests)
-        self.run_all_button, self.restart_button = tb.run_all_button, tb.restart_button
-        self.interrupt_button, self.running_chip = tb.interrupt_button, tb.running_chip
-        self.py_button, self.kernel_button, self.kernel_menu = tb.py_button, tb.kernel_button, tb.kernel_menu
-        self.step_button, self.status = tb.step_button, tb.status
         lay.addWidget(tb)
         self.awaiting_run = False     # opened without running: the bar offers Run all
         self.banner = self._make_banner()
@@ -143,7 +119,6 @@ class NotebookView(QtWidgets.QWidget):
         self.drag = CellDrag(self.container, self.scroll, lambda: self.widgets,
                              lambda cid: next((c for c in self.notebook.cells if c.id == cid), None),
                              self.drag_group, self.move_cells_to, self)
-        self.drop_line = self.drag.line
         self.stack.addWidget(self.scroll)
         self.ai_follow = AiFollow(self)   # how the scroll follows the cells the AI chat writes
         bar = self.scroll.verticalScrollBar()
@@ -318,7 +293,7 @@ class NotebookView(QtWidgets.QWidget):
             return
         self._fill_step_menu()
         pal = CommandPalette(menu_entries(self.step_menu), self, placeholder="Search steps…")
-        pal.place_under(self.step_button, width=460, centered=False)
+        pal.place_under(self.toolbar.step_button, width=460, centered=False)
         pal.edit.setFocus()
         pal.exec()
 
@@ -560,9 +535,9 @@ class NotebookView(QtWidgets.QWidget):
         parts = [] if pipe is None else [f"{steps} step{'s' if steps != 1 else ''}"]
         if not nb.path:
             parts.append("not saved")
-        self.status.setText(" · ".join(parts))
-        self.status.setToolTip(nb.path or native_text("Not saved yet (Ctrl+S)"))
-        if self.py_button.isChecked():
+        self.toolbar.status.setText(" · ".join(parts))
+        self.toolbar.status.setToolTip(nb.path or native_text("Not saved yet (Ctrl+S)"))
+        if self.toolbar.py_button.isChecked():
             text = nb.to_py()
             if text != self.file_view.toPlainText():   # keeps the scroll position while frames play
                 self.file_view.setPlainText(text)
@@ -894,7 +869,7 @@ class NotebookView(QtWidgets.QWidget):
         """Run ``fn`` (cells; ``marked`` are the ones it runs) with :attr:`runner`; False when
         cells are running already (the status bar says so)."""
         if self.running:
-            self.status.setText("Cells are running: wait for them, or Interrupt")
+            self.toolbar.status.setText("Cells are running: wait for them, or Interrupt")
             return False
         if self.awaiting_run:
             self.awaiting_run = False
@@ -947,7 +922,7 @@ class NotebookView(QtWidgets.QWidget):
         rs = self.run_state
         cell = rs.now
         if not self.running:
-            self.running_chip.setVisible(False)
+            self.toolbar.running_chip.setVisible(False)
             return
         if cell is None or cell not in self.notebook.cells:
             self.toolbar.show_chip(None, 0.0, rs.waiting)

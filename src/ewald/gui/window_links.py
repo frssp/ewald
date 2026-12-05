@@ -221,7 +221,7 @@ class LinksMixin:
 
     # ---------------------------------------------------------------- cells' plots in the Plots panel
     def dock_plot(self, slot, show: bool = True):
-        """Put the live plot of a cell (``slot``, a :class:`~ewald.gui.cell_widget.PlotSlot`) into
+        """Put the live plot of a cell (``slot``, a :class:`~ewald.gui.cell_outputs.PlotSlot`) into
         the Plots panel as its own tab next to "Plots" (:func:`ewald.views.in_panel` says which
         plots go there). A plot of a notebook that is not the shown tab waits for its tab."""
         view = slot.view_id
