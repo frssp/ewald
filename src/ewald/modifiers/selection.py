@@ -19,6 +19,8 @@ class ExpressionSelection(Modifier):
     their paths. ``expression="True"`` ranks every particle.
     """
 
+    selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
+
     def __init__(self, expression: str, top: int = 0, by: str = ""):
         self.expression = expression
         self.top = top
@@ -44,6 +46,8 @@ class ExpressionSelection(Modifier):
 class SelectType(Modifier):
     """Select particles whose 'Particle Type' (or another property) is in ``types``."""
 
+    selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
+
     def __init__(self, types, property: str = "Particle Type"):
         self.types = [types] if isinstance(types, (str, int)) else list(types)
         self.property = property
@@ -64,12 +68,16 @@ class SelectType(Modifier):
 class InvertSelection(Modifier):
     """Select the unselected particles and unselect the selected ones."""
 
+    selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
+
     def modify(self, data, ctx):
         data.particles["Selection"] = (~data.selection).astype(np.int8)
 
 
 class ClearSelection(Modifier):
     """Remove the 'Selection' property."""
+
+    selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
 
     def modify(self, data, ctx):
         data.particles.pop("Selection", None)
@@ -101,6 +109,11 @@ class Slice(Modifier):
         self.select = select
         self.miller = miller
 
+    @property
+    def selects_only(self) -> bool:
+        """With ``select`` it only marks the slab (see trajectory._keeps_positions)."""
+        return bool(self.select)
+
     def modify(self, data, ctx):
         n = np.asarray(self.normal, float)
         if self.miller:  # (hkl) in reciprocal-lattice coordinates
@@ -127,6 +140,8 @@ class ExpandSelection(Modifier):
     times, so ``iterations=2`` reaches second neighbors. Writes 'Selection' and the attributes
     ``ExpandSelection.num_added`` and ``ExpandSelection.num_selected``.
     """
+
+    selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
 
     choice_parameters = {"mode": ["cutoff", "nearest", "bonded"]}
 

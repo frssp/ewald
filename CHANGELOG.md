@@ -157,6 +157,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- All-frames steps (MeanSquaredDisplacement, VACF, ...) below selection steps (SelectType,
+  ExpressionSelection, Invert/Clear/ExpandSelection, Slice with `select=True`) read the
+  positions straight from the file in a few pieces, as without them, and analyses separated
+  by a selection step share one read (`selects_only`; 200 atoms x 5000 frames: 31.7 s, now 0.5 s).
 - Load session asks before running code also for steps nested in another step's settings and
   lists the steps; `load_session` puts their warnings in `Session.warnings`. The GUI's answer
   about an SSH host the AI named holds for the window, new chats included.
