@@ -1534,7 +1534,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   new `hard` category is made of studies whose traps check_run does not flag, several traps at
   once, unit conversions and a premise the data contradict, run with the real models.
 - **Alternatives:** the cross-platform audit (item 4, not picked); leaving the suite as it is.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #174.
 
 ## Adding an entry
 
