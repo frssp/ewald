@@ -114,7 +114,7 @@ the next tools look at).
 | `get_script` | the notebook as a script |
 | `python_api` | the API reference: `llms.txt` plus the modifier plugins installed here |
 | `search_api` | the entries of that reference that match a few words (a step for a job, before code is written) |
-| `list_cells`, `read_cell` | cell summaries; one cell's source and outputs (plots as images) |
+| `list_cells`, `read_cell` | cell summaries (which cell runs now and which wait, during a run); one cell's source and outputs (plots as images) |
 | `list_workflows`, `describe_workflow` | workflows of a workflow source; offered only when one is installed ([Workflows](workflows.md)) |
 
 **Cell writers** (`CELL_WRITERS` in `llm/tools.py`). Each writes one cell from a name the tool

@@ -10,6 +10,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Preferences › Atoms › Color scheme offers VESTA next to Jmol and CPK; Preferences, the
+  renderers' default colors and themes now share one lookup (`themes.element_color`).
+- Ask AI's `list_cells` says which cell runs now and which wait (`phase`) while a run is under
+  way; `Cell.state` is the `ewald.notebook.CellState` enum (a `str`, so comparisons with
+  `"ok"` and saved notebooks are unchanged).
 - LAMMPS logs written with `thermo_modify line yaml` are read like one-line thermo output, and
   XDATCARs that separate configurations with blank lines instead of `Direct configuration=`
   (VASP 4 style) open natively.
@@ -252,6 +257,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- The vector (SVG/PDF) renderer and the ray tracer no longer produce NaN when a camera's `up`
+  lies along the view direction; they, the overlays and the Render frame share one camera basis
+  (`ewald.camera.basis`).
 - The Plugins side bar listed what an installed plugin adds to workflow sources and simulation
   codes under no kind (`k.rstrip("s")` gave `workflow` and `code`); the kinds now come from one
   `plugins.PLUGIN_KINDS` table that also drives the entry point groups and `ewald plugins`.

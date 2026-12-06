@@ -31,20 +31,11 @@ def as_region(region) -> tuple[float, float, float]:
 
 
 def _basis(camera: dict):
+    from .camera import basis
+
+    right, up, fwd, dist = basis(camera)
     pos = np.asarray(camera["position"], float)
-    focal = np.asarray(camera["focal_point"], float)
-    back = pos - focal
-    dist = float(np.linalg.norm(back)) or 1.0
-    back /= dist
-    up = np.asarray(camera.get("up", (0, 0, 1)), float)
-    up = up - back * float(up @ back)
-    n = float(np.linalg.norm(up))
-    if n < 1e-12:  # up along the view: any perpendicular
-        up = np.cross(back, [1.0, 0, 0] if abs(back[0]) < 0.9 else [0, 1.0, 0])
-        n = float(np.linalg.norm(up))
-    up /= n
-    right = np.cross(up, back)
-    return pos, focal, back, up, right, dist
+    return pos, np.asarray(camera["focal_point"], float), -fwd, up, right, dist or 1.0
 
 
 def half_height(camera: dict) -> float:

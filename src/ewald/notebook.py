@@ -41,6 +41,7 @@ import sys
 import threading
 import traceback
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 
 from . import fileops
@@ -72,6 +73,19 @@ class Output:
     display_id: str | None = None   # ``display(..., display_id=True)``: later updates replace it
 
 
+class CellState(str, Enum):
+    """What a code cell's outputs say about it. A ``str``, so ``cell.state == CellState.OK`` and saved
+    files keep working; whether it is queued or running now is :attr:`Notebook.run_state`'s."""
+
+    NEW = "new"          # not run since it was written or opened
+    OK = "ok"            # its last run finished
+    ERROR = "error"      # its last run raised
+    STALE = "stale"      # ran, but a cell above it changed or ran again since
+
+    __str__ = str.__str__
+    __format__ = str.__format__
+
+
 @dataclass
 class Cell:
     source: str = ""
@@ -81,7 +95,7 @@ class Cell:
     outputs: list = field(default_factory=list)
     added: list = field(default_factory=list)   # modifiers this cell's last run put into the pipeline
     count: int | None = None           # execution counter, like Jupyter's In [n]
-    state: str = "new"                 # 'new', 'ok', 'error' or 'stale'
+    state: str = CellState.NEW         # a CellState: 'new', 'ok', 'error' or 'stale'
     id: str = field(default_factory=lambda: os.urandom(4).hex())   # nbformat cell id, kept in .ipynb
     collapsed: bool = False            # folded in the GUI; kept in .ipynb as Jupyter's source/outputs_hidden
     steps: list = field(default_factory=list)   # in a kernel: summaries of the steps it added (no objects here)
@@ -142,7 +156,7 @@ def cell_from_source(source: str, kind: str = "code", **kwargs) -> Cell:
         return Cell(source, kind=kind, **kwargs)
     kind, title, frames, body = head
     if kind == "markdown":
-        kwargs["state"] = "ok"
+        kwargs["state"] = CellState.OK
     return Cell(body, kind=kind, title=title, frames=frames, **kwargs)
 
 
@@ -328,6 +342,7 @@ class Notebook:
         self.restricted = False       # a file not trusted yet (see trust()): cells do not run
         self.manifest: dict = {}      # an .ewd file's manifest
         self.warnings: list = []      # data files that moved or changed (from the manifest)
+        self.run_state = None         # the GUI's notebook_run.RunState: which cells wait or run now
         self.kernel = None            # an ewald.kernel.Kernel: cells run in another Python
         self.links: list = []         # data files a .py header links (path, size, fingerprint)
         self.py_header: list = []     # other lines of a .py file's jupytext header, kept on save
@@ -358,8 +373,8 @@ class Notebook:
             self.kernel.reset()
         for c in self.cells:
             c.added, c.steps = [], []
-            if c.kind == "code" and c.state != "new":
-                c.state = "stale"
+            if c.kind == "code" and c.state != CellState.NEW:
+                c.state = CellState.STALE
 
     def set_kernel(self, kernel):
         """Run the cells in ``kernel`` (an :class:`ewald.kernel.Kernel`), or here again with None.
@@ -389,7 +404,7 @@ class Notebook:
             if not self.run_cell(k, run_below=False) and stop_on_error:
                 for later in self.cells[k + 1:]:
                     if later.kind == "code":
-                        later.state = "stale"
+                        later.state = CellState.STALE
                 return False
         return True
 
@@ -455,7 +470,7 @@ class Notebook:
             if not run_below:
                 for later in self.cells[index + 1:]:
                     later.added = []
-        cell.state = "ok" if ok else "error"
+        cell.state = CellState.OK if ok else CellState.ERROR
         return ok, after is not None and after is not pipe and run_below
 
     def _run_in_kernel(self, index: int, run_below: bool) -> bool:
@@ -472,7 +487,7 @@ class Notebook:
                                 self._data_dirs(), plot_style=(self.plot_style, self.plot_tokens, self.plot_user))
         except KernelError as exc:
             self.counter += 1
-            cell.count, cell.state, cell.outputs = self.counter, "error", [Output("error", str(exc))]
+            cell.count, cell.state, cell.outputs = self.counter, CellState.ERROR, [Output("error", str(exc))]
             return False
         self.counter = r["counter"]
         by_id = {c.id: c for c in self.cells}
@@ -480,14 +495,14 @@ class Notebook:
             c = by_id.get(rc["id"])
             if c is None:
                 continue
-            c.count, c.state, c.steps = rc["count"], rc["state"], rc["steps"]
-            c.shadow = _shadow_step(c) if c.is_step and c.state == "ok" and len(c.steps) == 1 else None
+            c.count, c.state, c.steps = rc["count"], CellState(rc["state"]), rc["steps"]
+            c.shadow = _shadow_step(c) if c.is_step and c.state == CellState.OK and len(c.steps) == 1 else None
             if c.shadow is not None:
                 _apply_summary(c.shadow, c.steps[0])
             c.outputs = [o for o in map(_output_from_json, rc["outputs"]) if o is not None]
         for cid, state in r["states"].items():
             if cid in by_id:
-                by_id[cid].state = state
+                by_id[cid].state = CellState(state)
         info = r["pipeline"]
         pipe = self.namespace.get(self.pipeline_name)
         if info is None:
@@ -661,8 +676,8 @@ class Notebook:
         for c in self.cells if cell is None else [cell]:
             c.outputs = []
             c.count = None
-            if c.state == "error":
-                c.state = "new"
+            if c.state == CellState.ERROR:
+                c.state = CellState.NEW
         self.dirty = True
 
     def delete(self, cell):
@@ -694,7 +709,7 @@ class Notebook:
             for m in cell.added:
                 _remove(pipe.modifiers, m)
             cell.added = []
-        cell.state = "stale"
+        cell.state = CellState.STALE
         return False
 
     def set_kind(self, cell: Cell, kind: str) -> bool:
@@ -711,9 +726,9 @@ class Notebook:
                 for m in cell.added:
                     _remove(pipe.modifiers, m)
             cell.added, cell.steps, cell.shadow, cell.frames = [], [], None, ""
-            cell.outputs, cell.count, cell.state = [], None, "ok"
+            cell.outputs, cell.count, cell.state = [], None, CellState.OK
         else:
-            cell.outputs, cell.count, cell.state = [], None, "new"
+            cell.outputs, cell.count, cell.state = [], None, CellState.NEW
         cell.kind = kind
         self.dirty = True
         return True
@@ -765,7 +780,7 @@ class Notebook:
         if pipe is not None:
             pipe.modifiers.insert(self._slot(index, pipe), modifier)
             cell.added = [modifier]
-            cell.state = "ok"
+            cell.state = CellState.OK
         return cell
 
     def add_view(self, index: int | None = None, source: str | None = None, **kwargs) -> Cell:
@@ -823,7 +838,7 @@ class Notebook:
             head = ["from ewald import view"]
         new = "\n".join(head + [view_source(self.pipeline_name, tab=tab, **settings)])
         if cell is None:
-            cell = self.insert(len(self.cells), Cell(new, state="ok"))
+            cell = self.insert(len(self.cells), Cell(new, state=CellState.OK))
             self.namespace.setdefault("view", __import__("ewald").view)
         elif cell.source != new:
             cell.source = new
@@ -862,7 +877,7 @@ class Notebook:
             else:
                 at = next((k for k, c in enumerate(self.cells) if c.added and c.added[0] is not None
                            and any(c.added[0] is p for p in pipe.modifiers)), at)
-            cell = Cell(step_source(m, self.namespace, self.pipeline_name), added=[m], state="ok")
+            cell = Cell(step_source(m, self.namespace, self.pipeline_name), added=[m], state=CellState.OK)
             self.cells.insert(at, cell)
             changed = True
         for cell in self.cells:  # sources follow parameter edits made elsewhere
@@ -900,7 +915,7 @@ class Notebook:
                     for m in c.added:
                         _remove(pipe.modifiers, m)
             for kind, title, source, frames in snap[j1:j2]:
-                cell = Cell(source, kind=kind, title=title, frames=frames, state="new" if kind == "code" else "ok")
+                cell = Cell(source, kind=kind, title=title, frames=frames, state=CellState.NEW if kind == "code" else CellState.OK)
                 cells.append(cell)
                 fresh.append(cell)
         self.cells = cells
@@ -910,7 +925,7 @@ class Notebook:
             if cell.is_step or cell.is_view or cell.frames:
                 self.run_cell(cell, run_below=False)
             else:
-                cell.state = "stale"
+                cell.state = CellState.STALE
         self._reorder()
         self.dirty = True
         return fresh
@@ -1086,11 +1101,11 @@ class Notebook:
         nb.cells.append(imports)
         nb.run_cell(0)
         source_code = source_code or load_code(pipeline, nb.pipeline_name)
-        load = Cell(source_code or f"# {nb.pipeline_name}: built in memory, not reproducible from a file", state="ok")
+        load = Cell(source_code or f"# {nb.pipeline_name}: built in memory, not reproducible from a file", state=CellState.OK)
         nb.cells.append(load)
         nb.namespace[nb.pipeline_name] = pipeline
         for m in pipeline.modifiers:
-            nb.cells.append(Cell(step_source(m, nb.namespace, nb.pipeline_name), added=[m], state="ok"))
+            nb.cells.append(Cell(step_source(m, nb.namespace, nb.pipeline_name), added=[m], state=CellState.OK))
         if check and _worth_checking(pipeline):
             nb.cells.append(Cell(f"from ewald import check_run\ncheck = check_run({nb.pipeline_name})\ncheck"))
             nb.run_cell(len(nb.cells) - 1, run_below=False)
