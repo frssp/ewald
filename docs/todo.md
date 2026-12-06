@@ -683,12 +683,10 @@ Formats
 - Large-frame reading against OVITO (docs/developer/readers.md): a 1M-atom dump frame takes
   0.45 s and 367 MB in ewald vs 0.23 s and 188 MB in OVITO (per-column copies, id sort); a
   1M-atom extxyz frame 0.85 s vs 0.33 s (ASE `Atoms` assembly).
-- LAMMPS logs written with `thermo_modify line yaml`, and logs whose `thermo_style` has no `step`
-  column (only `elapsed`/`time`); one-line and `multi` output are read.
+- LAMMPS logs whose `thermo_style` has no `step` column (only `elapsed`/`time`); one-line,
+  `multi` and `thermo_modify line yaml` output are read.
 - OUTCAR with interleaved output of several runs (pymatgen's `OUTCAR.electrostaticerror`: ionic
   blocks without their `Iteration` line) is read as fewer steps; ASE fails on it too.
-- XDATCAR without `Direct configuration=` lines (frames separated by blank lines, pymatgen's
-  `XDATCAR_4`).
 - Hybrid band runs in vasprun.xml: breaks between lines of the zero-weight path are not found
   (no labels there; vaspout.h5 has them).
 
