@@ -172,7 +172,8 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   Pillow, MP4/AVI/MOV via ffmpeg), `session.py` (`.ewald` JSON: source, modifiers, style, camera).
 - `plugins.py`: reader, writer, modifier, visual element, overlay, color map and theme registry. Built-in formats (`io.builtin_readers()`, with
   priorities) plus plugins from `ewald.readers` / `ewald.modifiers` entry points and
-  `<config dir>/plugins/*.py`; `io.open_reader`, the GUI open filter and menu, the Claude tools and
+  `<config dir>/plugins/*.py`; every kind (registry, entry point group, `status()` row) is one row of
+  `PLUGIN_KINDS`; `io.open_reader`, the GUI open filter and menu, the Claude tools and
   `ewald.modifiers.__getattr__` read it. Plugin modifiers stay out of `__all__` and `llms.txt`.
   Examples in `examples/plugins/`. The plugin dataclasses and built-in entries are in
   `plugin_kinds.py`, manifests and version checks in `plugin_manifest.py` (re-exported by
