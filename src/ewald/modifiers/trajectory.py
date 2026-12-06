@@ -19,6 +19,14 @@ from ..pipeline import Modifier
 SHARED_TRAJECTORY_BYTES = 512 * 2**20   # a stacked trajectory up to this size is kept for the next step
 
 
+def _keeps_positions(m) -> bool:
+    """True when step ``m`` leaves every particle where it is: it only reads (``reads_only``)
+    or only changes 'Selection' (``selects_only``). The trajectory steps read the selection
+    from the first frame of their range through the pipeline, so a selection step above never
+    needs the other frames to go through it."""
+    return not m.enabled or bool(getattr(m, "reads_only", False) or getattr(m, "selects_only", False))
+
+
 class _TrajectoryModifier(Modifier):
     start: int = 0
     stop: int | None = None
@@ -78,7 +86,7 @@ class _TrajectoryModifier(Modifier):
         source = ctx.pipeline.source
         mods = ctx.pipeline.modifiers[:ctx.modifier_index]
         if tuple(properties) != ("Position",) or not hasattr(source, "read_positions") \
-                or any(m.enabled and not getattr(m, "reads_only", False) for m in mods):
+                or not all(_keeps_positions(m) for m in mods):
             return None
         block = source.read_positions(list(frames), ctx.check_cancel)
         if block is None or block["Position"].shape[1:] != (first.count, 3) \
@@ -103,11 +111,12 @@ class _TrajectoryModifier(Modifier):
         """What the stacked trajectory depends on. Steps above that only read the frames
         (``reads_only``: they add tables, attributes and properties of their own) do not count
         when positions or velocities are stacked, so analyses added one after the other share
-        one pass over the file."""
+        one pass over the file; nor do selection steps (``selects_only``): the selection a step
+        keeps is in ``pick``."""
         plain = set(properties) <= {"Position", "Velocity"}
         mods = ctx.pipeline.modifiers[:ctx.modifier_index]
         above = tuple((type(m).__name__, repr(m)) for m in mods
-                      if m.enabled and not (plain and getattr(m, "reads_only", False)))
+                      if m.enabled and not (plain and _keeps_positions(m)))
         pick = None if ids is None and idx is None else np.asarray(ids if ids is not None else idx).tobytes()
         return (id(ctx.pipeline.source), ctx.pipeline.num_frames, above, (frames.start, frames.stop, frames.step),
                 tuple(properties), ids is not None, pick)

@@ -676,3 +676,50 @@ def test_trajectory_steps_read_positions_straight_from_the_file(tmp_path, monkey
     moved, _ = results(False, paths[0], lambda pipe: pipe.add(AffineTransformation(np.diag([2.0, 2, 2]))))
     assert not calls   # positions change above: frame by frame
     np.testing.assert_allclose(moved["MSD"], 4 * plain[False], rtol=1e-9)
+
+
+def test_selection_steps_above_keep_the_fast_read(tmp_path, monkeypatch):
+    """Steps that only change 'Selection' (``selects_only``) leave the positions alone, so MSD
+    below them still reads the file in a few pieces, with the same numbers as frame by frame;
+    two analyses with a selection step between them share one read. Slice that deletes is not
+    a selection step."""
+    from ewald import verbs
+    from ewald.io import XdatcarReader
+    from ewald.modifiers import ExpressionSelection, InvertSelection, MeanSquaredDisplacement, Slice
+    from test_vasp_readers import _xdatcar_walk
+
+    path = _xdatcar_walk(tmp_path / "w.XDATCAR", frames=30, seed=3)
+    calls = []
+    real = XdatcarReader.read_positions
+
+    def counted(self, indices, check=None):
+        calls.append(len(indices))
+        return real(self, indices, check)
+
+    def run(declined, *above):
+        monkeypatch.setattr(XdatcarReader, "read_positions",
+                            (lambda self, indices, check=None: None) if declined else counted)
+        pipe = import_file(path)
+        for m in above:
+            pipe.add(m)
+        pipe.add(MeanSquaredDisplacement(only_selected=True))
+        return pipe, pipe.compute(0).tables["msd"]
+
+    steps = lambda: (SelectType("Li"), ExpressionSelection("Position.Z > 0", top=3, by="Position.X"),  # noqa: E731
+                     InvertSelection(), Slice(normal=(0, 0, 1), distance=1.0, select=True))
+    calls.clear()
+    _, fast = run(False, *steps())
+    assert calls == [30]
+    _, slow = run(True, *steps())
+    np.testing.assert_allclose(fast["MSD"], slow["MSD"], rtol=1e-12, atol=1e-12)
+
+    calls.clear()
+    run(False, SelectType("Li"), Slice(normal=(0, 0, 1), distance=1.0))
+    assert not calls                                   # Slice deletes atoms: frame by frame
+
+    calls.clear()
+    pipe, _ = run(False)
+    pipe.add(SelectType("S"))
+    pipe.add(MeanSquaredDisplacement())
+    pipe.compute(0)
+    assert calls == [30]                               # the second MSD shares the first one's read

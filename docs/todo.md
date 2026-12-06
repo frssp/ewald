@@ -223,9 +223,11 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   `read_positions` sends the lattice and position lines of many ionic steps to the parser in one
   call (`msd` of 200 atoms x 3000 steps, 57 MB OUTCAR: 6.8 s, now 0.3 s), and `kernels.unwrap`
   is one numba pass per atom on every core instead of four `(T, N, 3)` array passes (4000 atoms
-  x 1000 frames: 0.37 s, now 0.07 s). Left: a selection step above (not
-  `reads_only`) sends the steps back to frame by frame; steps that change particles between
-  two analyses (a selection is fine, a transformation is not) make the second one read again;
+  x 1000 frames: 0.37 s, now 0.07 s). Then (2026-12) selection steps
+  above (`selects_only`: SelectType, ExpressionSelection, Invert/Clear/ExpandSelection, Slice with
+  `select=True`) keep that read and the read shared between analyses (200 atoms x 5000
+  XDATCAR frames, SelectType then `msd(only_selected=True)`: 31.7 s, now 0.5 s). Left: steps that move
+  particles between two analyses (a transformation) make the second one read again;
   (3) the notebook built every cell widget again when one cell was added, removed, moved or
   undone, done: widgets that still show their cell are kept (`CellWidget.fits`; tutorial notebook
   with four plot cells in the container: a new cell 746 ms, now 10 ms; undo at 47 cells 1.0 s,
