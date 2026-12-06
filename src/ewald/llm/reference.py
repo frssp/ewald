@@ -168,7 +168,7 @@ check_run, run_info, arrhenius, sensitivity, export_file` (from `ewald`); import
   (body sees `frame`, `data`) or `[all frames]` (`frames`, `data`), or a function under
   `@pipe.add` and `@each_frame` / `@all_frames` (also runs as a plain script).
 - view cell: exactly one `view(pipe, ...)` call (the 3D view, see below) or one `show(...)` call (a plot).
-- `show(pipe, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None)` plots any
+- `show(pipe, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None)` plots any
   `data.tables` key (`"coordination-rdf"`, `"structure-factor"`, `"diffraction"`, `"msd"`, `"DOS"`, `"Bands"`, `"Steps"`
   (thermo), ...; `y=` one column) or a histogram of a particle property (`histogram="Coordination"`). In the GUI it is a
   live plot linked to the 3D view; `panel=True`/`False` puts it in the Plots panel or under the cell. `xlim`/`ylim` set
@@ -178,6 +178,13 @@ check_run, run_info, arrhenius, sensitivity, export_file` (from `ewald`); import
   with `y=`) or a histogram of each frame (shared bins), `y=["Cu-Cu", "Cu-Zr"]` several columns of one frame (column
   names or their legend labels); `layout="overlay"` (default, one axis), `"offset"` (waterfall) or `"stack"` (panels
   sharing x). A comparison is a fixed figure in the GUI (not linked, does not follow the frame).
+- Numbers a cell computed go through `show` too, not hand-written matplotlib (`title=` names the plot): a dict of
+  columns, the first one x, or a pandas DataFrame. `show({"density": rho, "sp3": f3, "sp3 err": e3})` draws lines
+  (markers for a few points) with error bars from a `"<name> err"` (or `std`/`sem`) column; text in the first column
+  (`{"run": names, "D": D, "D err": sem}`) draws one bar per run; a 2D column over two 1D ones
+  (`{"phi": phi, "psi": psi, "F (kJ/mol)": F}` with `F[i, j]` at `(phi[i], psi[j])`) draws filled contours with a
+  color bar (free energy surfaces, grid slices); `show({"Cluster size": sizes}, histogram="Cluster size")` a
+  histogram; `y=[...]`/`layout="stack"` arrange columns as for a table.
 - `snapshot(pipe, frame=None, **render_kwargs)` (`from ewald.views import snapshot`) as a cell's last line shows a
   picture of the 3D view.
 - `paint(data, where, color)`, `hide(data, where)`, `isolate(data, where)`, `fade(data, where, transparency=0.7)`,
@@ -391,6 +398,20 @@ paint(data, "Moved >= 0.3", "crimson", label="moved > 0.3 A")   # label: its nam
 # %%
 data = pipe.compute(0)
 print(int((data["Moved"] >= 0.3).sum()), "atoms moved more than 0.3 A by the last frame")
+"""),
+    ("Numbers a cell computed, drawn with show (no matplotlib)", "XDATCAR", """\
+# %%
+pipe = load("XDATCAR")
+# %%
+pipe.add(CoordinationAnalysis(cutoff=2.8))
+# %% mean coordination per type with its spread: one bar per named row, error bars from "<name> err"
+data = pipe.compute(0)
+names = sorted(set(data.types))
+cn = [data["Coordination"][np.asarray(data.types) == t] for t in names]
+show({"type": names, "CN": [c.mean() for c in cn], "CN err": [c.std() for c in cn]}, title="Coordination")
+# %% a 2D grid (a density map, a free energy surface): filled contours with a color bar
+H, xe, ye = np.histogram2d(data.positions[:, 0], data.positions[:, 1], bins=8)
+show({"x (A)": (xe[1:] + xe[:-1]) / 2, "y (A)": (ye[1:] + ye[:-1]) / 2, "atoms": H})
 """),
 ]
 
@@ -738,7 +759,9 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
                     "robustness", "convergence test"),
     "workflow_table": ("workflow steps", "summary table", "compare workflows", "compare calculations"),
     "show": ("plot", "graph", "chart", "curve", "plot table", "draw", "save plot", "save figure", "save pdf",
-             "save png", "side by side", "compare frames"),
+             "save as pdf", "save png", "side by side", "compare frames", "error bars", "errorbar", "bar chart",
+             "contour", "contour plot", "heatmap", "2d map", "dataframe", "plot array",
+             "plot numbers", "plot results of runs"),
     "snapshot": ("render", "screenshot", "render image", "render structure", "render frame", "save image",
                  "save picture", "save png", "ray tracing", "publication image"),
     "render_animation": ("movie", "make movie", "video", "animation", "animate", "gif", "mp4"),

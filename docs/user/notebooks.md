@@ -105,6 +105,22 @@ A column is named as in the table or by its legend label (`"Cu-Cu"` for `"g(r) C
 several frames, pick one column with `y=` when the table has more. A comparison stays a fixed
 figure under the cell in the GUI: it does not follow the frame or link to the 3D view.
 
+Numbers a cell computed are drawn with `show` too, in the same plot style, so a notebook needs
+no matplotlib code for them. Pass a dict of columns (the first one is x) or a pandas DataFrame;
+`title=` puts a title over it:
+
+```python
+show({"density": rho, "sp3": f3, "sp3 err": e3}, title="Hybridization")    # markers, error bars
+show({"run": ["Cl 0%", "Cl 50%", "Cl 100%"], "D": D, "D sem": sem})       # one bar per named run
+show({"phi": phi, "psi": psi, "F (kJ/mol)": F})                          # F[i, j] at (phi[i], psi[j]): contours
+show({"Cluster size": sizes}, histogram="Cluster size")                   # histogram of a column
+```
+
+A column named `"<name> err"` (or `error`, `std`, `sem`) is drawn as the error bars of `<name>`;
+text in the first column names one bar per row; a 2D column over two 1D ones is drawn as filled
+contours with a color bar (free energy surfaces, density maps). Such a plot is a picture under
+the cell, not a live plot linked to the 3D view.
+
 `show(pipe, ...)` anywhere else in a code cell (after other code, several in one cell, with
 arguments from variables) is a live plot too, under the cell where it was called: it follows
 the frame and is linked to the Structure view the same way. Only a cell that is nothing but the

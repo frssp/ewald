@@ -10,6 +10,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `show()` draws numbers a cell computed: a dict of columns or a pandas DataFrame, with error
+  bars from a `"<name> err"`/`std`/`sem` column, one bar per named row, filled contours with a
+  color bar for a 2D column (free energy surfaces, density maps) and `histogram=` of a column;
+  `title=` for `show` and a title text for `figure`. Ask AI is told to use it instead of
+  matplotlib of its own, and its chat marks a tool that failed ("✗ insert_cell failed", the
+  error in the tooltip). A tool name that is one of ewald's Python functions (`show`, `rdf`)
+  tells the model to write it in a cell.
 - `ewald eval --category hard` (D114): eight studies that separate models, with traps check_run
   does not flag (a run too short to hold enough hops, a heating ramp), several traps at once, an
   oxide-ion conductor, Nernst-Einstein conductivity and room-temperature extrapolation in the
@@ -269,6 +276,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- `fig.tight_layout()` after a color bar no longer fails in notebook cells ("Colorbar layout of
+  new layout engine not compatible"): the notebook plot style keeps its constrained layout.
 
 - The vector (SVG/PDF) renderer and the ray tracer no longer produce NaN when a camera's `up`
   lies along the view direction; they, the overlays and the Render frame share one camera basis

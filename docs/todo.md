@@ -8,6 +8,19 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## In progress
 
+- Ask AI's own matplotlib and tool errors (follow-up of the 2026-10-29 probe): `show()` draws
+  numbers a cell computed (dicts, DataFrames, error bars, named rows, 2D contours, histograms of a
+  column), the prompt and reference say so, eval tasks `plot-own-errorbars` and `plot-own-map`
+  check it, a failed tool is marked in the chat and a Python name called as a tool is pointed to a
+  cell. The 28 probe prompts again with Sonnet 5.5 (2026-12-06): 28/28 passed, 0 tasks with own
+  matplotlib cells (4 on 2026-10-29), $2.77 against $3.69; the 9 tool errors were cells the model
+  fixed itself (the Python-name hint fired twice and worked). Seen there: `cna`/`ptm`/`voronoi`
+  are verbs the notebook's imports leave out (NameError), `hide(...)` passed to `pipe.add`,
+  `ParticleType` for "Particle Type" in Python, `ParticleIndex` in an expression. Left: the
+  research tasks and Opus with a live model; plots of a cell's numbers are fixed pictures in the
+  GUI, not live plots (no zoom write-back or linking); a failed tool's chip is plain text (no
+  color of its own yet: a visual choice for the owner).
+
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases
@@ -378,8 +391,8 @@ GUI
   seen with real models on 2026-10-25: one `CoordinationAnalysis` cutoff sets both the
   coordination and the RDF range, so "show the RDF to 6 Å" either changes the coordination
   colors or makes the model write its own RDF cell (a separate RDF range, or an RDF step of its
-  own, would remove the conflict); `show()` has no `title`, so "give the plot a title" turns the
-  live plot cell into a static `figure()` cell; the guard compares jobs by modifier name and
+  own, would remove the conflict); `show(..., title=)` titles a fixed figure, but the GUI's live
+  plot of a pipeline table still shows only its table name; the guard compares jobs by modifier name and
   `output` only, so plugin tools that add a step each time (`compute_plumed_cvs`) get refused on
   the second call and the model has to edit the cell; the GUI's 3D view coloring and picks are
   not in the cell-numbered notebook context.

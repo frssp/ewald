@@ -808,7 +808,7 @@ def _reference_path(name):
     return examples.path(rel) if where == "examples" else Path(__file__).parent / "data" / Path(rel)
 
 
-@pytest.mark.parametrize("index", range(6))
+@pytest.mark.parametrize("index", range(8))
 def test_reference_examples_run(index):
     """The notebook examples of the API reference the AI reads (the opening one and every recipe) run as
     written on real files, every cell succeeds and its step and view cells are what the GUI recognizes."""
@@ -824,6 +824,7 @@ def test_reference_examples_run(index):
         cells, name = re.search(r"```python\n(# %%.*?)```", reference.GUIDE, re.S).group(1), "XDATCAR"
     else:
         _, name, cells = reference.RECIPES[index - 1]
+    assert len(reference.RECIPES) == 7, "a recipe was added or removed: change the range above"
     assert f'load("{name}")' in cells
     cells = cells.replace(f'load("{name}")', f"load({str(_reference_path(name))!r})")
     nb = Notebook.from_py(f"# %%\n{IMPORTS}\n\n" + cells)
@@ -1314,3 +1315,17 @@ def test_builtin_tools_come_from_their_group_modules_in_a_fixed_order():
         "list_workflows", "open_workflow", "describe_workflow", "add_analysis"]
     modules = {ts.tools[n].function.__module__.rsplit(".", 1)[-1] for n in builtin[:34]}
     assert modules == {"structure", "analysis", "view", "export", "workflows"}
+
+
+def test_unknown_tool_says_where_a_python_function_goes():
+    """A model that calls ewald's Python functions as tools (``show``) is told to write a cell;
+    a misspelt tool gets the closest names."""
+    from ewald.llm.tools import Toolset, unknown_tool_message
+
+    ts = Toolset()
+    res = ts.call("show", {"table": "msd"})
+    assert res.is_error and "Python function of ewald, not a tool" in res.content and "show(...)" in res.content
+    assert "a notebook cell" in ts.call("rdf", {}).content and "Python function" in ts.call("CoordinationAnalysis").content
+    assert "did you mean 'python_api'" in ts.call("python_ap", {}).content
+    assert unknown_tool_message("zzz", ["a", "b"]) == "unknown tool 'zzz'; available: a, b"
+    assert "Python code you give the user" in unknown_tool_message("show", ["a"], cells=False)

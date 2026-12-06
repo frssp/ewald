@@ -156,9 +156,28 @@ def code_cells_mode(settings) -> str:
 
 
 def _step_done(chip):
-    """A tool chip from "Running name…" to "✓ Used name"."""
-    if chip.property("tool"):
+    """A tool chip from "Running name…" to "✓ Used name" (a failed one keeps "✗ name failed")."""
+    if chip.property("tool") and not chip.property("failed"):
         chip.setText(f"✓ Used {chip.property('tool')}")
+
+
+def tool_error_summary(text: str, limit: int = 300) -> str:
+    """The part of a failed tool's result a person reads: the last line that names an error
+    (``KeyError: 'msd'``), else the last non-empty line; cut to ``limit`` characters."""
+    import json
+
+    try:   # a failed cell comes back as JSON with its outputs
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        run = data.get("run") if isinstance(data.get("run"), dict) else data
+        texts = [o.get("text", "") for o in run.get("outputs", []) if isinstance(o, dict) and o.get("kind") == "error"]
+        text = "\n".join(texts) or text
+    lines = [ln.strip() for ln in str(text).splitlines() if ln.strip()]
+    named = [ln for ln in lines if re.match(r"^[A-Za-z_][\w.]*(Error|Exception|Interrupt|Warning)\b:?", ln)]
+    line = (named or lines or [""])[-1]
+    return line if len(line) <= limit else line[:limit - 1] + "…"
 
 
 def cell_link_text(ref: dict) -> str:
@@ -310,6 +329,7 @@ class Message(QtWidgets.QWidget):
         self.cells: list[dict] = []          # the cells the tools wrote: {"step", "id", "index", "verb"}
         self.cell_links: list[QtWidgets.QToolButton] = []
         self._chips: list[QtWidgets.QLabel] = []
+        self.failed_tools: list[dict] = []   # {"tool", "error"} of the tools that failed in this answer
         self._rows: list[QtWidgets.QHBoxLayout] = []
         self.code_blocks: list[CodeBlock] = []
         self.live: QtWidgets.QLabel | None = None   # the streamed text of the round under way
@@ -423,6 +443,20 @@ class Message(QtWidgets.QWidget):
         self.steps.addLayout(row)
         self.status.setText("Working…")
         self.status.show()
+
+    def step_failed(self, message: str, step: int | None = None):
+        """The tool of chip ``step`` (default the last one) failed: its chip says so, with the error
+        in its tooltip, and stays next to the links of the cells it wrote (a failed cell keeps its
+        link). The model usually reads the error and tries again; the chip tells the reader why."""
+        if not self._chips:
+            return
+        k = len(self._chips) - 1 if step is None or not 0 <= step < len(self._chips) else step
+        chip = self._chips[k]
+        chip.setProperty("failed", True)
+        chip.setText(f"✗ {chip.property('tool')} failed")
+        chip.setToolTip(message)
+        chip.show()
+        self.failed_tools.append({"tool": chip.property("tool"), "error": message})
 
     def add_cells(self, refs: list[dict], step: int | None = None):
         """Links, in place of a tool's chip (``step``; default the last one), to the cells it wrote, ran or
@@ -1186,9 +1220,12 @@ class AskPanel(QtWidgets.QWidget):
         elif kind == "tool_result" and isinstance(payload, dict):
             from ..llm.notebook_tools import touched_cells
 
-            refs = touched_cells(payload.get("name", ""), payload.get("result"))
+            result = payload.get("result")
+            refs = touched_cells(payload.get("name", ""), result)
             if refs:
                 conv.pending.add_cells(refs)
+            if getattr(result, "is_error", False):
+                conv.pending.step_failed(tool_error_summary(result.text() if hasattr(result, "text") else str(result)))
         elif kind == "text" and isinstance(payload, str):
             conv.pending.append_text(payload)
 

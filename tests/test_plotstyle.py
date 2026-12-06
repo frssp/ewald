@@ -364,3 +364,67 @@ def test_dark_theme_swaps_cycle_colors_too_dark_to_see():
     light = plotstyle.screen_rc(plotstyle.preset_rc("london"), {"bg": "#FFFFFF", "text": "#1A1A1A"})
     assert light["axes.prop_cycle"] == plotstyle.preset_rc("london")["axes.prop_cycle"]
     assert "axes.facecolor" not in plotstyle.screen_rc(plotstyle.preset_rc("dongtan"), dark)
+
+
+def test_show_draws_numbers_a_cell_computed():
+    """Numbers a cell computed (a dict, a DataFrame) go through show() like a pipeline table, so
+    the AI and the user need no matplotlib code of their own: error bars, named rows, 2D grids
+    (a free energy surface) and histograms of a column."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from ewald.views import as_table, error_columns, show
+
+    plot = show({"density": [2.0, 2.4, 2.8], "sp3": [10, 20, 35], "sp3 err": [1, 2, 2], "sp2": [80, 70, 55]},
+                title="Hybridization")
+    ax = plot.figure.axes[0]
+    assert ax.get_title() == "Hybridization" and ax.get_xlabel() == "density"
+    assert {t.get_text() for t in ax.get_legend().get_texts()} == {"sp3", "sp2"}   # the error column is no line
+    assert len(ax.containers) == 1 and ax.get_lines()[-1].get_marker() == "o"      # 3 points: markers
+    assert error_columns(["D", "D sem", "E std", "F err"]) == {"D": "D sem"}
+
+    runs = as_table({"run": ["Cl 0%", "Cl 50%"], "D": [1.2, 1.5], "D err": [0.1, 0.2]})
+    assert runs.labels == ["Cl 0%", "Cl 50%"] and list(runs["run"]) == [0, 1]
+    bars = show(runs).figure.axes[0]
+    assert [t.get_text() for t in bars.get_xticklabels()] == ["Cl 0%", "Cl 50%"] and len(bars.patches) == 2
+
+    phi, psi = np.linspace(-3, 3, 30), np.linspace(-3, 3, 20)
+    fes = show({"phi": phi, "psi": psi, "F (kJ/mol)": np.add.outer(np.cos(phi), np.sin(psi))}).figure
+    assert len(fes.axes) == 2 and fes.axes[1].get_ylabel() == "F (kJ/mol)"        # contours + color bar
+    assert show({"phi": phi, "psi": psi, "F": np.zeros((20, 30))}).figure      # z[j, i] is turned round
+    with pytest.raises(ValueError, match="shape"):
+        show({"phi": phi, "psi": psi, "F": np.zeros((5, 5))})
+
+    hist = show({"Cluster size": [1, 1, 2, 5, 5, 5]}, histogram="Cluster size").figure.axes[0]
+    assert sum(p.get_height() for p in hist.patches) == 6 and len(hist.patches) == 5   # one bin per size
+
+    pd = pytest.importorskip("pandas")
+    t = as_table(pd.DataFrame({"D": [1.0, 3.0]}, index=pd.Index([300, 600], name="T")))
+    assert list(t) == ["T", "D"]
+    assert list(as_table(pd.Series([1.0, 2.0], name="E"))) == ["E"]
+    with pytest.raises(TypeError, match="dict of columns"):
+        show([1, 2, 3])
+    with pytest.raises(ValueError, match="differ in length"):
+        show({"x": [1, 2], "y": [1, 2, 3]})
+
+
+def test_tight_layout_after_a_color_bar_in_the_notebook_style():
+    """The notebook styles lay figures out with constrained layout; plain code that adds a color
+    bar and then calls tight_layout (fine with matplotlib's defaults) must not fail there."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    session = plotstyle.Session("publication")
+    with session.active():
+        fig, ax = plt.subplots()
+        fig.colorbar(ax.contourf(np.arange(9.0).reshape(3, 3)))
+        fig.tight_layout()
+        plt.tight_layout()
+        assert fig.get_layout_engine() is not None
+        plt.close(fig)
+    with pytest.raises(TypeError):      # other errors still reach the caller
+        fig, _ = plt.subplots()
+        fig.tight_layout(pad="x")
+    plt.close("all")
