@@ -12,10 +12,14 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   numbers a cell computed (dicts, DataFrames, error bars, named rows, 2D contours, histograms of a
   column), the prompt and reference say so, eval tasks `plot-own-errorbars` and `plot-own-map`
   check it, a failed tool is marked in the chat and a Python name called as a tool is pointed to a
-  cell. Left: re-run the 28 probe prompts and the research tasks with a live model (no API key in
-  the cloud container for this run) and compare the `own_plots` count with 9/19 then; plots of a
-  cell's numbers are fixed pictures in the GUI, not live plots (no zoom write-back or linking);
-  a failed tool's chip is plain text (no color of its own yet: a visual choice for the owner).
+  cell. The 28 probe prompts again with Sonnet 5.5 (2026-12-06): 28/28 passed, 0 tasks with own
+  matplotlib cells (4 on 2026-10-29), $2.77 against $3.69; the 9 tool errors were cells the model
+  fixed itself (the Python-name hint fired twice and worked). Seen there: `cna`/`ptm`/`voronoi`
+  are verbs the notebook's imports leave out (NameError), `hide(...)` passed to `pipe.add`,
+  `ParticleType` for "Particle Type" in Python, `ParticleIndex` in an expression. Left: the
+  research tasks and Opus with a live model; plots of a cell's numbers are fixed pictures in the
+  GUI, not live plots (no zoom write-back or linking); a failed tool's chip is plain text (no
+  color of its own yet: a visual choice for the owner).
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
