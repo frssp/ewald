@@ -405,7 +405,11 @@ model give `--price IN,OUT` in USD per million tokens (optionally `,CACHE_READ,C
 run makes a few hundred requests; try `--category view` or a few `--tasks` first. The paper tasks
 download their data (0.8 to 33 MB each, about 90 MB in all; the LLZO one also needs MDAnalysis, `pip install
 "ewald[formats]"`) once; `--no-download` skips them. `--category study` runs the studies alone
-(about $4 with Opus, $0.20 with Haiku), `--category research` the research requests.
+(about $4 with Opus, $0.20 with Haiku), `--category research` the research requests, and
+`--category hard` the studies made to separate models: traps check_run does not flag (a run too
+short to hold enough hops, a heating ramp), several traps at once in folders named run1 to run5,
+a mobile ion the question does not name, conductivity and room-temperature extrapolation in the
+units asked for, a premise the data contradict, and follow-ups that change the study twice.
 
 Run it before and after changing the system prompt, a tool description or a tool, and compare the
 two files. The runs with real models (Opus, Sonnet and Haiku 5.5: all 53 single-step tasks passed; the study tasks before and after public PR #73) and

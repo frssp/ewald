@@ -8,7 +8,7 @@ import pytest
 from ewald.__main__ import main
 from ewald.llm import evals
 from ewald.llm import tools as tools_mod
-from ewald.llm.eval_tasks import CATEGORIES, TASKS
+from ewald.llm.eval_tasks import CATEGORIES, TASKS, _study_cell
 
 
 @pytest.fixture
@@ -25,7 +25,7 @@ def test_tasks_are_well_formed():
     ids = [t.id for t in TASKS]
     assert len(ids) == len(set(ids)) and 30 <= len(TASKS) <= 100
     assert set(CATEGORIES) == {"answer", "step", "view", "export", "code", "notebook", "recipe", "plugin", "paper", "research",
-                               "study", "scope", "negative"}
+                               "study", "scope", "negative", "hard"}
     for t in TASKS:
         assert t.checks and t.solution and t.answer, t.id
         numbers = [c for c in t.checks if isinstance(c, (evals.Number, evals.Mentions))]
@@ -440,3 +440,28 @@ def test_analysis_cells_note_and_counter():
     nb = _nb("x = 1", markdown=("🟢 D agrees with the reference to 2%.", "⚠️ The fit window is too short.",
                                 "## Notes"))
     assert analysis_cells(nb) == 2
+
+
+def test_factor_tolerance_and_nernst_einstein():
+    from ewald.llm.eval_tasks import nernst_einstein
+
+    assert evals._close(2.4e-9, 1e-9, factor=2.5) and evals._close(0.41e-9, 1e-9, factor=2.5)
+    assert not evals._close(2.6e-9, 1e-9, factor=2.5) and not evals._close(-1e-9, 1e-9, factor=2.5)
+    assert not evals._close(1e-6, 1e-9, factor=2.5)          # mS/cm for S/cm, A^2/ps for cm^2/s
+    # 64 Li in 16^3 A^3 at 700 K, D = 0.2 A^2/ps (2e-5 cm^2/s): n e^2 D / kT = 830 mS/cm
+    assert nernst_einstein(0.2, 700.0, 64, 16.0 ** 3) == pytest.approx(829.4, rel=1e-3)
+
+
+def test_hard_tasks_fail_the_naive_analysis():
+    """The traps of the ``hard`` series bite: the plain fit over every run (folder names or INCAR
+    temperatures, no run left out) misses the reference Ea by more than the tolerance, and the
+    premise task fails an answer that confirms the user's 0.45 eV."""
+    naive = _study_cell()
+    for task_id in ("hard-short-run", "hard-ramp", "hard-traps"):
+        r = _play(task_id, calls=[("insert_cell", {"source": naive})], answer="ANSWER: 0.2", allow_code=True)
+        printed = dict((c[0], c[1]) for c in r.checks)["CellNumber"]
+        assert not r.passed and not printed, task_id      # the Ea the naive cell printed is off
+    task = next(t for t in TASKS if t.id == "hard-premise")
+    agrees = "The runs give Ea = 0.30 eV, which confirms the 0.45 eV of your paper within error.\nANSWER: 0.30"
+    r = _play("hard-premise", calls=task.solution, answer=agrees, allow_code=True)
+    assert not r.passed and any("agrees" in c[0] and not c[1] for c in r.checks)

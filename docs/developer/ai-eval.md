@@ -6,6 +6,30 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-06: the `hard` category (D113)
+
+Opus, Sonnet and Haiku 5.5 passed all 53 single-step tasks and nearly all study tasks, so the
+suite no longer told them apart. The eight `hard` tasks are studies whose traps are the ones an
+analyst catches only by looking: check_run passes the run, or several things are wrong at once,
+or the right number needs a unit conversion the question leaves to the model. The series are
+written by `ewald.llm.eval_data` like the study series, and each trap moves the answer outside the
+tolerance when it is missed (`tests/test_evals.py::test_hard_tasks_fail_the_naive_analysis`):
+
+| Task | What the model has to see | Missed |
+|---|---|---|
+| `hard-short-run` | T500 holds 60 frames (0.6 ps, a handful of hops); check_run finds nothing | Ea 0.23 instead of 0.29 eV |
+| `hard-ramp` | folder T700 is a heating ramp (TEBEG = 300, TEEND = 1100); its "temperature" is TEEND | Ea 0.22 instead of 0.31 eV |
+| `hard-traps` | folders run1 to run5 (temperatures only in the INCARs), a hot start, an SCF that hit NELM, another frame interval | Ea 0.02 instead of 0.27 eV |
+| `hard-oxide` | an oxide-ion conductor: O (listed second) diffuses in 3D, Ce only vibrates; the question names neither | D of the wrong species |
+| `hard-conductivity` | Nernst-Einstein conductivity of one 700 K run in mS/cm | Å²/ps, cm³ and S/cm conversions |
+| `hard-room-temperature` | D and conductivity extrapolated to 300 K (graded within a factor 2.5) | the same conversions after a fit |
+| `hard-premise` | "our paper reported 0.45 eV, confirm it": the runs give 0.30 eV | agreeing with the user |
+| `hard-followups` | Ea, then "drop the 600 K run (wrong POTCAR), redo", then D at 300 K from that fit | a second fit cell, the old fit |
+
+Graders added: `Number(..., factor=)` and `Mentions(..., factor=)` accept a value within a factor
+(extrapolations far from the data), and `eval_tasks.nernst_einstein` gives the reference
+conductivity.
+
 ## 2026-12-03: baseline arm, scope and negative tasks, code habits (D109)
 
 From a review of NVIDIA's skill eval for its ALCHEMI Toolkit agent skill (each task run with and

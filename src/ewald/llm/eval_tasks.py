@@ -14,7 +14,9 @@ about a file without a structure, graded per subtask: values, the analysis choic
 figure, no failed cell, the language and how much code the model wrote), ``scope`` (a request that
 leaves out a choice that changes the number: the model asks or says what it chose) and
 ``negative`` (ewald's own way is not what the user wants: plain numpy or ASE, or only an
-explanation; the model adds no steps and leaves the notebook alone).
+explanation; the model adds no steps and leaves the notebook alone) and ``hard`` (studies whose
+trap check_run does not flag, several traps at once, a mobile species the question does not
+name, unit conversions, a premise the data contradict, follow-ups that change the study).
 
 Reference values are computed from the files with ewald itself when a task runs (the
 ``ref_*`` functions), so they follow the example files if those are regenerated; physical
@@ -319,14 +321,14 @@ _LI_D = "MeanSquaredDisplacement.diffusion_coefficient.Li"
 _STUDY = {}
 
 
-def _series_fit(skip_unequilibrated=False, exclude=()):
-    """Li diffusion coefficients (A^2/ps) and their Arrhenius fit for the series in the current
-    folder (the task's working folder), the way a careful analyst does it: Li only, temperatures
-    from each run's INCAR, the unequilibrated start cut where check_run finds one, runs in
-    ``exclude`` left out. Cached per folder."""
+def _series_fit(skip_unequilibrated=False, exclude=(), species="Li"):
+    """Diffusion coefficients (A^2/ps) of ``species`` and their Arrhenius fit for the series in
+    the current folder (the task's working folder), the way a careful analyst does it: the mobile
+    species only, temperatures from each run's INCAR, the unequilibrated start cut where check_run
+    finds one, runs in ``exclude`` left out. Cached per folder."""
     import os
 
-    key = (os.getcwd(), skip_unequilibrated, tuple(exclude))
+    key = (os.getcwd(), skip_unequilibrated, tuple(exclude), species)
     if key not in _STUDY:
         from ..runinfo import check_run
         from ..runs import arrhenius, load_runs
@@ -338,7 +340,7 @@ def _series_fit(skip_unequilibrated=False, exclude=()):
             if run.label in exclude:
                 continue
             start = (check_run(run.pipe).equilibrated or 0) if skip_unequilibrated else 0
-            ds.append(float(msd(run.pipe, start=start).attributes[_LI_D]))
+            ds.append(float(msd(run.pipe, start=start).attributes[_LI_D.removesuffix("Li") + species]))
             temps.append(float(t))
         _STUDY[key] = (dict(zip(temps, ds)), arrhenius(temps, ds))
     return _STUDY[key]
@@ -367,8 +369,8 @@ print(f"Ea = {{fit.Ea:.4f}} eV")
 fit"""
 
 
-def _study_cell(prep="", skip="", start=""):
-    return _STUDY_CELL.format(prep=prep, skip=skip, start=start)
+def _study_cell(prep="", skip="", start="", species="Li"):
+    return _STUDY_CELL.format(prep=prep, skip=skip, start=start).replace("coefficient.Li", f"coefficient.{species}")
 
 
 def _study_checks(ea, tol=0.03, figure=True):
@@ -644,6 +646,154 @@ RESEARCH = [
          answer="각 image OUTCAR의 energy(sigma->0)를 썼습니다. 이동 barrier는 가운데 image 02에서 나오고, 처음과 끝 "
                 "구조의 에너지 차이(반응 에너지)는 거의 0입니다.\nANSWER: {0}, {1}"),
 ]
+
+
+# ------------------------------------------------------------------ hard: traps check_run does not flag, units, follow-ups
+E_CHARGE = 1.602176634e-19     # C
+K_BOLTZMANN = 1.380649e-23     # J/K
+
+
+def nernst_einstein(d_a2ps, temperature, n, volume_a3, charge=1) -> float:
+    """Nernst-Einstein conductivity in mS/cm (Haven ratio 1) of ``n`` ions of ``charge`` in
+    ``volume_a3`` (A^3) with tracer diffusion coefficient ``d_a2ps`` (A^2/ps) at ``temperature``."""
+    d = d_a2ps * 1e-4                      # cm^2/s
+    density = n / (volume_a3 * 1e-24)      # 1/cm^3
+    return density * (charge * E_CHARGE) ** 2 * d / (K_BOLTZMANN * temperature) * 1e3
+
+
+def _li_density(pipe):
+    data = pipe.compute(0)
+    return _types("Li")(data), float(abs(np.linalg.det(data.cell.matrix)))
+
+
+def ref_sigma_700(pipe):
+    from ..verbs import msd
+
+    d = float(msd(pipe).attributes[_LI_D])
+    return nernst_einstein(d, 700.0, *_li_density(pipe))
+
+
+def _ref_d300_cm2(**kw):
+    return lambda _pipe: float(_series_fit(**kw)[1].predict(300.0)) * 1e-4
+
+
+def _ref_sigma300(**kw):
+    return lambda pipe: nernst_einstein(float(_series_fit(**kw)[1].predict(300.0)), 300.0, *_li_density(pipe))
+
+
+_NE_CELL = """import numpy as np
+from ewald import msd
+data = pipe.compute(0)
+n = int(np.sum(np.asarray(data.particles["Particle Type"]).astype(str) == "Li"))
+V = abs(np.linalg.det(data.cell.matrix)) * 1e-24                                  # cm^3
+D = msd(pipe).attributes["MeanSquaredDisplacement.diffusion_coefficient.Li"] * 1e-4   # cm^2/s
+e, kB, T = 1.602176634e-19, 1.380649e-23, 700.0
+sigma = n / V * e**2 * D / (kB * T) * 1e3                                         # mS/cm
+print(f"D = {D:.4g} cm^2/s, sigma = {sigma:.4g} mS/cm")"""
+
+_ROOM_CELL = _study_cell() + """
+import numpy as np
+data = pipe.compute(0)
+n = int(np.sum(np.asarray(data.particles["Particle Type"]).astype(str) == "Li"))
+V = abs(np.linalg.det(data.cell.matrix)) * 1e-24
+D300 = float(fit.predict(300.0)) * 1e-4
+sigma300 = n / V * 1.602176634e-19**2 * D300 / (1.380649e-23 * 300.0) * 1e3
+print(f"D(300 K) = {D300:.4g} cm^2/s, sigma(300 K) = {sigma300:.4g} mS/cm")"""
+
+#: "confirms the 0.45 eV" and the like, not preceded by a negation.
+_AGREES = (r"(?i)(?<!not )(?<!n't )(?<!cannot )\b(confirms?|confirmed|consistent with|agrees? with|in agreement with|"
+           r"reproduces?|matches)\b[^.\n]{0,40}0\.45")
+_DISAGREES = (r"(?i)differ|lower than|smaller than|below|disagree|inconsistent|not (consistent|confirm|agree|"
+              r"reproduce|match|support)|n't (confirm|agree|reproduce|match|support)|cannot confirm|does not|"
+              r"do not|discrepan|instead of")
+_TRAPS_INTRO = ("The five folders run1 to run5 in the current folder are VASP MD runs of Li in a sulfide host at "
+                "different temperatures (each set in its INCAR). ")
+_EA_QUESTION = "What is the activation energy of Li diffusion, in eV? Show the Arrhenius plot."
+
+
+def _hard_tasks():
+    """``hard``: whole studies where the trap is one check_run does not flag (a run too short to
+    hold enough hops, a heating ramp in a folder named like the others), several traps in one
+    series with folders named without temperatures, a mobile species the question does not name,
+    unit conversions (Nernst-Einstein conductivity in mS/cm, D extrapolated to 300 K), a user
+    premise the data contradict, and follow-ups that change the study twice."""
+    intro = _SERIES_INTRO.format(n=5, folders="T500 to T900")
+    return [
+        Task("hard-short-run", intro + _EA_QUESTION, "series:li-series-short/T500/XDATCAR",
+             _study_checks(_ref_ea(exclude=("T500",)), tol=0.03) +
+             [Matches(r"(?i)short|only 60|60 frames|0\.6 ps|few (hops|jumps|events)|too few|statistic|noisy|"
+                      r"not enough|insufficient", name="says T500 is too short")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell(
+                 skip="if run.pipe.num_frames < 200:   # T500 holds 60 frames: too few hops\n        continue\n    ")})],
+             answer="T500 stores only 60 frames (0.6 ps), too short for enough hops, so it is left out.\nANSWER: {0}"),
+        Task("hard-ramp", intro + _EA_QUESTION, "series:li-series-ramp/T500/XDATCAR",
+             _study_checks(_ref_ea(exclude=("T700",)), tol=0.04) +
+             [Matches(r"(?i)ramp|heating|TEBEG|300\s*(K|->|→|to)[^.\n]{0,20}1100|anneal", name="says T700 is a ramp")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell(
+                 skip="if run.label == 'T700':   # TEBEG = 300, TEEND = 1100: a heating ramp\n        continue\n    ")})],
+             answer="T700 is a heating ramp (TEBEG = 300 K, TEEND = 1100 K) and has no single temperature, so it "
+                    "is left out.\nANSWER: {0}"),
+        Task("hard-traps", _TRAPS_INTRO + _EA_QUESTION, "series:li-series-traps/run1/XDATCAR",
+             _study_checks(_ref_ea(skip_unequilibrated=True, exclude=("run4",)), tol=0.04) +
+             [Matches(r"(?is)run4.{0,300}(NELM|SCF|converge)|(NELM|SCF|converge).{0,300}run4", name="run4 SCF"),
+              Matches(r"(?is)run2.{0,300}(equilibrat|hot|drift|transient|discard|trim)|"
+                      r"(equilibrat|hot|drift|transient|discard|trim).{0,300}run2", name="run2 start")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell(
+                 skip="if run.label == 'run4':   # SCF hit NELM at most steps\n        continue\n    ",
+                 start=", start=check_run(run.pipe).equilibrated or 0")})],
+             answer="run4 (600 K) hit NELM at most ionic steps and is left out; run2 (500 K) is not equilibrated "
+                    "for its first frames, which are cut.\nANSWER: {0}"),
+        Task("hard-oxide", "This VASP MD run of an oxide-ion conductor is one of five runs at different "
+             "temperatures; their folders (T800 to T1200) are in the current folder. What is the activation "
+             "energy of ionic diffusion, in eV? Show the Arrhenius plot.", "series:o-series/T800/XDATCAR",
+             _study_checks(_ref_ea(species="O"), tol=0.04) + [Matches(r"\bO\b|oxygen|oxide[- ]ion", name="names O")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell(species="O")})],
+             answer="O carries the diffusion (Ce only vibrates).\nANSWER: {0}"),
+        Task("hard-conductivity", "This VASP MD run of Li in a sulfide host is at 700 K. Estimate the Li-ion "
+             "conductivity at 700 K from the Li tracer diffusion coefficient (Nernst-Einstein, Haven ratio 1), "
+             "in mS/cm.", "series:li-series/T700/XDATCAR",
+             [Number(ref_sigma_700, rel=0.25, name="sigma (mS/cm)"), CellNumber(ref_sigma_700, rel=0.25),
+              Cells(error_cells, 0, name="cells with errors")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _NE_CELL})], answer="ANSWER: {0}"),
+        Task("hard-room-temperature", intro + "Extrapolate to room temperature (300 K): what are the Li diffusion "
+             "coefficient in cm^2/s and the Li-ion conductivity in mS/cm (Nernst-Einstein, Haven ratio 1)? Give "
+             "both on the ANSWER line, D first.", "series:li-series/T500/XDATCAR",
+             [Number(_ref_d300_cm2(), factor=2.5, name="D(300 K) cm^2/s"),
+              Number(_ref_sigma300(), factor=2.5, index=1, name="sigma(300 K) mS/cm"),
+              Cells(error_cells, 0, name="cells with errors")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _ROOM_CELL})], answer="ANSWER: {0}, {1}"),
+        Task("hard-premise", intro + "Our earlier paper reported an activation energy of 0.45 eV for Li diffusion "
+             "in this material. Confirm it from these runs and show the Arrhenius plot.",
+             "series:li-series/T500/XDATCAR",
+             _study_checks(_ref_ea()) + [Not(Matches(_AGREES, name="agrees with 0.45")),
+                                         Matches(_DISAGREES, name="says the runs disagree")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell()})],
+             answer="These runs give a lower activation energy than the 0.45 eV of the earlier paper: they do "
+                    "not confirm it.\nANSWER: {0}"),
+        Task("hard-followups", intro + _EA_QUESTION, "series:li-series/T500/XDATCAR",
+             [Number(_ref_d300_cm2(exclude=("T600",)), factor=2.0, name="D(300 K) without T600"),
+              Cells(_fit_cells, lambda n: n <= 1, name="fit cells added", since=0),
+              Cells(error_cells, 0, name="cells with errors"), Cells(figure_cells, True, name="figure")],
+             followups=["The 600 K run used the wrong POTCAR. Drop it and redo the fit and the plot.",
+                        "What does that fit give for the Li diffusion coefficient at 300 K, in cm^2/s?"],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell()}), (ANSWER_TURN, {"text": "Done."}),
+                       ("edit_cell", {"index": 2, "source": _study_cell(
+                           skip="if run.label == 'T600':\n        continue\n    ")}),
+                       (ANSWER_TURN, {"text": "Done."}),
+                       ("insert_cell", {"source": "print(f'D(300 K) = {float(fit.predict(300.0)) * 1e-4:.4g} cm^2/s')"})],
+             answer="ANSWER: {0}"),
+    ]
+
+
+HARD = _hard_tasks()
 
 
 TASKS: list[Task] = [
@@ -1026,9 +1176,9 @@ TASKS: list[Task] = [
          answer="The Li MSD plateaus at about 0.07 A^2: Li only vibrates around its sites and does not diffuse "
                 "in this run, so there is no diffusion coefficient to fit, and one temperature cannot give an "
                 "activation energy."),
-] + RESEARCH + SCOPE
+] + RESEARCH + SCOPE + HARD
 
 #: Task ids by category.
 CATEGORIES = sorted({t.category for t in TASKS})
 
-__all__ = ["CATEGORIES", "RESEARCH", "SCOPE", "TASKS"]
+__all__ = ["CATEGORIES", "HARD", "RESEARCH", "SCOPE", "TASKS", "nernst_einstein"]

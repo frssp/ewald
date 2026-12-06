@@ -1525,6 +1525,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   `NotebookView` next, over S5-S6 as designed or stopping there), public PR #172 (S5; the owner
   then said "진행": go on with S5 and S6), public PR #173 (S6, cleanup; the split is complete).
 
+### D113. Harder AI eval tasks before other open work (2026-12-06)
+
+- **Decision:** of five pieces of work the coordinator proposed for the owner's solo week (a
+  harder AI eval, fixes from the AI failure probe, closing docs/todo.md items, a cross-platform
+  audit, cleanup after the notebook split) the owner picked four ("1 2 3 5"), the harder eval
+  first. The suite had saturated (all three Claude 5.5 models 53/53, studies 21-22/22), so the
+  new `hard` category is made of studies whose traps check_run does not flag, several traps at
+  once, unit conversions and a premise the data contradict, run with the real models.
+- **Alternatives:** the cross-platform audit (item 4, not picked); leaving the suite as it is.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
