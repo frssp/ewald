@@ -108,33 +108,72 @@ def _hkl_bounds(cell: Cell, g_max: float) -> np.ndarray:
     return np.ceil(g_max * np.linalg.norm(cell.matrix, axis=1) + 1e-9).astype(int)
 
 
-def _amplitudes(frac, codes, weights, bounds, recip, xp, chunk: int = 0):
+#: bytes of the per-atom phase factors one chunk of atoms may take in :func:`_amplitudes`
+AMPLITUDE_CHUNK_BYTES = 64 << 20
+
+
+def _amplitudes(frac, codes, weights, bounds, recip, xp, g_max: float | None = None,
+                chunk_bytes: int = AMPLITUDE_CHUNK_BYTES):
     """Complex amplitude ``F = sum_j w_t(|g|) exp(2 pi i hkl . r_j)`` on the half grid
     h = 0..H, k = -K..K, l = -L..L, plus ``|g|`` there. ``weights(t, g)`` gives the scattering
-    weight of type code ``t`` at reciprocal length ``g`` (numpy, shape of ``g``)."""
+    weight of type code ``t`` at reciprocal length ``g`` (numpy, shape of ``g``).
+
+    Memory stays bounded: atoms go in chunks whose phase factors take about ``chunk_bytes``, and
+    each h plane is summed into ``F`` directly. With ``g_max`` only the k, l rectangle of each
+    plane that holds a ``|g| <= g_max`` is computed (``F`` is 0 outside it; callers keep only
+    those points). Weights that do not depend on ``|g|`` (neutron, unweighted) are folded into
+    the atoms, so all types go in one pass.
+    """
     H, K, L = (int(b) for b in bounds)
     h = np.arange(0, H + 1)
     k = np.arange(-K, K + 1)
     l = np.arange(-L, L + 1)
-    hkl = np.stack(np.meshgrid(h, k, l, indexing="ij"), -1).reshape(-1, 3).astype(float)
-    g = np.linalg.norm(hkl @ recip, axis=1).reshape(len(h), len(k), len(l))
+    kl = np.stack(np.meshgrid(k, l, indexing="ij"), -1).reshape(-1, 2).astype(float)
+    plane = np.empty((len(kl), 3))
+    plane[:, 1:] = kl
+    g = np.empty((len(h), len(k), len(l)))
+    rects = []
+    for a in range(len(h)):      # |hkl @ recip| one h plane at a time (not all hkl at once)
+        plane[:, 0] = h[a]
+        g[a] = np.linalg.norm(plane @ recip, axis=1).reshape(len(k), len(l))
+        inside = g[a] <= g_max * (1 + 1e-9) if g_max is not None else np.ones(g.shape[1:], bool)
+        ks, ls = np.flatnonzero(inside.any(1)), np.flatnonzero(inside.any(0))
+        rects.append((ks[0], ks[-1] + 1, ls[0], ls[-1] + 1) if len(ks) else None)
+    codes = np.asarray(codes)
+    types = np.unique(codes)
+    grids = {int(t): np.asarray(weights(t, g), float) for t in types}
+    flat = all(np.ptp(w) == 0 for w in grids.values() if w.size)
+    if flat:   # one weight per type: into the atoms' phase factors, one pass over all of them
+        per_atom = np.zeros(len(codes))
+        for t, w in grids.items():
+            per_atom[codes == t] = w.flat[0] if w.size else 0.0
+        groups = [(np.arange(len(codes)), per_atom, None)]
+    else:
+        groups = [(np.flatnonzero(codes == t), None, xp.asarray(grids[int(t)])) for t in types]
     F = xp.zeros(g.shape, dtype=xp.complex128)
     two_pi_i = 2j * np.pi
-    for t in np.unique(codes):
-        f = xp.asarray(frac[codes == t])
-        ex = xp.exp(two_pi_i * f[:, 0:1] * xp.asarray(h, dtype=float)[None, :])   # (n, H+1)
-        ey = xp.exp(two_pi_i * f[:, 1:2] * xp.asarray(k, dtype=float)[None, :])   # (n, 2K+1)
-        ez = xp.exp(two_pi_i * f[:, 2:3] * xp.asarray(l, dtype=float)[None, :])   # (n, 2L+1)
-        S = xp.empty(g.shape, dtype=xp.complex128)
-        for a in range(len(h)):
-            S[a] = (ex[:, a:a + 1] * ey).T @ ez
-        F += xp.asarray(weights(t, g)) * S
+    hx, kx, lx = (xp.asarray(v, dtype=float)[None, :] for v in (h, k, l))
+    rows = max(1, int(chunk_bytes) // (16 * (len(h) + 2 * len(k) + len(l))))
+    for index, atom_w, W in groups:
+        for s in range(0, len(index), rows):
+            f = xp.asarray(frac[index[s:s + rows]])
+            ex = xp.exp(two_pi_i * f[:, 0:1] * hx)     # (n, H+1)
+            ey = xp.exp(two_pi_i * f[:, 1:2] * kx)     # (n, 2K+1)
+            ez = xp.exp(two_pi_i * f[:, 2:3] * lx)     # (n, 2L+1)
+            if atom_w is not None:
+                ex = ex * xp.asarray(atom_w[index[s:s + rows]])[:, None]
+            for a, rect in enumerate(rects):
+                if rect is None:
+                    continue
+                k0, k1, l0, l1 = rect
+                part = (ex[:, a:a + 1] * ey[:, k0:k1]).T @ ez[:, l0:l1]
+                F[a, k0:k1, l0:l1] += part if W is None else W[a, k0:k1, l0:l1] * part
     return F, g, (h, k, l)
 
 
 def _half_mask(h, k, l):
     """One of each Friedel pair ``hkl``/``-hkl``: h > 0, or h = 0 and k > 0, or h = k = 0 and l > 0."""
-    H, Kg, Lg = np.meshgrid(h, k, l, indexing="ij")
+    H, Kg, Lg = np.asarray(h)[:, None, None], np.asarray(k)[None, :, None], np.asarray(l)[None, None, :]
     return (H > 0) | ((H == 0) & (Kg > 0)) | ((H == 0) & (Kg == 0) & (Lg > 0))
 
 
@@ -174,7 +213,7 @@ def powder_peaks(positions, types, cell: Cell, wavelength="CuKa", radiation: str
 
     recip = np.linalg.inv(cell.matrix).T
     frac = cell.to_fractional(np.asarray(positions, float))
-    F, g, (h, k, l) = _amplitudes(frac, codes, weights, _hkl_bounds(cell, g_max), recip, xp)
+    F, g, (h, k, l) = _amplitudes(frac, codes, weights, _hkl_bounds(cell, g_max), recip, xp, g_max=g_max)
     F = be.to_numpy(F)
     keep = _half_mask(h, k, l) & (g <= g_max) & (g > 0)
     if g_min > 0:
@@ -303,7 +342,7 @@ def structure_factor(positions, cell: Cell, q_max: float = 10.0, bins: int | Non
         frac = cell.to_fractional(pos)
         g_max = float(q_max) / (2 * np.pi)
         F, g, (h, k, l) = _amplitudes(frac, codes, lambda t, gg: w(t, 2 * np.pi * gg), _hkl_bounds(cell, g_max),
-                                      recip, xp)
+                                      recip, xp, g_max=g_max)
         F = be.to_numpy(F)
         qq = 2 * np.pi * g
         keep = _half_mask(h, k, l) & (qq > 0) & (qq >= edges[0]) & (qq <= edges[-1])

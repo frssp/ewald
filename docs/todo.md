@@ -44,8 +44,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `load_table` (Sonnet used it in both `research-oszicar` runs, but then wrote its own
   equilibration test and matplotlib figure, 25-34 lines, instead of `check_run` and `show(t, ...)`; a
   time column in thermo tables may help); table readers from plugins (a `@table_reader` kind) are
-  still open. `StructureFactor` needs a memory bound (100k atoms
-  took 325 s and 6.6 GB).
+  still open. `StructureFactor` (direct) now goes through the atoms in
+  chunks and sums only the part of each reciprocal plane inside `q_max` (100k atoms, x-ray,
+  q_max 10 in the container: 96 s and 3.0 GB, now 67 s and 1.9 GB); the |g| grid, the amplitudes
+  and the x-ray weight grids are still whole (about 0.8 GB there).
 
 ## Next
 
