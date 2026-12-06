@@ -30,6 +30,31 @@ Graders added: `Number(..., factor=)` and `Mentions(..., factor=)` accept a valu
 (extrapolations far from the data), and `eval_tasks.nernst_einstein` gives the reference
 conductivity.
 
+Runs with `--category hard --allow-code --repeat 2`, effort high, first-party API, public PR #174.
+The API account ran out of credit near the end, so seven of the 48 runs never started (Opus: the
+second `hard-premise` and `hard-followups`; Haiku: the second run of the last five tasks); they
+are counted as errors in the saved files and left out below.
+
+| Model | Passed (of runs made) | `hard-short-run` | Tool errors | Tool calls per task | Cost |
+|---|---|---|---|---|---|
+| Claude Opus 5.5 | 14/14 | 2/2 | 6 | 6.7 | $2.11 |
+| Claude Sonnet 5.5 | 14/16 | 0/2 | 4 | 6.0 | $0.93 |
+| Claude Haiku 5.5 | 9/11 | 0/2 | 8 | 7.9 | $0.10 |
+
+Every model caught the heating ramp, all three traps of `hard-traps` (run4's NELM, run2's hot
+start, run3's frame interval through a common fit window in ps), the oxide's mobile species,
+the conductivity units and the wrong premise; every notebook reproduced. The one task that
+separated them is the run that check_run passes: Opus left T500 out both times ("60 frames,
+too few hops"), while Sonnet and Haiku noticed that T500 holds only 0.6 ps, said that its D is
+noisy, and still answered with the five-run fit (0.22-0.23 eV instead of 0.29 eV; Sonnet even
+reported that without T500 the fit gives 0.30 eV). Judgement on data that look valid is where the
+smaller models fall short; mechanical traps that a tool reports are not.
+
+Haiku's `hard-traps` runs first failed on the grader, not the analysis: it wrote "Run 4 (600 K)"
+with a space, which the run4/run2 patterns did not accept; the patterns were fixed and the saved
+Haiku file regraded (its `meta.note` says so). Saved runs:
+`benchmarks/ai_eval/2026-12-06-hard-{opus,sonnet,haiku}.json`.
+
 ## 2026-12-03: baseline arm, scope and negative tasks, code habits (D109)
 
 From a review of NVIDIA's skill eval for its ALCHEMI Toolkit agent skill (each task run with and

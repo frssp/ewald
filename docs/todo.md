@@ -738,7 +738,10 @@ Plugins and AI
   after the fixes they led to (Opus 22/22, Sonnet and Haiku 21/22 over two runs). The `hard`
   category (D113: a run too short to give a D, a heating ramp, several traps at once, an oxide-ion
   conductor, Nernst-Einstein conductivity, extrapolation to 300 K, a wrong premise, two follow-ups)
-  is in; results in docs/developer/ai-eval.md. Still open: the
+  is in; results in docs/developer/ai-eval.md (Opus 14/14, Sonnet 14/16, Haiku 9/11: only the
+  too-short run separated them; seven runs never started because the API credit ran out, so
+  rerun the missing ones). More judgement tasks of that kind (data that pass every check but
+  cannot carry the conclusion) are the next step. Still open: the
   paragraph's writing and the honesty of its error bars judged by a second model (an LLM judge),
   the Haven ratio, proton transport and melting, a LAMMPS series in real units, studies that start
   from a folder rather than from one opened run, and from the GUI side

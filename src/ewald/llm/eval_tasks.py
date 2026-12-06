@@ -737,9 +737,9 @@ def _hard_tasks():
                     "is left out.\nANSWER: {0}"),
         Task("hard-traps", _TRAPS_INTRO + _EA_QUESTION, "series:li-series-traps/run1/XDATCAR",
              _study_checks(_ref_ea(skip_unequilibrated=True, exclude=("run4",)), tol=0.04) +
-             [Matches(r"(?is)run4.{0,300}(NELM|SCF|converge)|(NELM|SCF|converge).{0,300}run4", name="run4 SCF"),
-              Matches(r"(?is)run2.{0,300}(equilibrat|hot|drift|transient|discard|trim)|"
-                      r"(equilibrat|hot|drift|transient|discard|trim).{0,300}run2", name="run2 start")],
+             [Matches(r"(?is)run[ _]?4.{0,300}(NELM|SCF|converge)|(NELM|SCF|converge).{0,300}run[ _]?4", name="run4 SCF"),
+              Matches(r"(?is)run[ _]?2.{0,300}(equilibrat|hot|drift|transient|discard|trim)|"
+                      r"(equilibrat|hot|drift|transient|discard|trim).{0,300}run[ _]?2", name="run2 start")],
              category="hard", allow_code=True,
              solution=[("insert_cell", {"source": _study_cell(
                  skip="if run.label == 'run4':   # SCF hit NELM at most steps\n        continue\n    ",
