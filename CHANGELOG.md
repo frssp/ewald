@@ -163,6 +163,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `StructureFactor(method="direct")` and the powder pattern go through the atoms in chunks
+  and compute only the part of each reciprocal plane inside `q_max`, with the same numbers:
+  100k atoms, x-ray, `q_max=10`: 96 s and 3.0 GB, now 67 s and 1.9 GB.
 - All-frames steps (MeanSquaredDisplacement, VACF, ...) below selection steps (SelectType,
   ExpressionSelection, Invert/Clear/ExpandSelection, Slice with `select=True`) read the
   positions straight from the file in a few pieces, as without them, and analyses separated
