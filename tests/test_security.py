@@ -529,3 +529,41 @@ def test_code_in_nested_steps_is_named_before_a_session_loads(tmp_path, vasp_dir
         loaded = load_session(session)
     assert sum("allow_code=False" in w for w in loaded.warnings) == 3
     assert not loaded.pipeline.modifiers[0].enabled
+
+
+def test_cli_and_mcp_limit_what_the_ai_reads(tmp_path, monkeypatch):
+    """``ewald ask`` and ``ewald mcp`` take ``--read-folder`` and ``--allow-host``; ``ask`` with
+    ``--ask-hosts`` asks on the terminal; answers about a host are kept across chats (GUI)."""
+    from ewald import __main__ as cli
+    from ewald.llm.access import ReadAccess
+
+    inside = tmp_path / "runs"
+    inside.mkdir()
+    ra = ReadAccess.from_arguments([str(inside)], ["cluster"])
+    ra.check(str(inside / "POSCAR"))
+    ra.check("cluster:/scratch/run/XDATCAR")
+    for path in (str(tmp_path / "POSCAR"), "other:/scratch/run/XDATCAR"):
+        with pytest.raises(PermissionError):
+            ra.check(path)
+    with pytest.raises(PermissionError):
+        ReadAccess.from_arguments([], ["none"]).check("cluster:/x")
+    ReadAccess.from_arguments().check("anyhost:/x")      # no flags: as before
+    asked = []
+    ra = ReadAccess.from_arguments([], [], ask=lambda h: asked.append(h) or True)
+    ra.check("cluster:/a")
+    ra.check("cluster:/b")
+    assert asked == ["cluster"]
+
+    shared: dict = {}
+    first = ReadAccess(confirm_host=lambda h: asked.append(h) or True, hosts=shared)
+    first.check("hpc:/a")
+    ReadAccess(confirm_host=lambda h: pytest.fail("asked again"), hosts=shared).check("hpc:/b")
+
+    args = cli.build_parser().parse_args(["mcp", "--read-folder", str(inside), "--allow-host", "cluster"])
+    assert args.read_folder == [str(inside)] and args.allow_host == ["cluster"]
+    args = cli.build_parser().parse_args(["ask", "POSCAR", "why?", "--ask-hosts"])
+    assert args.ask_hosts and args.read_folder == [] and args.allow_host == []
+    monkeypatch.setattr("builtins.input", lambda prompt: "y")
+    assert cli._ask_host("cluster") is True
+    monkeypatch.setattr("builtins.input", lambda prompt: (_ for _ in ()).throw(EOFError))
+    assert cli._ask_host("cluster") is False

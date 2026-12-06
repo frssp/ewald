@@ -83,6 +83,9 @@ def build_parser():
     q.add_argument("--model", default=None)
     _ai_arguments(q)
     q.add_argument("--allow-code", action="store_true", help="let the AI run notebook cells it wrote (run_cell)")
+    _access_arguments(q)
+    q.add_argument("--ask-hosts", action="store_true",
+                   help="ask on the terminal before the AI connects to an SSH host not given with --allow-host")
     q.add_argument("--script", default=None, help="write the resulting pipeline as a Python script")
     q.add_argument("--select", default=None, metavar="EXPR",
                    help="ask about these particles, e.g. 'ParticleIdentifier == 17' or 'Position.Z > 20'")
@@ -157,6 +160,7 @@ def build_parser():
     m = sub.add_parser("mcp", help="serve the analysis tools over MCP (stdio)")
     m.add_argument("input", nargs="?")
     m.add_argument("--allow-code", action="store_true")
+    _access_arguments(m)
     rm = sub.add_parser("remote", help="saved SSH profiles: list, add, remove, test, ls, get")
     rsub = rm.add_subparsers(dest="remote_cmd", required=True)
     rsub.add_parser("list", help="saved profiles and unsaved ~/.ssh/config hosts")
@@ -384,7 +388,7 @@ def _run(args):
     if args.cmd == "mcp":
         from .llm.mcp_server import serve
 
-        return serve(args.allow_code, args.input)
+        return serve(args.allow_code, args.input, read_access=_read_access(args))
 
     kw = {}
     if args.type_map:
@@ -432,6 +436,7 @@ def _run(args):
         from .llm import Agent, Toolset
 
         ts = Toolset(pipe, allow_code=args.allow_code)
+        ts.read_access = _read_access(args, ask=_ask_host if args.ask_hosts else None)
         agent = Agent(ts, **_ai_options(args),
                       on_event=lambda kind, p: print(f"  -> {p['name']}({p['input']})")
                       if kind == "tool_call" else None)
@@ -588,6 +593,28 @@ def _print_plugins(as_json=False, enable=None, disable=None):
     for origin, err in st["errors"].items():
         print(f"FAILED {origin}: {err}")
     return 1 if st["errors"] else None
+
+
+def _access_arguments(parser):
+    parser.add_argument("--read-folder", action="append", default=[], metavar="DIR",
+                        help="the AI's tools may read local files only inside DIR (repeatable; default: anywhere)")
+    parser.add_argument("--allow-host", action="append", default=[], metavar="HOST",
+                        help="SSH hosts the AI's tools may connect to (repeatable; 'none' for no host; "
+                             "default: any your ssh config allows)")
+
+
+def _read_access(args, ask=None):
+    from .llm.access import ReadAccess
+
+    return ReadAccess.from_arguments(args.read_folder, args.allow_host, ask)
+
+
+def _ask_host(host: str) -> bool:
+    """``--ask-hosts``: a yes/no question on the terminal (no answer, or no terminal: no)."""
+    try:
+        return input(f"Let the AI connect to {host}? [y/N] ").strip().lower() in ("y", "yes")
+    except (EOFError, OSError):
+        return False
 
 
 def _ai_arguments(parser):

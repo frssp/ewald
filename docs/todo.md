@@ -1161,9 +1161,6 @@ mixins and helper modules):
 From the 2026-10-19 review (expression sandbox, session classes, Forge consent and environment,
 `export_file` paths, PLUMED `LOAD` and the known_hosts key type are fixed):
 
-- What the AI may read (`ewald.llm.access`, Preferences › AI › Folders the AI may read, Ask before
-  the AI connects to a host): `ewald ask` and the MCP server have no flag for the folders and never
-  ask about hosts; the allowed hosts are forgotten with each new chat.
 - The saved API key: the Forge test subprocess gets a null keyring backend and a scratch config
   folder, but plugin code there could still read `~/.config/ewald/credentials.json` (file
   fallback) by absolute path or call the OS keychain tool directly. Run that subprocess as a
