@@ -140,6 +140,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Faster: `import ewald` no longer imports numba (its kernels compile on first use,
+  `ewald.numba_guard.lazy_jit`); all-frames steps over an OUTCAR read the positions of many ionic
+  steps in one parser call (`msd` of 200 atoms x 3000 steps 6.8 s, now 0.3 s); `kernels.unwrap`
+  runs on every core (4000 atoms x 1000 frames 0.37 s, now 0.07 s).
 - Plot axes of time series read "Time (ps)" or "Time (frames)" instead of "Time", the Arrhenius
   plot "$D$ (Å$^2$/ps)", and lengths, energies and q follow the frame's unit system ("$r$ (nm)"
   for a `nano` dump) (D105, #155). `views.compare_data` series are now
