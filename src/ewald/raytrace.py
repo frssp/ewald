@@ -1014,13 +1014,9 @@ def raytrace(scene: Scene, camera: dict, size=(1600, 1200), *, samples: int = 8,
 
     width, height = int(size[0]), int(size[1])
     eye = np.asarray(camera["position"], float)
-    focal = np.asarray(camera["focal_point"], float)
-    fwd = focal - eye
-    dist = np.linalg.norm(fwd)
-    fwd /= dist
-    up = np.asarray(camera["up"], float)
-    right = np.cross(fwd, up); right /= np.linalg.norm(right)
-    up = np.cross(right, fwd)
+    from .camera import basis
+
+    right, up, fwd, _ = basis(camera)
     aspect = width / height
     ortho = bool(camera.get("parallel_projection", True))
     if ortho:

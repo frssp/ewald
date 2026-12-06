@@ -44,7 +44,7 @@ cell. The status bar says how many frames of earlier runs a later one replaced.
 |---|---|---|
 | LAMMPS text dump (`dump atom/custom`) | native, lazy | orthogonal, `xy xz yz` and general (`abc origin`) triclinic boxes; `x`/`xu`/`xs`/`xsu`; `c_x[1] c_x[2]` become one vector property; `dump_modify units/time yes`; a partial last frame is skipped with a warning |
 | LAMMPS data file | native | styles atomic, charge, bond/angle/molecular, full, sphere, dipole (from `Atoms # style`, inferred, or `atom_style=`); type names from `Atom Type Labels` or `Masses` comments; velocities, image flags, bonds in `data.bonds` |
-| VASP XDATCAR | native, lazy | fixed and variable cell (NpT), VASP 6.4 `Si/hash` species labels |
+| VASP XDATCAR | native, lazy | fixed and variable cell (NpT), VASP 6.4 `Si/hash` species labels, VASP 4 style blank lines between configurations |
 | VASP POSCAR/CONTCAR | ASE | VASP 4 and 5, selective dynamics, CONTCAR velocities (`Velocity`, Å/fs) |
 | VASP OUTCAR | native, lazy | every ionic step: `Force`, `Magnetic Moment` (collinear, or N x 3 non-collinear), energies, stress, pressure, magnetization, MD temperature (see [Simulation results](#simulation-results)); a partial last step is skipped with a warning |
 | VASP OUTCAR of a phonon run (IBRION = 5-8) | built in (`vasp-phonon`) | Gamma-point phonon modes, animated by `PhononMode` (see [Phonon modes](phonons.md)) |
@@ -173,8 +173,8 @@ does. A LAMMPS log may hold several runs with different `thermo_style` columns: 
 joined by `Step`, a column a run does not print is missing for its frames, and the step two
 runs share keeps the values of both. Frames whose timestep the log does not print (dump
 every 10 steps, thermo every 100) get the table but no attributes. One-line thermo output and
-`thermo_style multi` blocks are read (with `CPU` from the block header); YAML thermo output and
-logs without a `Step` column are not.
+`thermo_style multi` blocks (with `CPU` from the block header) and YAML thermo output
+(`thermo_modify line yaml`) are read; logs without a `Step` column are not.
 
 ```python
 pipe = import_file("XDATCAR")                          # OSZICAR in the same folder is picked up

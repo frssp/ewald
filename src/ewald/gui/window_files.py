@@ -613,22 +613,22 @@ class FilesMixin:
 
     def load_session(self, path, allow_code=None):
         """Restore a session. Python modifiers run only after the user agrees (or ``allow_code=True``)."""
-        import json
         import warnings
 
-        from ..session import CODE_MODIFIERS, load_session
+        from ..session import code_warnings, load_session
 
         if allow_code is None:
             try:
-                with open(path, encoding="utf-8") as fh:
-                    has_code = any(m.get("type") in CODE_MODIFIERS for m in json.load(fh).get("modifiers", []))
+                code = code_warnings(path)   # nested steps too, and PLUMED inputs that load a library
             except (OSError, ValueError):
-                has_code = False
-            allow_code = has_code and QtWidgets.QMessageBox.question(
+                code = []
+            shown = "\n".join("• " + w.replace(" (allow_code=False)", "").replace("; modifier disabled", "")
+                              for w in code[:8])
+            allow_code = bool(code) and QtWidgets.QMessageBox.question(
                 self, "Python code in session",
-                "This session contains Python modifiers. Run their code?\n\n"
-                "Only answer Yes for sessions you trust; otherwise they are loaded disabled.") \
-                == QtWidgets.QMessageBox.Yes
+                "This session contains steps that run code or load libraries:\n\n" + shown
+                + ("\n…" if len(code) > 8 else "") + "\n\nRun them? Only answer Yes for sessions you "
+                "trust; otherwise they are loaded disabled.") == QtWidgets.QMessageBox.Yes
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")

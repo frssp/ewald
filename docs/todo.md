@@ -8,14 +8,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## In progress
 
-- Refactoring picked from a tech-debt survey (D111): one `Job`/`start` for GUI worker threads,
-  the AI tool definitions split by group into `llm/tooldefs/`, the GUI tests split into
-  `tests/gui/` and an unreachable `titleChanged.emit()` fixed (public PR #163); one
-  `SceneOptions` for the scene keywords of every renderer (public PR #164); one Qt-free
-  `picking.py` for both 3D views, the HUD in `viewport_hud.py`, the Display cards in
-  `display_*.py` and the AI, plot style and Codes pages in `pref_*.py` (public PR #166). `NotebookView`/`CellWidget` were split in
-  steps S0-S6 (D112, public PRs #165 and #167-#172 and #173). Left for later: a table-driven `plugins.py`.
-
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases
@@ -683,12 +675,10 @@ Formats
 - Large-frame reading against OVITO (docs/developer/readers.md): a 1M-atom dump frame takes
   0.45 s and 367 MB in ewald vs 0.23 s and 188 MB in OVITO (per-column copies, id sort); a
   1M-atom extxyz frame 0.85 s vs 0.33 s (ASE `Atoms` assembly).
-- LAMMPS logs written with `thermo_modify line yaml`, and logs whose `thermo_style` has no `step`
-  column (only `elapsed`/`time`); one-line and `multi` output are read.
+- LAMMPS logs whose `thermo_style` has no `step` column (only `elapsed`/`time`); one-line,
+  `multi` and `thermo_modify line yaml` output are read.
 - OUTCAR with interleaved output of several runs (pymatgen's `OUTCAR.electrostaticerror`: ionic
   blocks without their `Iteration` line) is read as fewer steps; ASE fails on it too.
-- XDATCAR without `Direct configuration=` lines (frames separated by blank lines, pymatgen's
-  `XDATCAR_4`).
 - Hybrid band runs in vasprun.xml: breaks between lines of the zero-weight path are not found
   (no labels there; vaspout.h5 has them).
 
@@ -736,7 +726,7 @@ Plugins and AI
 - AI eval suite (`llm/evals.py`, `llm/eval_tasks.py`, `llm/eval_data.py`): the 53 single-step
   tasks saturated on 2026-10-24, and the 11 `study` tasks (whole analyses, D70, public PR #73) did
   after the fixes they led to (Opus 22/22, Sonnet and Haiku 21/22 over two runs). The `hard`
-  category (D113: a run too short to give a D, a heating ramp, several traps at once, an oxide-ion
+  category (D114: a run too short to give a D, a heating ramp, several traps at once, an oxide-ion
   conductor, Nernst-Einstein conductivity, extrapolation to 300 K, a wrong premise, two follow-ups)
   is in; results in docs/developer/ai-eval.md (Opus 14/14, Sonnet 14/16, Haiku 9/11: only the
   too-short run separated them; seven runs never started because the API credit ran out, so
@@ -927,6 +917,10 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 - Dragging a notebook tab past either end of the tab row on Windows at 200 % scaling and on
   macOS: the tab stops at the row's ends and before the scroll arrows (D91; synthetic mouse
   moves under xvfb only).
+- Child Pythons in the frozen Windows app (2026-12, `ewald.interpreter.python_executable`): the
+  Forge's Verify, a notebook kernel ("This Python") and the OpenGL probe now start the console
+  launcher `ewald.exe` (`-I SCRIPT.py`, `-m ipykernel_launcher`, `-c CODE`) instead of
+  `ewald-gui.exe`; check each once in the built app (and that PyInstaller bundles ipykernel).
 - The frozen Windows app from `windows-release.yml` (setup.exe, portable zip) on the owner's
   Windows PC: install, open a VASP/LAMMPS file, render, quit without a crash dialog. Then GPU
   compute from Preferences › Compute › Optional components › Install (D80): pip finishes in the
@@ -1132,11 +1126,12 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 ## Code health
 
+- GUI modules below 80% line coverage after the 2026-12-06 additions (`pytest --cov=ewald.gui` over
+  `tests/gui` and the `tests/test_gui_*.py` files): `gui/application.py` (start-up paths, 60%),
+  `gui/window_view.py` (77%), `gui/console.py` and `gui/remotes_panel.py` (79%),
+  `gui/remote_dialog.py` (80%). macOS-only `gui/macos.py` is tested on a Mac only.
 Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026-10-21):
 
-- Frozen apps have no Python at `sys.executable` (it is `ewald.exe` / the app binary): the Forge
-  check subprocess, plugin `pip install` and the default notebook kernel need a bundled
-  interpreter entry (`ewald.exe python -I ...`) or a clear "not in the app" message.
 - Windows without OpenGL 3.2 gets the Legacy GL viewport with Qt's software OpenGL, but VTK's
   offscreen pictures (OpenGL renderer, `snapshot`, the notebook's frame pictures when they use
   OpenGL) still go to the system OpenGL 1.1 there; fall back to the ray tracer in that case.
@@ -1145,14 +1140,8 @@ Left from the 2026-10-19 review (minimum image, element masses, color parsing an
 dark-background test are shared now; `gui/app.py` and `gui/preferences.py` are split into
 mixins and helper modules):
 
-- One camera basis (right/up/forward) for `vector.py`, `overlays.camera_axes` and `raytrace.py`;
-  only the overlays one handles `up` parallel to the view direction.
-- One element color lookup: `themes.element_colors`, `Settings.element_color` (Preferences
-  offers only Jmol and CPK, not VESTA) and `render.type_color`.
-- The renderer-neutral type color/radius tables in `render.py` belong in their own module.
-- Implicit state machines left from the 2026-11-10 audit (the bugs found were fixed in #147):
-  run phase (queued/running) lives only in the cell widgets' Qt property, so the AI's
-  `cell_summary` cannot see it, and `Cell.state` is a string; overlay actors (caption, labels,
+- Implicit state machines left from the 2026-11-10 audit (the bugs found were fixed in #147;
+  `Cell.state` is the `CellState` enum and the AI's `list_cells` sees the run phase): overlay actors (caption, labels,
   measurements, `atoms_lod`) are still removed by a hard-coded name list in `Viewport.redraw`,
   unlike the scene's own actors; the Legacy GL viewport keeps its own copy of the level-of-detail
   state; depth peeling stays on for the session once a transparent surface was drawn. Candidates
@@ -1166,18 +1155,10 @@ mixins and helper modules):
 From the 2026-10-19 review (expression sandbox, session classes, Forge consent and environment,
 `export_file` paths, PLUMED `LOAD` and the known_hosts key type are fixed):
 
-- What the AI may read (`ewald.llm.access`, Preferences › AI › Folders the AI may read, Ask before
-  the AI connects to a host): `ewald ask` and the MCP server have no flag for the folders and never
-  ask about hosts; the allowed hosts are forgotten with each new chat.
-- The GUI's "Python code in session" question covers only top-level PythonScript and
-  PythonModifier entries; nested `__modifier__` code and a disabled `Plumed` load silently
-  disabled, with only a log message.
 - The saved API key: the Forge test subprocess gets a null keyring backend and a scratch config
   folder, but plugin code there could still read `~/.config/ewald/credentials.json` (file
   fallback) by absolute path or call the OS keychain tool directly. Run that subprocess as a
   sandboxed user or container to close this.
-- `ewald_plumed/plumed.py` reads numbers like `pi/2` with `eval` (no builtins, only `pi`); replace it with a
-  small arithmetic parser.
 
 ## Infrastructure
 

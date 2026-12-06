@@ -21,7 +21,8 @@ from .base import open_binary
 
 
 def read_lammps_log(path) -> dict:
-    """Thermo output of every run in a LAMMPS log (one-line ``thermo_style`` or ``multi``) as one table.
+    """Thermo output of every run in a LAMMPS log (one-line ``thermo_style``, ``multi`` or
+    ``thermo_modify line yaml``) as one table.
 
     Runs with different ``thermo_style`` columns are joined by ``Step``: columns a run does
     not print are NaN, and a step printed twice (the last step of a run is the first of
@@ -30,12 +31,29 @@ def read_lammps_log(path) -> dict:
     """
     rows: dict[int, dict] = {}
     names: dict[str, None] = {}
-    cols, multi = None, None
+    cols, multi, yaml = None, None, None
     with open_binary(path) as fh:
         for line in fh:
             tok = line.split()
             if not tok:
                 continue
+            if tok[0] == b"keywords:":   # thermo_modify line yaml: "keywords: ['Step', 'Temp', ]"
+                yaml = [k.decode() for k in _YAML_KEY.findall(line)]
+                yaml = yaml if "Step" in yaml else None
+                cols = multi = None
+                continue
+            if yaml is not None:
+                body = line.strip()
+                if body.startswith(b"- [") and body.endswith(b"]"):   # "  - [100, 0.75, -5.8, ]"
+                    values = [v for v in body[3:-1].split(b",") if v.strip()]
+                    if len(values) == len(yaml) and all(_is_number(v) for v in values):
+                        names.update(dict.fromkeys(yaml))
+                        row = rows.setdefault(int(float(values[yaml.index("Step")])), {})
+                        row.update(zip(yaml, map(float, values)))
+                    continue
+                if body == b"data:":
+                    continue
+                yaml = None   # "..." ends the run's document
             if tok[0].startswith(b"-----") and len(tok) > 2 and tok[1] == b"Step" and _is_number(tok[2]):
                 # thermo_style multi: '---- Step 100 ----- CPU = 0.1 (sec) ----' then 'Name = value' lines
                 cols, multi = None, rows.setdefault(int(float(tok[2])), {})
@@ -80,6 +98,7 @@ def read_lammps_log(path) -> dict:
 
 
 _MULTI_PAIR = re.compile(rb"(\S+)\s+=\s+(\S+)")
+_YAML_KEY = re.compile(rb"'([^']*)'")
 
 
 def _is_number(tok: bytes) -> bool:

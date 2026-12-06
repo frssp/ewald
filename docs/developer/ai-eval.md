@@ -6,7 +6,7 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
-## 2026-12-06: the `hard` category (D113)
+## 2026-12-06: the `hard` category (D114)
 
 Opus, Sonnet and Haiku 5.5 passed all 53 single-step tasks and nearly all study tasks, so the
 suite no longer told them apart. The eight `hard` tasks are studies whose traps are the ones an

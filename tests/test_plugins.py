@@ -13,8 +13,7 @@ EXAMPLE = Path(__file__).parents[1] / "examples" / "plugins" / "npz_trajectory.p
 
 
 # plugin packages installed in this environment (e.g. ewald-phonopy) stay out of these tests
-_GROUPS = ("ewald.readers", "ewald.modifiers", "ewald.plugins", "ewald.tools", "ewald.settings_pages", "ewald.panels",
-           "ewald.workflows")
+_GROUPS = tuple(k.group for k in plugins.PLUGIN_KINDS if k.group) + (plugins.PLUGIN_GROUP,)
 _INSTALLED = {(g, ep.name, ep.value) for g in _GROUPS for ep in importlib.metadata.entry_points(group=g)}
 
 
@@ -805,3 +804,31 @@ def test_panel_entry_point_reads_title_and_icon_from_the_function():
     assert (p.title, p.icon, p.width) == ("Side", "<svg/>", 280)
     q = plugins.register_panel("plain", lambda c: None)
     assert (q.title, q.icon, q.width) == ("plain", "plugins", 320)
+
+
+def test_plugin_kinds_table_covers_every_registry_and_entry_point_group():
+    from dataclasses import fields
+
+    from ewald import inventory, plugin_catalog
+
+    kinds = plugins.PLUGIN_KINDS
+    registries = [f.name for f in fields(plugins._Registry) if f.type == "dict" and f.name not in ("errors", "plugins")]
+    assert sorted(k.key for k in kinds) == sorted(registries) and plugins._REGISTRIES == tuple(k.key for k in kinds)
+    groups = {v for n, v in vars(plugins).items() if n.endswith("_GROUP") and n != "PLUGIN_GROUP"}
+    assert {k.group for k in kinds if k.group} == groups
+    assert all(k.group is None or callable(k.register) for k in kinds)
+    assert set(plugin_catalog.KINDS) <= {k.kind for k in kinds}
+    text = "\n".join(inventory.plugins_section())
+    assert all(f"`{g}`" in text for g in groups)          # the manual names every group
+    st = plugins.status()
+    assert list(st) == ["plugin_dir", *plugins._REGISTRIES, "plugins", "errors"]
+
+
+def test_installed_plugins_name_workflow_and_code_kinds(tmp_path):
+    from ewald import plugin_catalog
+
+    folder = plugins.plugin_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy(EXAMPLE.parent / "qe_code.py", folder)
+    entry = next(i for i in plugin_catalog.installed() if i.id == "qe_code")
+    assert "simulation_code" in entry.provides and "simulation_code" in entry.kinds   # was "code", not a kind

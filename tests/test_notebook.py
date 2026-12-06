@@ -800,6 +800,30 @@ def test_run_state_knows_which_cells_wait_and_which_one_runs():
     assert not rs.active and rs.waiting == 0 and rs.phase(b) is None
 
 
+def test_cell_states_are_an_enum_and_the_ai_sees_the_run_phase():
+    """Cell.state is a CellState (still equal to its string, saved as one); list_cells reports the
+    GUI run's phase from Notebook.run_state, so the AI knows which cell runs and which wait."""
+    import json
+
+    from ewald.llm.notebook_tools import cell_summary
+    from ewald.notebook import Cell, CellState, Notebook
+    from ewald.notebook_run import RunState
+
+    nb = Notebook([Cell("a = 1"), Cell("b = a + 1"), Cell("c = b")])
+    assert nb.cells[0].state is CellState.NEW and nb.cells[0].state == "new"
+    assert nb.run_cell(0) and nb.cells[0].state is CellState.OK
+    assert f"{nb.cells[0].state}" == "ok" and json.dumps(nb.cells[0].state) == '"ok"'
+    assert CellState("stale") is CellState.STALE
+    assert "phase" not in cell_summary(nb, 0)            # no GUI run attached
+    nb.run_state = rs = RunState()
+    rs.begin(nb.cells[1:])
+    rs.cell_started(nb.cells[1])
+    assert [cell_summary(nb, k).get("phase") for k in range(3)] == [None, "running", "queued"]
+    assert cell_summary(nb, 0)["state"] == "ok"
+    rs.end()
+    assert all("phase" not in cell_summary(nb, k) for k in range(3))
+
+
 def test_run_state_follows_on_cell_through_a_run(nb):
     """Wired to Notebook.on_cell as the GUI does, RunState sees each cell start and end in order."""
     from ewald.notebook_run import RUNNING, RunState
