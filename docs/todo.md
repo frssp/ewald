@@ -219,9 +219,11 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   steps every frame's positions in a few reads when nothing above changes the particles: `msd`
   5.8 s, now 2.5 s. Then (D107) the LAMMPS dump reader's `read_positions` does the same,
   sorting each frame's atoms by id (MPI order): `msd` of 4000 atoms x 1000 frames 2.1 s, now
-  1.8 s, of which reading the file is 0.6 s; the rest is unwrapping and the transforms. Left:
-  the OUTCAR reader has no `read_positions` yet; `kernels.unwrap` (0.45 s of that `msd`) runs
-  on one core; a selection step above (not
+  1.8 s, of which reading the file is 0.6 s; the rest is unwrapping and the transforms. Then (2026-12) the OUTCAR reader's
+  `read_positions` sends the lattice and position lines of many ionic steps to the parser in one
+  call (`msd` of 200 atoms x 3000 steps, 57 MB OUTCAR: 6.8 s, now 0.3 s), and `kernels.unwrap`
+  is one numba pass per atom on every core instead of four `(T, N, 3)` array passes (4000 atoms
+  x 1000 frames: 0.37 s, now 0.07 s). Left: a selection step above (not
   `reads_only`) sends the steps back to frame by frame; steps that change particles between
   two analyses (a selection is fine, a transformation is not) make the second one read again;
   (3) the notebook built every cell widget again when one cell was added, removed, moved or
@@ -235,17 +237,19 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   scrolling fast through a long notebook builds about five cells per step (25-45 ms each step
   in the container); a stand-in's height is a guess, so the scroll bar's length changes as
   cells are built.
-- Pipeline output cache: plugin modifiers are never reused (`Modifier.cacheable` is None for
-  them); first-party plugins (ewald-phonopy, ewald-plumed) could set `cacheable = True` where
-  their output depends only on their settings.
+- Pipeline output cache: plugin modifiers are reused only when they say so (`cacheable = True`:
+  ewald-plumed's LoadColvar and FreeEnergySurface since 2026-12, ewald-phonopy has no steps).
+  `Plumed` stays uncached by the pipeline (it keeps its own result): its input may `INCLUDE` or
+  name `REFERENCE=` files that the pipeline's file stamps do not see. The frame cache now keys a
+  step by the files its settings name too, as the result store did, so a changed COLVAR is read again.
 - Results that survive Run all (D108): done for built-in steps over file sources and for
   all-frames steps (`ewald.result_store`; 108k atoms, CNA + PTM + Coordination, Run all 1.0 s,
   now 0.03 s; `msd` over 10000 XDATCAR frames 0.75 s, now 0.01 s). Left: per-frame results of a
   Python step and the steps after it (a deterministic function could be keyed by its token as
   the all-frames steps are; nondeterministic ones are the risk); sources without files
   (`StaticSource`, workflow folders, plugin schemes such as `aiida:`); a notebook run in a
-  separate kernel restarts it on Run all, so nothing is kept there; the store's 512 MiB is not a
-  preference yet. The frame index on disk now follows grown files and remote files; OUTCAR and
+  separate kernel restarts it on Run all, so nothing is kept there; the store's size is
+  Preferences › Compute › Memory (`performance.result_memory`, 512 MB). The frame index on disk now follows grown files and remote files; OUTCAR and
   vasprun.xml are still scanned on every open (they only look for a few lines).
 - Structure identification at 108k atoms: the periodic kNN is a numba cell list now (0.10-0.22 s
   for k = 12-33, was 0.32-0.71 s with cKDTree + image padding). PTM (0.93 s) and Steinhardt
@@ -1119,9 +1123,6 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   `tests/gui` and the `tests/test_gui_*.py` files): `gui/application.py` (start-up paths, 60%),
   `gui/window_view.py` (77%), `gui/console.py` and `gui/remotes_panel.py` (79%),
   `gui/remote_dialog.py` (80%). macOS-only `gui/macos.py` is tested on a Mac only.
-- Tests that depend on their order: `tests/test_notebook.py::test_matplotlib_figures_and_images_become_image_outputs`
-  fails after `tests/test_results.py`, which leaves a matplotlib figure open (the default
-  alphabetical order runs them the other way round, so the suite passes).
 Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026-10-21):
 
 - Frozen apps have no Python at `sys.executable` (it is `ewald.exe` / the app binary): the Forge
@@ -1130,8 +1131,6 @@ Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026
 - Windows without OpenGL 3.2 gets the Legacy GL viewport with Qt's software OpenGL, but VTK's
   offscreen pictures (OpenGL renderer, `snapshot`, the notebook's frame pictures when they use
   OpenGL) still go to the system OpenGL 1.1 there; fall back to the ray tracer in that case.
-- `plugin_catalog` installs move folders with `shutil.move`, not `fileops.replace`, so a plugin
-  folder held open on Windows fails without naming the program.
 
 Left from the 2026-10-19 review (minimum image, element masses, color parsing and the
 dark-background test are shared now; `gui/app.py` and `gui/preferences.py` are split into
@@ -1142,8 +1141,6 @@ mixins and helper modules):
 - One element color lookup: `themes.element_colors`, `Settings.element_color` (Preferences
   offers only Jmol and CPK, not VESTA) and `render.type_color`.
 - The renderer-neutral type color/radius tables in `render.py` belong in their own module.
-- `Viewport._mic` and the bond-angle code in `gui/viewport.py` can use `Cell.minimum_image`
-  and share the angle helper with `llm/selection.py`.
 - Implicit state machines left from the 2026-11-10 audit (the bugs found were fixed in #147):
   run phase (queued/running) lives only in the cell widgets' Qt property, so the AI's
   `cell_summary` cannot see it, and `Cell.state` is a string; overlay actors (caption, labels,
@@ -1202,8 +1199,8 @@ From the 2026-10-19 review (expression sandbox, session classes, Forge consent a
   (headless OpenGL render), numba+llvmlite 195 MB, pymatgen with pandas/sympy/plotly/networkx
   160 MB and 18 packages (kept in core, D79), SciPy 112 MB. imageio-ffmpeg and mcp became the
   `movie` and `mcp` extras (D98, about 180 MB and 13 packages less in the core).
-  `import ewald` takes 0.25 s, 0.15 s of it numba (pulled in by `io._textparse`); a lazy numba
-  import there is open.
+  `import ewald` no longer imports numba (2026-12: the parser, bond and unwrap kernels compile
+  on first use through `numba_guard.lazy_jit`), about 0.13 s less of its 0.4 s here.
 - GitHub Actions minutes ran out on 2026-10-19, so every workflow now runs only on manual
   dispatch and pull requests are verified locally (`xvfb-run -a python -m pytest -q`,
   `mkdocs build --strict`). Restore the `push`/`pull_request`/tag triggers once minutes are

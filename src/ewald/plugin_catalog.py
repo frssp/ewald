@@ -53,7 +53,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from . import plugins
+from . import fileops, plugins
 from ._tls import ssl_context
 from .trust import sha256, verify_sha256
 
@@ -500,7 +500,7 @@ def remove_file(item: Installed) -> Path:
     dest = trash / src.name
     if dest.exists():
         shutil.rmtree(dest) if dest.is_dir() else dest.unlink()
-    shutil.move(str(src), dest)
+    fileops.replace(src, dest)   # same folder tree: a rename, which names the program holding it on Windows
     _record_source(src, None)
     return dest
 

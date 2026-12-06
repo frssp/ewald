@@ -13,7 +13,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from .numba_guard import guarded
+from .numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernels
 
 
 class Bonds:
@@ -383,30 +383,28 @@ def halves_meet(end: np.ndarray, tol: float = 1e-6) -> np.ndarray:
     return np.all(np.abs(end[:m] - end[m:]) < tol, axis=1)  # pragma: no cover - numba is a core dependency
 
 
-try:
-    import numba
+@lazy_jit(parallel=True, cache=True, nogil=True)   # compiled on first use, guarded (workqueue layer)
+def _meet_numba(end, tol, out):  # pragma: no cover - compiled
+    m = len(out)
+    for k in prange(m):
+        out[k] = (abs(end[k, 0] - end[m + k, 0]) < tol and abs(end[k, 1] - end[m + k, 1]) < tol
+                  and abs(end[k, 2] - end[m + k, 2]) < tol)
 
-    @numba.njit(parallel=True, cache=True, nogil=True)
-    def _meet_numba(end, tol, out):  # pragma: no cover - compiled
-        m = len(out)
-        for k in numba.prange(m):
-            out[k] = (abs(end[k, 0] - end[m + k, 0]) < tol and abs(end[k, 1] - end[m + k, 1]) < tol
-                      and abs(end[k, 2] - end[m + k, 2]) < tol)
-    _meet_numba = guarded(_meet_numba)   # workqueue layer: never two parallel kernels at once
 
-    @numba.njit(parallel=True, cache=True, nogil=True)
-    def _segments_numba(pos, i, j, d, colors, own, use_own, start, end, rgb):  # pragma: no cover - compiled
-        m = len(i)
-        for k in numba.prange(m):
-            a, b = i[k], j[k]
-            for c in range(3):
-                h = 0.5 * d[k, c]
-                start[k, c] = pos[a, c]
-                start[m + k, c] = pos[b, c]
-                end[k, c] = pos[a, c] + h
-                end[m + k, c] = pos[b, c] - h
-                rgb[k, c] = own[k, c] if use_own else colors[a, c]
-                rgb[m + k, c] = own[k, c] if use_own else colors[b, c]
-    _segments_numba = guarded(_segments_numba)   # workqueue layer: never two parallel kernels at once
-except ImportError:  # pragma: no cover - numba is a core dependency
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _segments_numba(pos, i, j, d, colors, own, use_own, start, end, rgb):  # pragma: no cover - compiled
+    m = len(i)
+    for k in prange(m):
+        a, b = i[k], j[k]
+        for c in range(3):
+            h = 0.5 * d[k, c]
+            start[k, c] = pos[a, c]
+            start[m + k, c] = pos[b, c]
+            end[k, c] = pos[a, c] + h
+            end[m + k, c] = pos[b, c] - h
+            rgb[k, c] = own[k, c] if use_own else colors[a, c]
+            rgb[m + k, c] = own[k, c] if use_own else colors[b, c]
+
+
+if not HAVE_NUMBA:  # pragma: no cover - numba is a core dependency
     _segments_numba = _meet_numba = None

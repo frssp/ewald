@@ -161,6 +161,9 @@ def apply_settings(win, s: Settings, startup: bool = False):
         apply_viewport_settings(v, s)
     if win.pipeline is not None:
         win.pipeline.cache_memory = s["performance.cache_memory"] * 2**20
+    from ..result_store import shared
+
+    shared.resize(s["performance.result_memory"] * 2**20)
     win.live_reload.configure(s["general.live_reload"], s["general.live_reload_interval"])
     win.live_reload_action.setChecked(s["general.live_reload"])
     if hasattr(win, "_render_frame_visibility"):
