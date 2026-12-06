@@ -50,7 +50,9 @@ The same function runs on every platform so caches look alike.
 **Processes.** No `fork`, `os.setsid`, `preexec_fn`, `start_new_session`, `shell=True`,
 `multiprocessing` (spawn on Windows and macOS, fork on Linux), `fcntl`, `termios`, `pwd`,
 `grp` or `resource`. Commands are argument lists. A frozen app has no Python interpreter at
-`sys.executable` (see the open items).
+`sys.executable` (it is `ewald-gui.exe`): start child Pythons with
+`ewald.interpreter.python_executable()`, which is the console launcher `ewald.exe` there (it
+takes `-I`, `-m MODULE`, `-c CODE` and `SCRIPT.py` like python).
 
 **Files in use.** Windows refuses to replace or delete a file another process has open. Close
 files before replacing or removing them, and read readers' files per access (no long-lived
@@ -123,9 +125,9 @@ Fixed in the PR that added this page:
 Open, needing a real Windows (or macOS) machine or a larger change; tracked in
 [TODO](../todo.md):
 
-1. Frozen apps (`packaging/windows`, `packaging/macos`): `sys.executable` is `ewald.exe`, so the
-   Modifier Forge check subprocess, plugin `pip install` and the default notebook kernel cannot
-   start a Python there.
+1. Frozen apps (`packaging/windows`, `packaging/macos`): the Modifier Forge check subprocess,
+   plugin `pip install`, the default notebook kernel and the OpenGL probe start `ewald.exe`
+   (`ewald.interpreter`); checked by simulation only, not yet in a built app.
 2. OpenGL on Windows without 3.2 now gets the Legacy GL viewport with Qt's software OpenGL,
    but VTK's offscreen pictures (OpenGL renderer, `snapshot`) still use the system OpenGL there;
    the ray tracer and vector output need none. The WGL check is untested on a real VM or

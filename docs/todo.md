@@ -920,6 +920,10 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 - Dragging a notebook tab past either end of the tab row on Windows at 200 % scaling and on
   macOS: the tab stops at the row's ends and before the scroll arrows (D91; synthetic mouse
   moves under xvfb only).
+- Child Pythons in the frozen Windows app (2026-12, `ewald.interpreter.python_executable`): the
+  Forge's Verify, a notebook kernel ("This Python") and the OpenGL probe now start the console
+  launcher `ewald.exe` (`-I SCRIPT.py`, `-m ipykernel_launcher`, `-c CODE`) instead of
+  `ewald-gui.exe`; check each once in the built app (and that PyInstaller bundles ipykernel).
 - The frozen Windows app from `windows-release.yml` (setup.exe, portable zip) on the owner's
   Windows PC: install, open a VASP/LAMMPS file, render, quit without a crash dialog. Then GPU
   compute from Preferences › Compute › Optional components › Install (D80): pip finishes in the
@@ -1127,9 +1131,6 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026-10-21):
 
-- Frozen apps have no Python at `sys.executable` (it is `ewald.exe` / the app binary): the Forge
-  check subprocess, plugin `pip install` and the default notebook kernel need a bundled
-  interpreter entry (`ewald.exe python -I ...`) or a clear "not in the app" message.
 - Windows without OpenGL 3.2 gets the Legacy GL viewport with Qt's software OpenGL, but VTK's
   offscreen pictures (OpenGL renderer, `snapshot`, the notebook's frame pictures when they use
   OpenGL) still go to the system OpenGL 1.1 there; fall back to the ray tracer in that case.
