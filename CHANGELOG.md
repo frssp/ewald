@@ -10,6 +10,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `ewald eval --category hard` (D113): eight studies that separate models, with traps check_run
+  does not flag (a run too short to hold enough hops, a heating ramp), several traps at once, an
+  oxide-ion conductor, Nernst-Einstein conductivity and room-temperature extrapolation in the
+  units asked for, a premise the data contradict and two follow-ups.
+
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): `ewald setup` installs ewald's agent
   skill (`SKILL.md`) for Claude Code, Codex or Pi; Preferences › AI › *Write analysis cells*
   (`llm.analysis_cells`) has the AI write its reading of a result as a 🟢/⚠️ markdown cell;
