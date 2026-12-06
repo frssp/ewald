@@ -63,6 +63,30 @@ class ToolResult:
         return self.content if isinstance(self.content, str) else json.dumps(_jsonable(self.content))
 
 
+def _python_name(name: str) -> bool:
+    """Whether ``name`` is a function or step of ewald's Python API (``show``, ``rdf``, ``Coordination...``)."""
+    import ewald
+
+    from .. import modifiers, verbs, views
+
+    return any(name in getattr(m, "__all__", ()) or (m is views and name in ("show", "view", "snapshot", "figure"))
+               for m in (ewald, verbs, views, modifiers))
+
+
+def unknown_tool_message(name: str, offered: list, cells: bool = True) -> str:
+    """What the model reads after calling a tool that does not exist: a Python function of ewald
+    called as a tool (``show``) is told to go into a cell; otherwise the closest tool names first."""
+    import difflib
+
+    if _python_name(name):
+        where = ("write it in a notebook cell (insert_cell or edit_cell) and run it" if cells
+                 else "use it in Python code you give the user")
+        return f"{name!r} is a Python function of ewald, not a tool: {where}, e.g. {name}(...). Tools: {', '.join(offered)}"
+    close = difflib.get_close_matches(name, offered, n=3, cutoff=0.6)
+    return (f"unknown tool {name!r}" + (f"; did you mean {' or '.join(map(repr, close))}?" if close else "")
+            + f"; available: {', '.join(offered)}")
+
+
 @dataclass
 class Tool:
     name: str
@@ -247,8 +271,10 @@ class Toolset:
         if tool is not None and not tool.offered():
             return ToolResult(f"{name} is not offered in this session (the user has not allowed it)", is_error=True)
         if tool is None:
-            offered = ", ".join(n for n, t in self.tools.items() if t.offered())
-            return ToolResult(f"unknown tool {name!r}; available: {offered}", is_error=True)
+            coding = self.coding   # the tools the model sees
+            offered = [n for n, t in self.tools.items()
+                       if t.offered() and (not coding or t.plugin or n in CODING_TOOLS)]
+            return ToolResult(unknown_tool_message(name, offered, cells="insert_cell" in offered), is_error=True)
         props = (tool.input_schema or {}).get("properties")
         if props is not None and tool.input_schema.get("additionalProperties") is not True:
             unknown = sorted(set(arguments or {}) - set(props))

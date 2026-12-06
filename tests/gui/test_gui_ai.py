@@ -950,3 +950,34 @@ def test_notebook_follows_the_ai_cells_without_jumping(app, pipe):
     settle()
     assert bar.value() == 0 and follow.pill.isVisible()
     w.close()
+
+
+class _FailingAgent(_FakeAgent):
+    def ask(self, question):
+        from ewald.llm.tools import ToolResult
+
+        self.on_event("tool_call", {"name": "insert_cell", "input": {}})
+        self.on_event("tool_result", {"name": "insert_cell", "result": ToolResult(
+            {"inserted": {"index": 2, "id": "c1"}, "run": {"ok": False, "outputs": [
+                {"kind": "error", "text": "----> 1 t = data.tables['msd']\nKeyError: 'msd'"}]}}, is_error=True)})
+        self.on_event("tool_call", {"name": "run_cell", "input": {}})
+        self.on_event("tool_result", {"name": "run_cell", "result": ToolResult({"ok": True, "index": 2, "id": "c1"})})
+        return "fixed it"
+
+
+def test_ask_panel_marks_failed_tools(app, pipe):
+    """A tool that failed says so in the chat (its error in the tooltip), next to the cell it wrote;
+    the tools after it still read as used."""
+    from ewald.gui.ask_panel import AskPanel, tool_error_summary
+
+    panel = AskPanel(lambda: (pipe, 0, []), agent_factory=lambda p, ev: _FailingAgent(p, ev))
+    panel.ask("Plot the MSD")
+    _wait(app, panel)
+    answer = panel.messages[-1]
+    failed, ran = answer._chips
+    assert failed.text() == "✗ insert_cell failed" and failed.toolTip() == "KeyError: 'msd'"
+    assert not failed.isHidden() and ran.isHidden()      # the failed chip stays beside its cell's link
+    assert [link.text() for link in answer.cell_links] == ["Inserted and ran cell 3", "Ran cell 3"]
+    assert answer.failed_tools == [{"tool": "insert_cell", "error": "KeyError: 'msd'"}]
+    assert tool_error_summary("unknown tool 'show'; available: a") == "unknown tool 'show'; available: a"
+    assert tool_error_summary("x" * 400).endswith("…") and len(tool_error_summary("x" * 400)) == 300

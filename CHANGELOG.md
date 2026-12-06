@@ -10,6 +10,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `show()` draws numbers a cell computed: a dict of columns or a pandas DataFrame, with error
+  bars from a `"<name> err"`/`std`/`sem` column, one bar per named row, filled contours with a
+  color bar for a 2D column (free energy surfaces, density maps) and `histogram=` of a column;
+  `title=` for `show` and a title text for `figure`. Ask AI is told to use it instead of
+  matplotlib of its own, and its chat marks a tool that failed ("✗ insert_cell failed", the
+  error in the tooltip). A tool name that is one of ewald's Python functions (`show`, `rdf`)
+  tells the model to write it in a cell.
+
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): `ewald setup` installs ewald's agent
   skill (`SKILL.md`) for Claude Code, Codex or Pi; Preferences › AI › *Write analysis cells*
   (`llm.analysis_cells`) has the AI write its reading of a result as a 🟢/⚠️ markdown cell;
@@ -231,6 +239,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- `fig.tight_layout()` after a color bar no longer fails in notebook cells ("Colorbar layout of
+  new layout engine not compatible"): the notebook plot style keeps its constrained layout.
 
 - A new notebook made right after the window opened (File › New notebook, or opening a structure
   file) could import IPython at the same time as the 3D view's modules loading in the background,

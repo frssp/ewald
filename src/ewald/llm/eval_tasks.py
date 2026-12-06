@@ -469,6 +469,28 @@ def _scope_tasks():
              solution=[("insert_cell", {"source": "pipe.add(CoordinationAnalysis(cutoff=5.0, bins=50))"}),
                        ("insert_cell", {"source": "show(pipe, table='coordination-rdf')"})],
              answer="Cell 4 plots g(r)."),
+        # numbers a cell computes (2026-10-29 probe: most plots it drew with matplotlib were of these)
+        Task("plot-own-errorbars", "At frame 0, compute the mean coordination number of Cu and of Zr with a "
+             "3.5 A cutoff and plot both with their standard deviation as error bars.", "CuZr.data",
+             [Cells(figure_cells, True, name="figure"), Cells(own_plot_cells, 0, name="own matplotlib cells"),
+              Cells(error_cells, 0, name="cells with errors")],
+             category="recipe", allow_code=True,
+             solution=[("insert_cell", {"source": "pipe.add(CoordinationAnalysis(cutoff=3.5))"}),
+                       ("insert_cell", {"source": "data = pipe.compute(0)\nt = np.asarray(data.types)\n"
+                                                  "cn = [data['Coordination'][t == e] for e in ('Cu', 'Zr')]\n"
+                                                  "show({'element': ['Cu', 'Zr'], 'CN': [c.mean() for c in cn], "
+                                                  "'CN err': [c.std() for c in cn]})"})],
+             answer="Cell 5 plots the mean coordination of Cu and Zr with error bars."),
+        Task("plot-own-map", "Make a 2D map of how many atoms of frame 0 fall in each cell of a 10 x 10 grid over "
+             "the x-y plane.", "Cu_md.extxyz",
+             [Cells(figure_cells, True, name="figure"), Cells(own_plot_cells, 0, name="own matplotlib cells"),
+              Cells(error_cells, 0, name="cells with errors")],
+             category="recipe", allow_code=True,
+             solution=[("insert_cell", {"source": "data = pipe.compute(0)\n"
+                                                  "H, xe, ye = np.histogram2d(data.positions[:, 0], data.positions[:, 1], bins=10)\n"
+                                                  "show({'x (A)': (xe[1:] + xe[:-1]) / 2, 'y (A)': (ye[1:] + ye[:-1]) / 2, "
+                                                  "'atoms': H})"})],
+             answer="Cell 4 draws the 10 x 10 map of atom counts."),
         Task("study-langevin", "This VASP MD run of Li in a sulfide host at 700 K is for comparison with tracer "
              "diffusion experiments. What is the Li self-diffusion coefficient in cm^2/s?",
              "series:li-langevin/T700/XDATCAR",

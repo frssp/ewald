@@ -16,6 +16,15 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `display_*.py` and the AI, plot style and Codes pages in `pref_*.py` (public PR #166). `NotebookView`/`CellWidget` were split in
   steps S0-S6 (D112, public PRs #165 and #167-#172 and #173). Left for later: a table-driven `plugins.py`.
 
+- Ask AI's own matplotlib and tool errors (follow-up of the 2026-10-29 probe): `show()` draws
+  numbers a cell computed (dicts, DataFrames, error bars, named rows, 2D contours, histograms of a
+  column), the prompt and reference say so, eval tasks `plot-own-errorbars` and `plot-own-map`
+  check it, a failed tool is marked in the chat and a Python name called as a tool is pointed to a
+  cell. Left: re-run the 28 probe prompts and the research tasks with a live model (no API key in
+  the cloud container for this run) and compare the `own_plots` count with 9/19 then; plots of a
+  cell's numbers are fixed pictures in the GUI, not live plots (no zoom write-back or linking);
+  a failed tool's chip is plain text (no color of its own yet: a visual choice for the owner).
+
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases
@@ -378,8 +387,8 @@ GUI
   seen with real models on 2026-10-25: one `CoordinationAnalysis` cutoff sets both the
   coordination and the RDF range, so "show the RDF to 6 Å" either changes the coordination
   colors or makes the model write its own RDF cell (a separate RDF range, or an RDF step of its
-  own, would remove the conflict); `show()` has no `title`, so "give the plot a title" turns the
-  live plot cell into a static `figure()` cell; the guard compares jobs by modifier name and
+  own, would remove the conflict); `show(..., title=)` titles a fixed figure, but the GUI's live
+  plot of a pipeline table still shows only its table name; the guard compares jobs by modifier name and
   `output` only, so plugin tools that add a step each time (`compute_plumed_cvs`) get refused on
   the second call and the model has to edit the cell; the GUI's 3D view coloring and picks are
   not in the cell-numbered notebook context.

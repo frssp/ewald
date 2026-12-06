@@ -260,6 +260,33 @@ _ACTIVE_LOCK = threading.RLock()
 _ACTIVE = [0, None]   # styled regions active now (cells on threads, GUI plots), process rcParams
 
 
+def _tolerant_tight_layout():
+    """Let ``fig.tight_layout()`` / ``plt.tight_layout()`` keep a figure's constrained layout when
+    matplotlib refuses to switch (a color bar exists). The notebook styles lay plain figures out
+    with constrained layout, so ordinary code that adds a color bar and then calls tight_layout
+    (fine with matplotlib's defaults) would fail there with "Colorbar layout of new layout engine
+    not compatible". Any other error goes on as before; installed once, process-wide."""
+    import functools
+
+    from matplotlib.figure import Figure
+
+    original = Figure.tight_layout
+    if getattr(original, "_ewald_tolerant", False):
+        return
+
+    @functools.wraps(original)   # pyplot checks the qualified name of what it wraps
+    def tight_layout(self, *args, **kwargs):
+        try:
+            return original(self, *args, **kwargs)
+        except RuntimeError as exc:
+            if "Colorbar layout of new layout engine" not in str(exc):
+                raise
+            return None   # constrained layout stays: it already keeps the color bar clear
+
+    tight_layout._ewald_tolerant = True
+    Figure.tight_layout = tight_layout
+
+
 class Session:
     """The matplotlib rcParams of one notebook or console, swapped in around each cell::
 
@@ -273,6 +300,7 @@ class Session:
     so other notebooks and ewald's own renderers never see a notebook's style."""
 
     def __init__(self, style: str = "publication", tokens: dict | None = None, user: dict | None = None):
+        _tolerant_tight_layout()
         self.style, self.tokens, self.user = "default", None, None
         self._state = None   # this session's rcParams (all keys but _SKIP), made on first use
         self._applied = {}   # what the style set last, to tell user changes from ours

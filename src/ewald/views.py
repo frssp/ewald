@@ -35,10 +35,16 @@ def view_data(source, table: str | None = None, y: str | None = None, histogram:
     ``Table`` with its ``labels`` and ``attributes`` (the levels and regions drawn over it)."""
     from .verbs import Table
 
-    if isinstance(source, Table):   # a result of its own (an analysis): the table is the data
+    source = as_table(source)
+    if isinstance(source, Table):   # a result of its own (an analysis, a cell's numbers): the table is the data
         if table not in (None, source.name):
             raise KeyError(f"no table {table!r}; this result is {source.name!r}")
         names = list(source)
+        if histogram is not None:   # the values of one column
+            column = _known_column(names, histogram, source.name or "data")
+            values = np.asarray(source[column], float).ravel()
+            counts, edges = np.histogram(values[np.isfinite(values)], bins=_bins(values, bins))
+            return column, {column: 0.5 * (edges[1:] + edges[:-1]), "count": counts}
         keep = [names[0]] + ([_known_column(names, y, source.name)] if y is not None else names[1:])
         return source.name, Table(source.name, {n: source[n] for n in keep}, labels=source.labels,
                                   attributes=source.attributes, units=source.units)
@@ -66,6 +72,65 @@ def view_data(source, table: str | None = None, y: str | None = None, histogram:
     units = {**table_units(data, table, keep), **attribute_units(data, attributes or ())}
     return table, Table(table, {n: columns[n] for n in keep}, labels=getattr(columns, "labels", None),
                         attributes=attributes, units=units)
+
+
+ERROR_SUFFIXES = (" err", " error", " std", " sem")   # a column "D err" is the error bar of column "D"
+
+
+def as_table(source):
+    """``source`` as a :class:`~ewald.verbs.Table` when it is data a cell computed: a dict of
+    columns (``{"density": rho, "sp3": f3}``; the first column is x), a pandas DataFrame (a named or
+    text index becomes the first column) or a Series. Text in the first column names the rows (one
+    bar per run, per surface). Pipelines, DataCollections and Tables come back unchanged."""
+    from .verbs import Table
+
+    if isinstance(source, Table) or _is_structure(source) or source is None:
+        return source
+    name = ""
+    if type(source).__module__.startswith("pandas"):
+        if hasattr(source, "to_frame"):      # a Series
+            name = str(getattr(source, "name", None) or "")
+            source = source.to_frame(name or "value")
+        index = source.index
+        if index.name is not None or not np.issubdtype(np.asarray(index).dtype, np.number) or \
+                not np.array_equal(np.asarray(index), np.arange(len(index))):
+            source = source.reset_index()
+        source = {str(k): np.asarray(v) for k, v in source.items()}
+    if not isinstance(source, dict):
+        raise TypeError(f"show() draws a Pipeline, a DataCollection, a Table, a dict of columns or a pandas "
+                        f"DataFrame; got {type(source).__name__}")
+    if not source:
+        raise ValueError("no columns to draw: pass {x name: values, y name: values, ...}")
+    columns = {str(k): np.asarray(v) for k, v in source.items()}
+    names = list(columns)
+    x = columns[names[0]]
+    lengths = {len(v) for v in columns.values() if v.ndim == 1}
+    if len(lengths) > 1 and not any(v.ndim == 2 for v in columns.values()):
+        raise ValueError("the columns differ in length: " + ", ".join(f"{n} {len(v)}" for n, v in columns.items()))
+    labels = None
+    if x.ndim == 1 and not np.issubdtype(x.dtype, np.number) and not np.issubdtype(x.dtype, np.bool_):
+        labels = [str(v) for v in x]        # run names, surfaces: one row each
+        columns[names[0]] = np.arange(len(x))
+    return Table(name, columns, labels=labels)
+
+
+def _bins(values, bins):
+    """Integer data that spans fewer values than ``bins``: one bin per value; else ``bins``."""
+    ok = values[np.isfinite(values)]
+    if len(ok) and np.all(ok == np.round(ok)) and np.ptp(ok) <= bins:
+        return np.arange(ok.min() - 0.5, ok.max() + 1.0)
+    return bins
+
+
+def error_columns(names) -> dict:
+    """``{column: its error column}`` for the columns that have one (``"D"`` and ``"D err"``;
+    also ``error``, ``std``, ``sem``)."""
+    out = {}
+    for n in names:
+        for suffix in ERROR_SUFFIXES:
+            if n.lower().endswith(suffix) and n[:-len(suffix)] in names:
+                out[n[:-len(suffix)]] = n
+    return out
 
 
 def _known_column(names: list, y, table: str) -> str:
@@ -125,25 +190,32 @@ def _named_rows(x, labels) -> bool:
     return labels is not None and len(labels) == len(x) and np.array_equal(x, np.arange(len(x)))
 
 
-def _draw_named_rows(ax, columns, labels, color):
-    """One bar per named row for the first value column, its value written on the bar; the
-    other columns stay in the table. The axis starts near the values when they are far from 0,
-    so 4.6 and 4.9 eV do not look alike."""
+def _draw_named_rows(ax, columns, labels, color, errors=None):
+    """One bar per named row for the first value column, its value written on the bar (with its
+    error bar when the table has an error column, :func:`error_columns`); the other columns stay
+    in the table. The axis starts near the values when they are far from 0, so 4.6 and 4.9 eV do
+    not look alike."""
     from .plotstyle import axis_label
 
-    name = list(columns)[1]
+    errors = errors or {}
+    name = next(n for n in list(columns)[1:] if n not in errors.values())
     y = np.asarray(columns[name], float)
     x = np.arange(len(y))
-    ax.bar(x, y, width=0.6, color=color, lw=0)
+    err = np.asarray(columns[errors[name]], float) if name in errors else None
+    ax.bar(x, y, width=0.6, color=color, lw=0, yerr=err, capsize=3 if err is not None else 0,
+           error_kw={"lw": 0.8})
     ok = y[np.isfinite(y)]
     if len(ok):
         lo, hi = ok.min(), ok.max()
+        if err is not None and np.isfinite(err).any():
+            lo, hi = min(lo, np.nanmin(y - err)), max(hi, np.nanmax(y + err))
         pad = max(0.1 * (hi - lo), 0.05 * max(abs(lo), abs(hi)), 1e-12)
         bottom = lo - 3 * pad if lo - 3 * pad > 0 else min(0.0, lo - pad)
         ax.set_ylim(bottom, max(0.0, hi) + pad)
         for xi, yi in zip(x, y):
             if np.isfinite(yi):
-                ax.annotate(f"{yi:.3g}", (xi, yi), xytext=(0, 2), textcoords="offset points",
+                top = yi + (err[xi] if err is not None and np.isfinite(err[xi]) and yi >= 0 else 0.0)
+                ax.annotate(f"{yi:.3g}", (xi, top), xytext=(0, 2), textcoords="offset points",
                             ha="center", va="bottom", fontsize="small")
     ax.set_xticks(x, labels, rotation=45 if len(labels) > 5 else 0, ha="right" if len(labels) > 5 else "center")
     ax.set_xlim(-0.6, len(y) - 0.4)
@@ -205,11 +277,38 @@ def _draw_levels(ax, attributes, x, colors, ink="0.15", muted="0.35"):
     ax.set_ylim(ylo, yhi + top * (yhi - ylo))
 
 
+def _draw_grid(ax, columns: dict, units: dict, cmap: str = "viridis"):
+    """A 2D column over the two 1D ones (``{"phi": a, "psi": b, "F": F}``, ``F[i, j]`` at
+    ``(a[i], b[j])``): filled contours with a color bar (free energy surfaces, grid slices)."""
+    from .colormaps import get_colormap
+    from .plotstyle import axis_label
+
+    names = list(columns)
+    grids = [n for n in names if np.asarray(columns[n]).ndim == 2]
+    axes_ = [n for n in names if np.asarray(columns[n]).ndim == 1]
+    if len(grids) != 1 or len(axes_) != 2:
+        raise ValueError("a 2D plot takes two 1D columns (x, y) and one 2D column z[i, j] at (x[i], y[j]); "
+                         f"got {', '.join(f'{n} {np.shape(columns[n])}' for n in names)}")
+    xn, yn, zn = axes_[0], axes_[1], grids[0]
+    x, y, z = (np.asarray(columns[n], float) for n in (xn, yn, zn))
+    if z.shape == (len(y), len(x)) and z.shape != (len(x), len(y)):
+        z = z.T
+    if z.shape != (len(x), len(y)):
+        raise ValueError(f"{zn} has shape {z.shape}; it must be ({xn}, {yn}) = ({len(x)}, {len(y)})")
+    filled = ax.contourf(x, y, z.T, levels=20, cmap=get_colormap(cmap))
+    ax.contour(x, y, z.T, levels=filled.levels[::4], colors="k", linewidths=0.3, alpha=0.5)
+    ax.figure.colorbar(filled, ax=ax, label=axis_label(zn, units.get(zn)))
+    ax.set_xlabel(axis_label(xn, units.get(xn)))
+    ax.set_ylabel(axis_label(yn, units.get(yn)))
+
+
 def _draw(ax, title: str, columns: dict, histogram: str | None, show_title: bool = True, labels=None,
-          attributes=None, units=None):
+          attributes=None, units=None, own: bool = False):
     """Draw a view onto ``ax`` in the active :mod:`ewald.plotstyle` (labels with the ``units`` of
     the table's columns, :attr:`ewald.verbs.Table.units`); a table of named rows as bars, and the
-    ``levels``/``regions``/``gaps`` of its ``attributes`` over it."""
+    ``levels``/``regions``/``gaps`` of its ``attributes`` over it. A column ``"D err"`` (also
+    ``error``, ``std``, ``sem``) is drawn as the error bars of ``"D"``; a 2D column over two 1D
+    ones as filled contours. ``own``: data a cell computed, where a short series gets markers."""
     from .plotstyle import axis_label, legend_labels, start_at_zero
 
     import matplotlib as mpl
@@ -221,6 +320,11 @@ def _draw(ax, title: str, columns: dict, histogram: str | None, show_title: bool
     units = getattr(columns, "units", None) if units is None else units
     units = units or {}
     names = list(columns)
+    if histogram is None and any(np.asarray(columns[n]).ndim == 2 for n in names):
+        _draw_grid(ax, columns, units)
+        if show_title and title:
+            ax.set_title(title)
+        return
     x = np.asarray(columns[names[0]], float)
     if histogram is not None:
         width = x[1] - x[0] if len(x) > 1 else 1.0
@@ -235,25 +339,37 @@ def _draw(ax, title: str, columns: dict, histogram: str | None, show_title: bool
         if show_title:
             ax.set_title(title)
         return
+    errors = error_columns(names)
+    ys = [n for n in ys if n not in errors.values()]
     if len(names) > 1 and _named_rows(x, labels):   # one value per surface, per run, ...: bars
-        _draw_named_rows(ax, columns, labels, first)
-        if show_title:
+        _draw_named_rows(ax, columns, labels, first, errors)
+        if show_title and title:
             ax.set_title(title)
         return
     sticks = title.endswith("-peaks")
     if sticks and "Intensity" in columns:
         ys = ["Intensity"]
+    # a cell's few numbers (per run, per temperature) get markers; out of order, markers only
+    marker = "o" if own and len(x) <= 20 else None
+    line = "none" if own and len(x) > 1 and not (np.all(np.diff(x) >= 0) or np.all(np.diff(x) <= 0)) else None
+    if line and marker is None:
+        marker = "o"
     for name, label in zip(ys, legend_labels(ys)):
         y = np.asarray(columns[name], float)
         ok = np.isfinite(y)
-        if sticks:
+        if name in errors:
+            err = np.asarray(columns[errors[name]], float)
+            ax.errorbar(x[ok], y[ok], yerr=err[ok], label=label, zorder=2, capsize=2.5,
+                        marker=marker or "o", ms=3.5, ls=line or "-")
+        elif sticks:
             ax.vlines(x[ok], 0, y[ok], label=label, lw=1.0, color=first)
         elif name == "Experimental":   # measured pattern: points under the calculated curve
             ax.plot(x[ok], y[ok], ls="none", marker="o", ms=2.0, mew=0, color="0.45", label=label, zorder=1)
         elif name.endswith(" fit"):
             ax.plot(x[ok], y[ok], ls="--", lw=0.9, label=label, zorder=3)
         else:
-            ax.plot(x[ok], y[ok], label=label, zorder=2)
+            ax.plot(x[ok], y[ok], label=label, zorder=2, marker=marker, ms=3.5,
+                    **({"ls": line} if line else {}))
     ax.set_xlabel(axis_label(names[0], units.get(names[0])))
     start_at_zero(ax, x)
     if sticks or title in ("diffraction", "structure-factor") or all(n.startswith("Count") for n in ys):
@@ -266,12 +382,12 @@ def _draw(ax, title: str, columns: dict, histogram: str | None, show_title: bool
         ax.legend(loc="best", frameon=True, framealpha=0.85, edgecolor="none")
     elif len(ys) > 1:
         ax.legend(loc="best")
-    if show_title:
+    if show_title and title:
         ax.set_title(title)
 
 
 def figure(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None,
-           frame: int | list = 0, bins: int = 50, size: str | tuple | None = None, title: bool = False,
+           frame: int | list = 0, bins: int = 50, size: str | tuple | None = None, title: bool | str = False,
            xlim: tuple | None = None, ylim: tuple | None = None, layout: str | None = None):
     """The matplotlib Figure of a view (what :func:`show` draws), without pyplot, in the
     publication style of :mod:`ewald.plotstyle` (``size``: a column width name or inches;
@@ -281,13 +397,19 @@ def figure(source, table: str | None = None, y: str | list | None = None, histog
     from . import plotstyle
 
     fig = plotstyle.figure(size)
+    text = title if isinstance(title, str) else None   # a title of its own; True: the table's name
     with plotstyle.context(*fig._ewald_style):
         if is_comparison({"frame": frame, "y": y, "layout": layout}):
-            _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim, title)
+            _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim, bool(title) and not text)
+            if text:
+                fig.suptitle(text)
             return fig
         ax = fig.add_subplot()
-        _draw(ax, *view_data(source, table, y, histogram, frame, bins), histogram, show_title=title)
+        _draw(ax, *view_data(source, table, y, histogram, frame, bins), histogram,
+              show_title=bool(title) and not text, own=source is not None and not _is_structure(source))
         _limit(ax, xlim, ylim)
+        if text:
+            ax.set_title(text)
     return fig
 
 
@@ -300,7 +422,7 @@ def _limit(ax, xlim, ylim):
 
 def show(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None,
          frame: int | list = 0, bins: int = 50, xlim: tuple | None = None, ylim: tuple | None = None,
-         layout: str | None = None, panel: bool | None = None, save=None):
+         layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None):
     """Show ``source`` (a Pipeline or a DataCollection) at ``frame``.
 
     ``show(pipe)`` alone (a Pipeline or DataCollection; a table still plots) is a picture of the structure, drawn with the pipeline's view settings (a
@@ -321,7 +443,19 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     each frame, ``y=["Cu-Cu", "Cu-Zr"]`` several columns of one frame (names or their legend
     labels). ``layout`` puts them on one axis (``"overlay"``, the default), shifted one above the
     other (``"offset"``, a waterfall) or in panels sharing x (``"stack"``). A comparison is a
-    fixed figure in the GUI too (it does not follow the frame)."""
+    fixed figure in the GUI too (it does not follow the frame).
+
+    Numbers a cell computed are drawn the same way, so they need no matplotlib code of their own:
+    ``source`` may be a dict of columns (the first is x) or a pandas DataFrame (:func:`as_table`).
+    ``show({"density": rho, "sp3": f3, "sp3 err": e3})`` draws lines with markers and error bars
+    (a column ``"<name> err"``, also ``error``/``std``/``sem``); text in the first column
+    (``{"run": ["Cl 0%", "Cl 50%"], "D": D}``) draws one bar per row; a 2D column over two 1D ones
+    (``{"phi": phi, "psi": psi, "F (kJ/mol)": F}``, ``F[i, j]`` at ``(phi[i], psi[j])``) draws
+    filled contours with a color bar; ``histogram="Cluster size"`` the histogram of a column;
+    ``y=[...]`` and ``layout`` pick and arrange columns as for a table. ``title`` puts a title over
+    the figure (the GUI's live plot of a pipeline table keeps its own)."""
+    own = source is not None and not _is_structure(source)
+    source = as_table(source)
     comparison = is_comparison({"frame": frame, "y": y, "layout": layout})
     if table is None and y is None and histogram is None and not comparison and _is_structure(source):
         return _show_structure(source, frame, save)
@@ -335,16 +469,20 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
             n = len(frame) if isinstance(frame, (list, tuple)) else len(y) if isinstance(y, (list, tuple)) else 1
             fig = plt.figure(figsize=(w, h * max(1.0, 0.6 * n)) if layout == "stack" else (w, h),
                              layout="constrained")
-            title = _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim)
+            name = _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim)
+            if title:
+                fig.suptitle(title)
         if save is not None:
             plotstyle.save(fig, save)
         plt.show()
-        return Plot(fig, title)
-    title, columns = view_data(source, table, y, histogram, frame, bins)
+        return Plot(fig, title or name)
+    name, columns = view_data(source, table, y, histogram, frame, bins)
     with plotstyle.context():
         fig, ax = plt.subplots(figsize=plotstyle.figsize(), layout="constrained")
-        _draw(ax, title, columns, histogram)
+        _draw(ax, name, columns, histogram, own=own)
         _limit(ax, xlim, ylim)
+        if title:
+            ax.set_title(title)
     # what was asked, for the GUI: a show() of the notebook's pipeline is a live plot there
     args = {"table": table, "y": y, "histogram": histogram, "bins": bins,
             "xlim": None if xlim is None else [float(v) for v in xlim],
@@ -354,7 +492,7 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     if save is not None:
         plotstyle.save(fig, save)
     plt.show()
-    return Plot(fig, title)
+    return Plot(fig, title or name)
 
 
 # ------------------------------------------------------------------ comparison plots
@@ -403,6 +541,7 @@ def compare_data(source, table: str | None = None, y=None, histogram: str | None
     several frames share their bins."""
     from .verbs import Table
 
+    source = as_table(source)
     frames = list(frame) if isinstance(frame, (list, tuple)) else [frame]
     columns = list(y) if isinstance(y, (list, tuple)) else None if y is None else [y]
     if not frames:
@@ -416,6 +555,8 @@ def compare_data(source, table: str | None = None, y=None, histogram: str | None
     if histogram is not None:
         if columns is not None:
             raise ValueError("y= is for tables; a histogram compares frames (frame=[...])")
+        if isinstance(source, Table):
+            raise ValueError("a histogram of a column is one plot: show(data, histogram=...) without layout")
         values = []
         for f in frames:
             data = source.compute(f) if hasattr(source, "compute") else source
