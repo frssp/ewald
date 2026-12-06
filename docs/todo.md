@@ -1164,9 +1164,6 @@ From the 2026-10-19 review (expression sandbox, session classes, Forge consent a
 - What the AI may read (`ewald.llm.access`, Preferences › AI › Folders the AI may read, Ask before
   the AI connects to a host): `ewald ask` and the MCP server have no flag for the folders and never
   ask about hosts; the allowed hosts are forgotten with each new chat.
-- The GUI's "Python code in session" question covers only top-level PythonScript and
-  PythonModifier entries; nested `__modifier__` code and a disabled `Plumed` load silently
-  disabled, with only a log message.
 - The saved API key: the Forge test subprocess gets a null keyring backend and a scratch config
   folder, but plugin code there could still read `~/.config/ewald/credentials.json` (file
   fallback) by absolute path or call the OS keychain tool directly. Run that subprocess as a

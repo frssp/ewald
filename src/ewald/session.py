@@ -15,6 +15,7 @@ runs when loaded with ``allow_code=True``; otherwise those modifiers come back d
 from __future__ import annotations
 
 import base64
+import contextvars
 import importlib
 import inspect
 import io
@@ -74,9 +75,43 @@ def decode(value, allow_code=False):
         return {_hashable(decode(v, allow_code)) for v in value["__set__"]}
     if "__dict__" in value:
         return {_hashable(decode(k, allow_code)): decode(v, allow_code) for k, v in value["__dict__"]}
-    if "__modifier__" in value:
-        return modifier_from_dict(value["__modifier__"], allow_code)[0]
+    if "__modifier__" in value:   # a step inside another step's settings
+        m, warning = modifier_from_dict(value["__modifier__"], allow_code)
+        if warning:
+            _note(warning)
+        return m
     return {k: decode(v, allow_code) for k, v in value.items()}
+
+
+_NESTED = contextvars.ContextVar("ewald_session_nested_warnings", default=None)
+
+
+def _note(warning: str):
+    """A warning about a step nested in another's settings: into the list :func:`load_session`
+    collects (so ``Session.warnings`` and the GUI's question name it), else a Python warning."""
+    found = _NESTED.get()
+    if found is not None:
+        found.append(warning)
+    else:
+        warnings.warn(warning, stacklevel=3)
+
+
+def code_warnings(path) -> list[str]:
+    """What session ``path`` holds that runs only with ``allow_code=True``: one line per step,
+    steps nested in other steps' settings too (Python code, a PLUMED input that loads a library).
+    The GUI asks before loading such a session with its code; reading this runs nothing."""
+    with open(os.fspath(path), encoding="utf-8") as fh:
+        doc = json.load(fh)
+    found: list = []
+    token = _NESTED.set(found)
+    try:
+        for entry in doc.get("modifiers", []):
+            _, warning = modifier_from_dict(entry, False)
+            if warning:
+                found.append(warning)
+    finally:
+        _NESTED.reset(token)
+    return [w for w in found if "allow_code=False" in w]
 
 
 def _hashable(k):
@@ -388,12 +423,16 @@ def load_session(path, *, allow_code: bool = False) -> Session:
     source = source_from_dict(doc["source"], base)
     found = []
     pipe = Pipeline(source)
-    for entry in doc.get("modifiers", []):
-        m, warning = modifier_from_dict(entry, allow_code)
-        if warning:
-            found.append(warning)
-        if m is not None:
-            pipe.modifiers.append(m)
+    token = _NESTED.set(found)   # warnings about nested steps go into the same list
+    try:
+        for entry in doc.get("modifiers", []):
+            m, warning = modifier_from_dict(entry, allow_code)
+            if warning:
+                found.append(warning)
+            if m is not None:
+                pipe.modifiers.append(m)
+    finally:
+        _NESTED.reset(token)
     for w in found:
         warnings.warn(w, stacklevel=2)
     camera = decode(doc.get("camera")) if doc.get("camera") else None

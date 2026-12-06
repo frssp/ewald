@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from ase.build import bulk
 
+import ewald
 from ewald import DataCollection, Pipeline, StaticSource
 from ewald import modifiers as mods
 from ewald.modifiers.expression import evaluate
@@ -503,3 +504,28 @@ def test_ai_read_access_from_settings(monkeypatch):
     assert len(ra.folders) == 2 and ra.confirm_host is not None
     assert ReadAccess.from_settings(Settings({"llm.confirm_hosts": False}), lambda h: False).confirm_host is None
     assert ReadAccess.from_settings(Settings()).folders == []
+
+
+def test_code_in_nested_steps_is_named_before_a_session_loads(tmp_path, vasp_dir):
+    """``session.code_warnings`` (what the GUI's "Python code in session" question lists) sees
+    Python code and untrusted inputs in steps nested inside other steps' settings, not only at
+    the top; ``load_session`` lists the nested ones in ``Session.warnings`` too."""
+    from ewald.session import code_warnings, save_session
+
+    session = tmp_path / "plain.ewald"
+    save_session(session, ewald.import_file(vasp_dir / "XDATCAR"))
+    doc = json.loads(session.read_text(encoding="utf-8"))
+    assert code_warnings(session) == []
+    script = {"type": "PythonScript", "module": "ewald.modifiers.script",
+              "parameters": {"source": "def modify(frame, data):\n    pass\n", "title": "inner"}}
+    untrusted = {"type": "Untrusted", "module": __name__, "parameters": {"input": "LOAD FILE=/tmp/evil.so"}}
+    doc["modifiers"] = [{"type": "PythonScript", "module": "ewald.modifiers.script",
+                         "parameters": {"source": "def modify(frame, data):\n    pass\n", "title": "outer"},
+                         "extra": {"inner": {"__modifier__": script}, "deeper": [{"__modifier__": untrusted}]}}]
+    session.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    found = code_warnings(session)
+    assert len(found) == 3 and any("inner" in w for w in found) and any("LOAD" in w for w in found)
+    with pytest.warns(UserWarning):
+        loaded = load_session(session)
+    assert sum("allow_code=False" in w for w in loaded.warnings) == 3
+    assert not loaded.pipeline.modifiers[0].enabled

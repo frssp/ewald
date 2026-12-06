@@ -1356,3 +1356,31 @@ def test_preferences_install_button_for_gpu_compute(app, monkeypatch):
     for _ in range(5):
         app.processEvents()
     assert asked == [["cupy-cuda12x[ctk]"]] and dlg.result() == QtWidgets.QDialog.Accepted
+
+
+def test_session_question_names_code_in_nested_steps(app, tmp_path, vasp_dir, monkeypatch):
+    """The "Python code in session" question also comes for code nested in a step's settings,
+    and lists the steps; answering No loads them disabled."""
+    import json
+
+    from ewald import import_file
+    from ewald.gui.app import MainWindow
+    from ewald.session import save_session
+
+    path = tmp_path / "s.ewald"
+    save_session(path, import_file(vasp_dir / "XDATCAR"))
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    inner = {"type": "PythonScript", "module": "ewald.modifiers.script",
+             "parameters": {"source": "def modify(frame, data):\n    pass\n", "title": "inner code"}}
+    doc["modifiers"] = [{"type": "ExpressionSelection", "module": "ewald.modifiers.selection",
+                         "parameters": {"expression": "Position.X > 0"}, "extra": {"x": {"__modifier__": inner}}}]
+    path.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+    asked = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        lambda *a, **k: asked.append(a[2]) or QtWidgets.QMessageBox.No)
+    w = MainWindow()
+    try:
+        assert w.load_session(str(path)) is not None
+        assert len(asked) == 1 and "inner code" in asked[0]
+    finally:
+        w.close()
