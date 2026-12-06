@@ -252,6 +252,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- The Plugins side bar listed what an installed plugin adds to workflow sources and simulation
+  codes under no kind (`k.rstrip("s")` gave `workflow` and `code`); the kinds now come from one
+  `plugins.PLUGIN_KINDS` table that also drives the entry point groups and `ewald plugins`.
+
 - In the standalone app, the Modifier Forge's Verify, a notebook kernel on "This Python" and the
   OpenGL probe started `ewald-gui.exe` as if it were Python; they now start the console launcher
   `ewald.exe`, as plugin installs did (`ewald.interpreter.python_executable`).

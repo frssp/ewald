@@ -62,11 +62,8 @@ KINDS = ("modifier", "reader", "writer", "visual", "overlay", "colormap", "theme
 _DECORATORS = {k: k for k in KINDS} | {f"register_{k}": k for k in KINDS} | {"claude_tool": "tool", "ai_tool": "tool"}
 DEFAULT_CATALOG = "https://raw.githubusercontent.com/frssp/ewald-plugins/main/index.json"
 TOKEN_HOSTS = ("raw.githubusercontent.com", "api.github.com")
-_STATUS_KEYS = {"modifiers": "modifier", "readers": "reader", "writers": "writer", "visuals": "visual",
-                "overlays": "overlay", "colormaps": "colormap", "themes": "theme", "tools": "tool",
-                "ui_themes": "ui_theme", "ai_providers": "ai_provider", "settings_pages": "settings_page",
-                "panels": "panel", "menu_items": "menu_item", "workflows": "workflow_source",
-                "codes": "simulation_code"}
+_KIND_OF = {k.key: k.kind for k in plugins.PLUGIN_KINDS}   # contributions key -> kind
+_STATUS_KEYS = {k.key: k.kind for k in plugins.PLUGIN_KINDS if k.kind in KINDS}   # status() key -> kind
 
 
 @dataclass
@@ -166,7 +163,7 @@ def installed() -> list[Installed]:
             name=p.name or pid, origin=p.origin, id=pid, version=version, summary=p.description,
             publisher=p.publisher, state=p.state, error="; ".join(p.errors),
             package=package, path=path, installed_at=installed_time(package, p.origin),
-            provides={k.rstrip("s"): list(v) for k, v in p.contributions.items() if v}))
+            provides={_KIND_OF.get(k, k): list(v) for k, v in p.contributions.items() if v}))
     session = Installed(name="This session", origin="python")
     status = plugins.status()
     for key, kind in _STATUS_KEYS.items():
