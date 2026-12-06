@@ -17,6 +17,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   matplotlib of its own, and its chat marks a tool that failed ("✗ insert_cell failed", the
   error in the tooltip). A tool name that is one of ewald's Python functions (`show`, `rdf`)
   tells the model to write it in a cell.
+- `ewald eval --category hard` (D114): eight studies that separate models, with traps check_run
+  does not flag (a run too short to hold enough hops, a heating ramp), several traps at once, an
+  oxide-ion conductor, Nernst-Einstein conductivity and room-temperature extrapolation in the
+  units asked for, a premise the data contradict and two follow-ups.
 
 - Preferences › Atoms › Color scheme offers VESTA next to Jmol and CPK; Preferences, the
   renderers' default colors and themes now share one lookup (`themes.element_color`).
@@ -165,6 +169,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- All-frames steps (MeanSquaredDisplacement, VACF, ...) below selection steps (SelectType,
+  ExpressionSelection, Invert/Clear/ExpandSelection, Slice with `select=True`) read the
+  positions straight from the file in a few pieces, as without them, and analyses separated
+  by a selection step share one read (`selects_only`; 200 atoms x 5000 frames: 31.7 s, now 0.5 s).
 - Load session asks before running code also for steps nested in another step's settings and
   lists the steps; `load_session` puts their warnings in `Session.warnings`. The GUI's answer
   about an SSH host the AI named holds for the window, new chats included.

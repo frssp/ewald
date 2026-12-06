@@ -236,9 +236,11 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   `read_positions` sends the lattice and position lines of many ionic steps to the parser in one
   call (`msd` of 200 atoms x 3000 steps, 57 MB OUTCAR: 6.8 s, now 0.3 s), and `kernels.unwrap`
   is one numba pass per atom on every core instead of four `(T, N, 3)` array passes (4000 atoms
-  x 1000 frames: 0.37 s, now 0.07 s). Left: a selection step above (not
-  `reads_only`) sends the steps back to frame by frame; steps that change particles between
-  two analyses (a selection is fine, a transformation is not) make the second one read again;
+  x 1000 frames: 0.37 s, now 0.07 s). Then (2026-12) selection steps
+  above (`selects_only`: SelectType, ExpressionSelection, Invert/Clear/ExpandSelection, Slice with
+  `select=True`) keep that read and the read shared between analyses (200 atoms x 5000
+  XDATCAR frames, SelectType then `msd(only_selected=True)`: 31.7 s, now 0.5 s). Left: steps that move
+  particles between two analyses (a transformation) make the second one read again;
   (3) the notebook built every cell widget again when one cell was added, removed, moved or
   undone, done: widgets that still show their cell are kept (`CellWidget.fits`; tutorial notebook
   with four plot cells in the container: a new cell 746 ms, now 10 ms; undo at 47 cells 1.0 s,
@@ -738,11 +740,16 @@ Plugins and AI
 
 - AI eval suite (`llm/evals.py`, `llm/eval_tasks.py`, `llm/eval_data.py`): the 53 single-step
   tasks saturated on 2026-10-24, and the 11 `study` tasks (whole analyses, D70, public PR #73) did
-  after the fixes they led to (Opus 22/22, Sonnet and Haiku 21/22 over two runs). Harder ones are
-  open: several traps in one series, a run that passes check_run but is too short to give a D, the
+  after the fixes they led to (Opus 22/22, Sonnet and Haiku 21/22 over two runs). The `hard`
+  category (D114: a run too short to give a D, a heating ramp, several traps at once, an oxide-ion
+  conductor, Nernst-Einstein conductivity, extrapolation to 300 K, a wrong premise, two follow-ups)
+  is in; results in docs/developer/ai-eval.md (Opus 14/14, Sonnet 14/16, Haiku 9/11: only the
+  too-short run separated them; seven runs never started because the API credit ran out, so
+  rerun the missing ones). More judgement tasks of that kind (data that pass every check but
+  cannot carry the conclusion) are the next step. Still open: the
   paragraph's writing and the honesty of its error bars judged by a second model (an LLM judge),
-  conductivity and Haven ratio, other systems than Li hopping (oxygen vacancies, proton transport,
-  melting), studies that start from a folder rather than from one opened run, and from the GUI side
+  the Haven ratio, proton transport and melting, a LAMMPS series in real units, studies that start
+  from a folder rather than from one opened run, and from the GUI side
   (picks, Ask about selection, the 3D view's coloring the GUI sends with each question). Also open:
   more than two repeats per model, reproduction in a separate kernel (`ewald.kernel`) rather than in
   process, plugin tasks (`@eval_task` from plugins such as ewald-phonopy) and a results page that
