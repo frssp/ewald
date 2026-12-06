@@ -245,17 +245,19 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   scrolling fast through a long notebook builds about five cells per step (25-45 ms each step
   in the container); a stand-in's height is a guess, so the scroll bar's length changes as
   cells are built.
-- Pipeline output cache: plugin modifiers are never reused (`Modifier.cacheable` is None for
-  them); first-party plugins (ewald-phonopy, ewald-plumed) could set `cacheable = True` where
-  their output depends only on their settings.
+- Pipeline output cache: plugin modifiers are reused only when they say so (`cacheable = True`:
+  ewald-plumed's LoadColvar and FreeEnergySurface since 2026-12, ewald-phonopy has no steps).
+  `Plumed` stays uncached by the pipeline (it keeps its own result): its input may `INCLUDE` or
+  name `REFERENCE=` files that the pipeline's file stamps do not see. The frame cache now keys a
+  step by the files its settings name too, as the result store did, so a changed COLVAR is read again.
 - Results that survive Run all (D108): done for built-in steps over file sources and for
   all-frames steps (`ewald.result_store`; 108k atoms, CNA + PTM + Coordination, Run all 1.0 s,
   now 0.03 s; `msd` over 10000 XDATCAR frames 0.75 s, now 0.01 s). Left: per-frame results of a
   Python step and the steps after it (a deterministic function could be keyed by its token as
   the all-frames steps are; nondeterministic ones are the risk); sources without files
   (`StaticSource`, workflow folders, plugin schemes such as `aiida:`); a notebook run in a
-  separate kernel restarts it on Run all, so nothing is kept there; the store's 512 MiB is not a
-  preference yet. The frame index on disk now follows grown files and remote files; OUTCAR and
+  separate kernel restarts it on Run all, so nothing is kept there; the store's size is
+  Preferences › Compute › Memory (`performance.result_memory`, 512 MB). The frame index on disk now follows grown files and remote files; OUTCAR and
   vasprun.xml are still scanned on every open (they only look for a few lines).
 - Structure identification at 108k atoms: the periodic kNN is a numba cell list now (0.10-0.22 s
   for k = 12-33, was 0.32-0.71 s with cKDTree + image padding). PTM (0.93 s) and Steinhardt

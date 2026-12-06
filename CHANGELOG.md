@@ -10,6 +10,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Preferences › Compute › Memory › *Results kept across Run all* (`performance.result_memory`,
+  512 MB, 0 keeps none) sizes the store of results Run all reuses
+  (`ewald.result_store.shared.resize`).
+
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): `ewald setup` installs ewald's agent
   skill (`SKILL.md`) for Claude Code, Codex or Pi; Preferences › AI › *Write analysis cells*
   (`llm.analysis_cells`) has the AI write its reading of a result as a 🟢/⚠️ markdown cell;
@@ -235,6 +239,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- A step that reads a file its settings name kept its old output after the file changed, while
+  the frame cache held it; the cache now keys such a step by the file's size and time too, as
+  the result store did (`ewald.pipeline.KEYS_STAMP_FILES` tells plugins, which may then set
+  `cacheable`).
 
 - A new notebook made right after the window opened (File › New notebook, or opening a structure
   file) could import IPython at the same time as the 3D view's modules loading in the background,
