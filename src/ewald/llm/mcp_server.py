@@ -63,11 +63,15 @@ def build_server(toolset: Toolset | None = None):
     return server
 
 
-def serve(allow_code: bool = False, path: str | None = None):
+def serve(allow_code: bool = False, path: str | None = None, read_access=None):
+    """Serve the tools over stdio; ``read_access`` (:class:`ewald.llm.access.ReadAccess`, from
+    ``--read-folder``/``--allow-host``) limits what they may read."""
     import anyio
     from mcp.server.stdio import stdio_server
 
     toolset = Toolset(allow_code=allow_code)
+    if read_access is not None:
+        toolset.read_access = read_access
     if path:
         toolset.call("load_structure", {"path": path})
     server = build_server(toolset)
@@ -85,5 +89,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="ewald MCP server (stdio)")
     ap.add_argument("path", nargs="?", help="structure/trajectory to load at start")
     ap.add_argument("--allow-code", action="store_true", help="offer run_cell: the AI runs notebook cells it wrote")
+    ap.add_argument("--read-folder", action="append", default=[], metavar="DIR")
+    ap.add_argument("--allow-host", action="append", default=[], metavar="HOST")
     a = ap.parse_args()
-    serve(a.allow_code, a.path)
+    from .access import ReadAccess
+
+    serve(a.allow_code, a.path, ReadAccess.from_arguments(a.read_folder, a.allow_host))
