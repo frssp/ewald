@@ -146,10 +146,8 @@ def describe_selection(data: DataCollection, indices, radius: float = 6.0, cutof
                              "d": _round(np.linalg.norm(cell.minimum_image(pos[b] - pos[a])), 5)}
                             for n, a in enumerate(idx) for b in idx[n + 1:]]
     if len(idx) == 3:
-        a, b, c = idx   # angle at the middle particle, as the viewport's angle tool measures it
-        v1, v2 = cell.minimum_image(pos[a] - pos[b]), cell.minimum_image(pos[c] - pos[b])
-        sel["angle_at_middle"] = _round(np.degrees(np.arccos(np.clip(
-            v1 @ v2 / np.linalg.norm(v1) / np.linalg.norm(v2), -1, 1))), 5)
+        from ..measure import measure   # angle at the middle particle, as the viewport's angle tool measures it
+        sel["angle_at_middle"] = _round(measure(data, idx), 5)
 
     near = _environment_mask(data, idx, centroid, extent, radius) & ~selected
     env = {"radius": _round(radius), "count": int(near.sum()), "types": dict(Counter(types[near].tolist())),

@@ -419,3 +419,24 @@ def test_installed_plugins_by_name_or_most_recent_install(tmp_path):
     assert [i.name for i in pc.ordered(items)] == ["alpha", "This session", "zeta"]
     assert [i.name for i in pc.ordered(items, "recent")] == ["zeta", "alpha", "This session"]
     assert pc.installed_time(package="no-such-package-here") == 0.0
+
+
+def test_remove_file_names_the_program_holding_the_plugin_on_windows(tmp_path, monkeypatch):
+    """Removing a plugin renames it through fileops.replace, so a plugin file held open on Windows
+    fails with the program's name instead of a bare PermissionError (simulated on any OS)."""
+    from ewald import fileops
+
+    src = plugins.plugin_dir() / "held_plugin.py"
+    src.parent.mkdir(parents=True, exist_ok=True)
+    src.write_text("x = 1\n", encoding="utf-8", newline="\n")
+    item = pc.Installed(name="held_plugin", origin=str(src), path=str(src), id="held_plugin")
+
+    def locked(a, b):
+        raise PermissionError(13, "The process cannot access the file")
+
+    monkeypatch.setattr(fileops.os, "replace", locked)
+    monkeypatch.setattr(fileops, "_windows", lambda: True)
+    monkeypatch.setattr(fileops, "holders", lambda path: ["python.exe"])
+    with pytest.raises(fileops.FileInUseError, match="python.exe"):
+        pc.remove_file(item)
+    assert src.exists()

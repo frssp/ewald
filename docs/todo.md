@@ -1123,9 +1123,6 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 ## Code health
 
-- Tests that depend on their order: `tests/test_notebook.py::test_matplotlib_figures_and_images_become_image_outputs`
-  fails after `tests/test_results.py`, which leaves a matplotlib figure open (the default
-  alphabetical order runs them the other way round, so the suite passes).
 Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026-10-21):
 
 - Frozen apps have no Python at `sys.executable` (it is `ewald.exe` / the app binary): the Forge
@@ -1134,8 +1131,6 @@ Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026
 - Windows without OpenGL 3.2 gets the Legacy GL viewport with Qt's software OpenGL, but VTK's
   offscreen pictures (OpenGL renderer, `snapshot`, the notebook's frame pictures when they use
   OpenGL) still go to the system OpenGL 1.1 there; fall back to the ray tracer in that case.
-- `plugin_catalog` installs move folders with `shutil.move`, not `fileops.replace`, so a plugin
-  folder held open on Windows fails without naming the program.
 
 Left from the 2026-10-19 review (minimum image, element masses, color parsing and the
 dark-background test are shared now; `gui/app.py` and `gui/preferences.py` are split into
@@ -1146,8 +1141,6 @@ mixins and helper modules):
 - One element color lookup: `themes.element_colors`, `Settings.element_color` (Preferences
   offers only Jmol and CPK, not VESTA) and `render.type_color`.
 - The renderer-neutral type color/radius tables in `render.py` belong in their own module.
-- `Viewport._mic` and the bond-angle code in `gui/viewport.py` can use `Cell.minimum_image`
-  and share the angle helper with `llm/selection.py`.
 - Implicit state machines left from the 2026-11-10 audit (the bugs found were fixed in #147):
   run phase (queued/running) lives only in the cell widgets' Qt property, so the AI's
   `cell_summary` cannot see it, and `Cell.state` is a string; overlay actors (caption, labels,
