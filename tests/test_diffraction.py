@@ -199,3 +199,30 @@ def test_symmetry_analysis():
     tri = run(mods.SymmetryAnalysis(), crystal("tri"))
     assert tri.attributes["SymmetryAnalysis.space_group"] == "P1"
     assert list(tri["Equivalent Atom"]) == list(range(tri.count))
+
+
+def test_amplitudes_in_chunks_match_one_direct_sum():
+    """_amplitudes (S(q) direct, powder peaks) goes through the atoms in chunks and computes
+    only the k, l rectangle of each h plane inside g_max: the same F there as the plain sum."""
+    from ewald import diffraction as dif
+    from ewald.data import Cell
+
+    rng = np.random.default_rng(4)
+    cell = Cell(np.array([[6.0, 0, 0], [1.0, 7.0, 0], [0.5, 0.3, 5.5]]), pbc=(True,) * 3)
+    frac = rng.random((50, 3))
+    codes = rng.integers(0, 3, 50)
+    recip = np.linalg.inv(cell.matrix).T
+    g_max = 0.9
+    bounds = dif._hkl_bounds(cell, g_max)
+    w_q = lambda t, g: (t + 1.0) * np.exp(-g)            # noqa: E731 - depends on |g| (x-ray like)
+    w_flat = lambda t, g: np.full(np.shape(g), t + 1.0)   # noqa: E731 - one number per type (neutron like)
+    for weights in (w_q, w_flat):
+        F, g, (h, k, l) = dif._amplitudes(frac, codes, weights, bounds, recip, np, g_max=g_max, chunk_bytes=1)
+        H, K, L = np.meshgrid(h, k, l, indexing="ij")
+        hkl = np.stack([H, K, L], -1).astype(float)
+        phase = np.exp(2j * np.pi * np.einsum("abcx,nx->abcn", hkl, frac))
+        w = np.stack([weights(t, g) for t in codes], -1)
+        ref = (w * phase).sum(-1)
+        inside = g <= g_max
+        np.testing.assert_allclose(F[inside], ref[inside], atol=1e-10)
+        assert np.all(F[~inside & (g > g_max * 1.5)] == 0)   # outside every rectangle: never computed
