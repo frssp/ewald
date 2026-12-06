@@ -10,6 +10,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `ewald ask` and `ewald mcp` take `--read-folder DIR` and `--allow-host HOST` (repeatable)
+  to limit the files and SSH hosts the AI's tools read; `ewald ask --ask-hosts` asks on the
+  terminal. `ewald.session.code_warnings(path)` lists what a session would run with `allow_code`.
+
 - Preferences › Compute › Memory › *Results kept across Run all* (`performance.result_memory`,
   512 MB, 0 keeps none) sizes the store of results Run all reuses
   (`ewald.result_store.shared.resize`).
@@ -143,6 +147,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   Ask AI is told to use it when it reports how a number depends on a choice. (D84, #113)
 
 ### Changed
+
+- Load session asks before running code also for steps nested in another step's settings and
+  lists the steps; `load_session` puts their warnings in `Session.warnings`. The GUI's answer
+  about an SSH host the AI named holds for the window, new chats included.
 
 - Faster: `import ewald` no longer imports numba (its kernels compile on first use,
   `ewald.numba_guard.lazy_jit`); all-frames steps over an OUTCAR read the positions of many ionic
