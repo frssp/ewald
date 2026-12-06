@@ -1105,7 +1105,9 @@ def _modifier_key(m):
     if not cacheable:
         return None
     state = _freeze({k: v for k, v in vars(m).items() if not k.startswith("_") and k not in _RUN_STATE})
-    return None if state is _UNKEYABLE else (id(m), type(m), state)
+    # with the files its settings name (size and time), so a step that reads a file it names
+    # (a COLVAR, a reference structure) is computed again once that file changed
+    return None if state is _UNKEYABLE else (id(m), type(m), state, _stamps_or_same(m))
 
 
 def _stamps_or_same(m):
