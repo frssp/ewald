@@ -11,7 +11,7 @@
   "ewald": "0.2.0",
   "commit": "91e84db",
   "date": "2026-12-06T22:13:27+0000",
-  "note": "2 runs that never started (API credit) replaced by later runs of the same tasks; hard-drift and hard-melt added the same day (public PR #N)"
+  "note": "2 runs that never started (API credit) replaced by later runs of the same tasks; hard-drift and hard-melt added the same day (public PR #186)"
  },
  "summary": {
   "tasks": 20,

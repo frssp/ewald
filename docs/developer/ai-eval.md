@@ -33,7 +33,7 @@ Graders added: `Number(..., factor=)` and `Mentions(..., factor=)` accept a valu
 conductivity.
 
 Runs with `--category hard --allow-code --repeat 2` (the first eight tasks in public PR #174,
-`hard-drift` and `hard-melt` added after them, public PR #NEWPR), effort high, first-party API.
+`hard-drift` and `hard-melt` added after them, public PR #186), effort high, first-party API.
 Seven runs of the first pass never started because the API credit ran out; they were run again
 once it was topped up, so every task has two runs per model.
 
