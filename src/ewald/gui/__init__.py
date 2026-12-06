@@ -338,7 +338,9 @@ def probe_opengl(extra_env: dict, timeout: float = 60) -> tuple[bool, str]:
     import subprocess
 
     try:
-        out = subprocess.run([sys.executable, "-c", GL_PROBE], env={**os.environ, **extra_env},
+        from ..interpreter import python_executable
+
+        out = subprocess.run([python_executable(), "-c", GL_PROBE], env={**os.environ, **extra_env},
                              capture_output=True, text=True, timeout=timeout, encoding="utf-8", errors="replace")
     except subprocess.TimeoutExpired:
         return False, "timed out"

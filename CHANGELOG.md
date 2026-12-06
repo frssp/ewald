@@ -252,6 +252,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- In the standalone app, the Modifier Forge's Verify, a notebook kernel on "This Python" and the
+  OpenGL probe started `ewald-gui.exe` as if it were Python; they now start the console launcher
+  `ewald.exe`, as plugin installs did (`ewald.interpreter.python_executable`).
+
 - A step that reads a file its settings name kept its old output after the file changed, while
   the frame cache held it; the cache now keys such a step by the file's size and time too, as
   the result store did (`ewald.pipeline.KEYS_STAMP_FILES` tells plugins, which may then set
