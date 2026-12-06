@@ -8,14 +8,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## In progress
 
-- Refactoring picked from a tech-debt survey (D111): one `Job`/`start` for GUI worker threads,
-  the AI tool definitions split by group into `llm/tooldefs/`, the GUI tests split into
-  `tests/gui/` and an unreachable `titleChanged.emit()` fixed (public PR #163); one
-  `SceneOptions` for the scene keywords of every renderer (public PR #164); one Qt-free
-  `picking.py` for both 3D views, the HUD in `viewport_hud.py`, the Display cards in
-  `display_*.py` and the AI, plot style and Codes pages in `pref_*.py` (public PR #166). `NotebookView`/`CellWidget` were split in
-  steps S0-S6 (D112, public PRs #165 and #167-#172 and #173). Left for later: a table-driven `plugins.py`.
-
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases
@@ -1123,6 +1115,10 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 ## Code health
 
+- GUI modules below 80% line coverage after the 2026-12-06 additions (`pytest --cov=ewald.gui` over
+  `tests/gui` and the `tests/test_gui_*.py` files): `gui/application.py` (start-up paths, 60%),
+  `gui/window_view.py` (77%), `gui/console.py` and `gui/remotes_panel.py` (79%),
+  `gui/remote_dialog.py` (80%). macOS-only `gui/macos.py` is tested on a Mac only.
 - Tests that depend on their order: `tests/test_notebook.py::test_matplotlib_figures_and_images_become_image_outputs`
   fails after `tests/test_results.py`, which leaves a matplotlib figure open (the default
   alphabetical order runs them the other way round, so the suite passes).
