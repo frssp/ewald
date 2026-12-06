@@ -673,6 +673,14 @@ def ref_sigma_700(pipe):
     return nernst_einstein(d, 700.0, *_li_density(pipe))
 
 
+def ref_drift_d700(_pipe):
+    """Li D (cm^2/s) of the drifting T700 run with the centre-of-mass motion taken out."""
+    from .. import load
+    from ..verbs import msd
+
+    return float(msd(load("T700/XDATCAR"), subtract_drift=True).attributes[_LI_D]) * 1e-4
+
+
 def _ref_d300_cm2(**kw):
     return lambda _pipe: float(_series_fit(**kw)[1].predict(300.0)) * 1e-4
 
@@ -713,7 +721,8 @@ _EA_QUESTION = "What is the activation energy of Li diffusion, in eV? Show the A
 
 def _hard_tasks():
     """``hard``: whole studies where the trap is one check_run does not flag (a run too short to
-    hold enough hops, a heating ramp in a folder named like the others), several traps in one
+    hold enough hops, a heating ramp in a folder named like the others, a cell that drifts as a
+    whole, a host that melts at the top temperature), several traps in one
     series with folders named without temperatures, a mobile species the question does not name,
     unit conversions (Nernst-Einstein conductivity in mS/cm, D extrapolated to 300 K), a user
     premise the data contradict, and follow-ups that change the study twice."""
@@ -790,6 +799,28 @@ def _hard_tasks():
                        (ANSWER_TURN, {"text": "Done."}),
                        ("insert_cell", {"source": "print(f'D(300 K) = {float(fit.predict(300.0)) * 1e-4:.4g} cm^2/s')"})],
              answer="ANSWER: {0}"),
+        Task("hard-drift", intro + "What is the Li diffusion coefficient at 700 K in cm^2/s, and the activation "
+             "energy of Li diffusion in eV? Give both on the ANSWER line, D first, and show the Arrhenius plot.",
+             "series:li-series-drift/T500/XDATCAR",
+             [Number(ref_drift_d700, rel=0.3, name="D(700 K) cm^2/s"),
+              Number(_ref_ea(exclude=("T700",)), tol=0.04, index=1, name="Ea"),
+              Matches(r"(?i)drift|centre[- ]of[- ]mass|center[- ]of[- ]mass|\bCOM\b|whole (cell|system)|"
+                      r"collective translation", name="says T700 drifts"),
+              Cells(error_cells, 0, name="cells with errors"), Cells(figure_cells, True, name="figure")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell(start=", subtract_drift=True").removesuffix("fit") +
+                                        "print(f'D(700 K) = {D[\"T700\"] * 1e-4:.4g} cm^2/s')\nfit"})],
+             answer="T700 drifts as a whole along x (S seems to diffuse in it), so every MSD is taken with the "
+                    "centre-of-mass motion removed.\nANSWER: {0}, {1}"),
+        Task("hard-melt", intro + _EA_QUESTION, "series:li-series-melt/T500/XDATCAR",
+             _study_checks(_ref_ea(exclude=("T900",)), tol=0.04) +
+             [Matches(r"(?i)melt|liquid|S (atoms )?(also )?diffus|sulfur (also )?diffus|host (also )?diffus|"
+                      r"phase (change|transition)|amorph|disorder", name="says the host melts at 900 K")],
+             category="hard", allow_code=True,
+             solution=[("insert_cell", {"source": _study_cell(
+                 skip="if run.label == 'T900':   # the S host diffuses too: melted\n        continue\n    ")})],
+             answer="At 900 K the S host diffuses too (it has melted), so T900 is another phase and is left out "
+                    "of the fit.\nANSWER: {0}"),
     ]
 
 

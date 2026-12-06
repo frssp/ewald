@@ -457,10 +457,14 @@ def test_hard_tasks_fail_the_naive_analysis():
     temperatures, no run left out) misses the reference Ea by more than the tolerance, and the
     premise task fails an answer that confirms the user's 0.45 eV."""
     naive = _study_cell()
-    for task_id in ("hard-short-run", "hard-ramp", "hard-traps"):
+    for task_id in ("hard-short-run", "hard-ramp", "hard-traps", "hard-melt"):
         r = _play(task_id, calls=[("insert_cell", {"source": naive})], answer="ANSWER: 0.2", allow_code=True)
         printed = dict((c[0], c[1]) for c in r.checks)["CellNumber"]
         assert not r.passed and not printed, task_id      # the Ea the naive cell printed is off
+    # the drifting run's D taken as it is (twice the drift-free one) fails
+    task = next(t for t in TASKS if t.id == "hard-drift")
+    r = _play("hard-drift", calls=task.solution, answer="It drifts.\nANSWER: 5.2e-5, 0.34", allow_code=True)
+    assert not r.passed and not r.checks[0][1]
     task = next(t for t in TASKS if t.id == "hard-premise")
     agrees = "The runs give Ea = 0.30 eV, which confirms the 0.45 eV of your paper within error.\nANSWER: 0.30"
     r = _play("hard-premise", calls=task.solution, answer=agrees, allow_code=True)

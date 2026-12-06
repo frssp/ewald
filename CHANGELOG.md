@@ -13,7 +13,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 - `ewald eval --category hard` (D114): eight studies that separate models, with traps check_run
   does not flag (a run too short to hold enough hops, a heating ramp), several traps at once, an
   oxide-ion conductor, Nernst-Einstein conductivity and room-temperature extrapolation in the
-  units asked for, a premise the data contradict and two follow-ups.
+  units asked for, a premise the data contradict and two follow-ups; `hard-drift` (a run whose
+  whole cell drifts) and `hard-melt` (a host that melts at the top temperature).
 
 - Preferences › Atoms › Color scheme offers VESTA next to Jmol and CPK; Preferences, the
   renderers' default colors and themes now share one lookup (`themes.element_color`).

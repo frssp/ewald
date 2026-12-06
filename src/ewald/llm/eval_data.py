@@ -7,7 +7,8 @@ vibrate, so the answer
 is known; some series carry a trap a careful analyst catches (a run that starts hot, a folder
 whose name disagrees with its INCAR, a run whose SCF never converged, runs that are all at one
 temperature, Li that never leaves its site, runs that store frames at different intervals, a
-strong Langevin thermostat that slows the diffusion it is asked to measure). Everything is seeded, so a series is the same on
+strong Langevin thermostat that slows the diffusion it is asked to measure, a run too short to
+hold enough hops, a heating ramp, a cell that drifts as a whole, a host that melts). Everything is seeded, so a series is the same on
 every machine; the graders compute their reference values from the written files.
 
 :data:`WORKFLOWS` are other made-up calculations written the same way: ``si-bands-workflow`` is a
@@ -41,6 +42,8 @@ class RunSpec:
     thermostat: str = "nose-hoover"  # "langevin": strong friction (LANGEVIN_GAMMA), the Li hop 4x less
     frames: int | None = None     # stored frames (default the series'): a short run passes check_run but has few hops
     ramp: tuple | None = None     # (TEBEG, TEEND): a heating ramp, the atoms move at the temperature of the moment
+    drift: float = 0.0            # A/ps of the whole cell along x (centre-of-mass drift): every MSD grows as (v t)^2
+    melted: bool = False          # the host diffuses too (a liquid) and the mobile ions hop 3x faster
 
 
 @dataclass
@@ -120,6 +123,10 @@ SERIES = {
     "li-series-traps": Series([RunSpec("run1", 800.0), RunSpec("run2", 500.0, hot_frames=120),
                                RunSpec("run3", 900.0, potim=1.0, nblock=20),
                                RunSpec("run4", 600.0, scf_unconverged=True), RunSpec("run5", 700.0)], seed=21),
+    # T700 drifts as a whole (0.4 A/ps along x, centre of mass): S seems to diffuse, Li D is too high
+    "li-series-drift": Series(_ladder(500, 600) + [RunSpec("T700", 700.0, drift=0.4)] + _ladder(800, 900), seed=23),
+    # the host melts at 900 K: S diffuses and Li moves faster than the solid's Arrhenius line
+    "li-series-melt": Series(_ladder(500, 600, 700, 800) + [RunSpec("T900", 900.0, melted=True)], seed=24),
     # an oxide-ion conductor: O hops in 3D (Ea 0.45 eV) among Ce that only vibrate, Ce listed first
     "o-series": Series(_ladder(800, 900, 1000, 1100, 1200), ea=0.45, d0=40.0, hops="xyz", mobile="O", host="Ce",
                        system="O walk in Ce", host_first=True, a=2.6, seed=22),
@@ -147,6 +154,8 @@ def _trajectory(series: Series, spec: RunSpec, rng):
         p *= 10.0
     if spec.thermostat == "langevin":
         p *= LANGEVIN_DAMPING
+    if spec.melted:
+        p = np.minimum(0.5, p * 3.0)
     occupied = np.zeros((n, n, n), bool)
     flat = rng.choice(n ** 3, size=series.n_li, replace=False)
     site = np.stack(np.unravel_index(flat, (n, n, n)), axis=1)
@@ -173,6 +182,12 @@ def _trajectory(series: Series, spec: RunSpec, rng):
     cubes = np.array([(i, j, k) for i in range(ns) for j in range(ns) for k in range(ns)], float)
     s0 = (2 * cubes + 0.5) * a
     s = s0 + rng.normal(0, 0.7 * amp, size=(frames, len(s0), 3))
+    if spec.melted:     # the host wanders: a random walk of 0.25 A per frame
+        s = s + np.cumsum(rng.normal(0, 0.25, size=(frames, len(s0), 3)), axis=0)
+    if spec.drift:
+        shift = np.zeros((frames, 1, 3))
+        shift[:, 0, 0] = spec.drift * dt * np.arange(frames)
+        li, s = li + shift, s + shift
     return li, s
 
 
