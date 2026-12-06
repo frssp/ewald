@@ -1093,6 +1093,12 @@ def _install_roots() -> tuple:
     return tuple(dict.fromkeys(os.path.realpath(r) for r in roots if r))
 
 
+#: The frame cache keys a step by the size and time of the files its settings name as well as by
+#: the settings (since 0.2.1), so a plugin step that reads a file it names may say
+#: ``cacheable = getattr(ewald.pipeline, "KEYS_STAMP_FILES", False)`` and stay right with older ewald.
+KEYS_STAMP_FILES = True
+
+
 def _modifier_key(m):
     """What a modifier's output depends on besides its input: its class and every public
     attribute (constructor arguments and anything set later, e.g. by the GUI), or None when
