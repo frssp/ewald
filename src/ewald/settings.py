@@ -167,7 +167,7 @@ OPTIONS = (
            "matters most on high-DPI screens and software OpenGL. Exports always use full quality.",
            choices=("auto", "full", "75%", "50%")),
 
-    Option("elements.color_scheme", "Jmol", "Color scheme", choices=("Jmol", "CPK")),
+    Option("elements.color_scheme", "Jmol", "Color scheme", choices=("Jmol", "CPK", "VESTA")),
     Option("elements.radius_source", "covalent", "Radius preset",
            "Covalent (Cordero 2008), atomic (Slater 1964; calc.: Clementi 1967), vdW (Alvarez 2013; Bondi 1964) "
            "or Shannon (1976) ionic/crystal radii by oxidation state and CN.",
@@ -217,6 +217,10 @@ OPTIONS = (
     Option("performance.cache_memory", 2048, "Frame cache memory",
            "Upper bound for cached trajectory frames (MB); the current frame is always kept.",
            minimum=64, maximum=1_048_576),
+    Option("performance.result_memory", 512, "Results kept across Run all",
+           "Upper bound (MB) for step results kept by what they were computed from, so Run all or a new "
+           "pipeline over the same files and steps does not compute them again; 0 keeps none.",
+           minimum=0, maximum=1_048_576),
     Option("performance.background_compute", True, "Compute in the background",
            "Evaluate the pipeline on a worker thread so the window stays responsive; a newer frame or "
            "parameter change cancels the running one."),
@@ -601,16 +605,9 @@ class Settings:
         o = self["elements.overrides"].get(symbol, {})
         if "color" in o:
             return o["color"]
-        from ase.data import atomic_numbers
+        from .themes import element_color
 
-        z = atomic_numbers.get(symbol)
-        if not z:
-            return None
-        if self["elements.color_scheme"] == "CPK":
-            from ase.data.colors import cpk_colors as table
-        else:
-            from ase.data.colors import jmol_colors as table
-        return tuple(float(c) for c in table[z])
+        return element_color(symbol, self["elements.color_scheme"]) or element_color(symbol)
 
     def element_radius(self, symbol: str, preset: str | None = None):
         """Scaled radius of an element under ``preset`` (default: the Radius preset) and the overrides.

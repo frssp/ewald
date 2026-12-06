@@ -94,12 +94,10 @@ def large_vector_message(est) -> str:
 
 def _basis(camera):
     """Camera eye and orthonormal (right, up, forward) axes."""
-    eye = np.asarray(camera["position"], float)
-    fwd = np.asarray(camera["focal_point"], float) - eye
-    fwd /= np.linalg.norm(fwd)
-    right = np.cross(fwd, np.asarray(camera["up"], float))
-    right /= np.linalg.norm(right)
-    return eye, right, np.cross(right, fwd), fwd
+    from .camera import basis
+
+    right, up, fwd, _ = basis(camera)
+    return np.asarray(camera["position"], float), right, up, fwd
 
 
 def _project(points, camera, size):

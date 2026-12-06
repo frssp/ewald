@@ -467,7 +467,7 @@ Edit › Preferences (Ctrl+, ; the application menu on macOS) has eleven pages: 
 (one section per simulation code: VASP, LAMMPS and codes added by [plugins](../plugins/codes.md),
 each with the files and formats it covers and its own settings, such as whether LAMMPS dumps ask for a
 type map), 3D view,
-Atoms & bonds (per-element color and radius, Jmol or CPK scheme, radius preset, bond search, VESTA
+Atoms & bonds (per-element color and radius, Jmol, CPK or VESTA scheme, radius preset, bond search, VESTA
 `elements.ini` import), Rendering, Plots (the style of your own plots, saved plot size and font, and the form and *Open as text* button of your
 matplotlib style file, see [Notebooks](notebooks.md)),
 Notebooks (run when opened, figures and data saved with a notebook), Compute (device, CPU threads,
@@ -514,7 +514,10 @@ GPU stick; above *Bond cylinders at most* (8,000,000, about 4.6 GB of GPU memory
 the bonds out and says so in the status bar, while pictures still draw them. Rendered images and movies always use full
 detail. Compute › Memory › *Frame cache memory* (2048 MB) caps how much the trajectory frame
 cache holds; the current frame is always kept. Scripts set the same cap with
-`Pipeline(..., cache_memory=bytes)` or `pipe.cache_memory`.
+`Pipeline(..., cache_memory=bytes)` or `pipe.cache_memory`. *Results kept across Run all*
+(512 MB) caps the results kept by what they were computed from (files, steps and their settings),
+which Run all and a new `pipe` over the same files reuse; 0 keeps none. Scripts set it with
+`ewald.result_store.shared.resize(bytes)`.
 `python benchmarks/large_files.py` times opening, frame switching and memory on generated
 multi-million-atom files. `python benchmarks/analysis.py` times the analysis modifiers on a
 108k-atom crystal and the ray tracer at each quality preset.

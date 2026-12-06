@@ -98,6 +98,29 @@ def test_lammps_log_two_runs(thermo_dir):
     assert t["KinEng"][i20] == pytest.approx(1.0955282) and t["Volume"][i20] == pytest.approx(377.93307)
 
 
+def test_lammps_log_with_yaml_thermo(tmp_path):
+    """``thermo_modify line yaml`` (LAMMPS 2022+): one YAML document per run, read like one-line
+    output and joined by Step; a CRLF copy and a cut last row (running job) are read too."""
+    log = tmp_path / "log.lammps"
+    log.write_text(
+        "LAMMPS (2 Aug 2023)\nthermo_style custom step temp pe press\nthermo_modify line yaml\n"
+        "Per MPI rank memory allocation (min/avg/max) = 2.6 | 2.6 | 2.6 Mbytes\n"
+        "---\nkeywords: ['Step', 'Temp', 'PotEng', 'Press', ]\ndata:\n"
+        "  - [0, 3, -6.7733681, -3.7033504, ]\n  - [50, 1.6842865, -4.8082494, 3.4675468, ]\n"
+        "  - [100, 1.6619175, -4.7795665, 3.5091735, ]\n...\n"
+        "Loop time of 0.1 on 1 procs for 100 steps with 4000 atoms\n\n"
+        "---\nkeywords: ['Step', 'Temp', 'Volume', ]\ndata:\n  - [100, 1.66, 4000.5, ]\n"
+        "  - [150, 1.65, 4001.25, ]\n  - [200, 1.6", encoding="utf-8", newline="\n")
+    for path in (log, tmp_path / "crlf.log"):
+        if path.name == "crlf.log":
+            path.write_bytes(log.read_bytes().replace(b"\n", b"\r\n"))
+        t = read_lammps_log(path)
+        np.testing.assert_array_equal(t["Step"], [0, 50, 100, 150])
+        assert list(t) == ["Step", "Temp", "PotEng", "Press", "Volume"]
+        assert t["Temp"][2] == pytest.approx(1.66) and t["PotEng"][2] == pytest.approx(-4.7795665)
+        assert np.isnan(t["Volume"][0]) and t["Volume"][3] == pytest.approx(4001.25) and np.isnan(t["Press"][3])
+
+
 def test_dump_aligned_with_log(thermo_dir):
     pipe = import_file(thermo_dir / "dump.lammpstrj")
     assert pipe.num_frames == 5

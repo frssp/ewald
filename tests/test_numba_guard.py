@@ -65,3 +65,34 @@ def test_guarded_forwards_attributes():
     kernel = neighbors._numba_pairs
     assert isinstance(kernel, guarded)
     assert kernel.py_func is kernel.__wrapped__.py_func
+
+
+def test_import_ewald_does_not_import_numba():
+    """The table parser and the bond kernels compile on first use (lazy_jit), so ``import ewald``
+    leaves numba (a third of the import time) for later."""
+    import subprocess
+    import sys
+
+    out = subprocess.run([sys.executable, "-c", "import sys, ewald; print('numba' in sys.modules)"],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.split()[-1] == "False"
+
+
+def test_lazy_jit_compiles_on_first_call_and_guards_parallel_kernels():
+    pytest.importorskip("numba")
+    import numpy as np
+
+    from ewald.io import _textparse
+    from ewald.numba_guard import guarded, lazy_jit
+
+    @lazy_jit(cache=False)
+    def double(x):
+        return 2 * x
+
+    assert double._dispatcher is None and double.py_func(3) == 6
+    assert double(3) == 6 and double._dispatcher is not None
+    assert isinstance(_textparse._parse_rows_parallel.dispatcher, guarded)
+    assert not isinstance(_textparse._parse_rows_serial.dispatcher, guarded)
+    rows = b"1 2.5 -3e2\n4 5 6\n"
+    np.testing.assert_allclose(_textparse.parse_table(rows, 2, 3, [0, 2]), [[1, -300], [4, 6]])

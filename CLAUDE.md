@@ -162,16 +162,18 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   draws a `Scene`, so new geometry goes into an element, not into one renderer.
   `boundary.py`: VESTA boundary ghosts (display copy with periodic images, bonds/polyhedra completed);
   `scene.build(boundary=...)` applies it and maps primitives back to real atoms. Display only.
-- `render.py` (VTK/PyVista offscreen; impostors above 150k atoms), `raytrace.py` (numba ray tracer,
+- `render.py` (VTK/PyVista offscreen; impostors above 150k atoms; per-type default colors and radii in
+  `type_style.py`, re-exported), `raytrace.py` (numba ray tracer,
   the publication renderer; pip VTK has no OSPRay), `vector.py` (SVG/PDF/EPS via matplotlib),
-  `overlays.py` (text, color/type legends, scale bar and `OverlayElement`s returning 2D items, for every
+  `camera.py` (the camera basis every renderer and overlay uses), `overlays.py` (text, color/type legends, scale bar and `OverlayElement`s returning 2D items, for every
   renderer), `colormaps.py` (`get_colormap`: matplotlib names plus `@colormap` plugins; use it instead of
   `matplotlib.colormaps[...]`), `themes.py` (element colors, background, cell color, radius preset;
   VESTA colors in `tables/colors.json`, regenerated with `tables/make_colors.py`, never by hand), `movie.py` (GIF/PNG via
   Pillow, MP4/AVI/MOV via ffmpeg), `session.py` (`.ewald` JSON: source, modifiers, style, camera).
 - `plugins.py`: reader, writer, modifier, visual element, overlay, color map and theme registry. Built-in formats (`io.builtin_readers()`, with
   priorities) plus plugins from `ewald.readers` / `ewald.modifiers` entry points and
-  `<config dir>/plugins/*.py`; `io.open_reader`, the GUI open filter and menu, the Claude tools and
+  `<config dir>/plugins/*.py`; every kind (registry, entry point group, `status()` row) is one row of
+  `PLUGIN_KINDS`; `io.open_reader`, the GUI open filter and menu, the Claude tools and
   `ewald.modifiers.__getattr__` read it. Plugin modifiers stay out of `__all__` and `llms.txt`.
   Examples in `examples/plugins/`. The plugin dataclasses and built-in entries are in
   `plugin_kinds.py`, manifests and version checks in `plugin_manifest.py` (re-exported by

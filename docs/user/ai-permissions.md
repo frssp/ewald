@@ -114,7 +114,7 @@ the next tools look at).
 | `get_script` | the notebook as a script |
 | `python_api` | the API reference: `llms.txt` plus the modifier plugins installed here |
 | `search_api` | the entries of that reference that match a few words (a step for a job, before code is written) |
-| `list_cells`, `read_cell` | cell summaries; one cell's source and outputs (plots as images) |
+| `list_cells`, `read_cell` | cell summaries (which cell runs now and which wait, during a run); one cell's source and outputs (plots as images) |
 | `list_workflows`, `describe_workflow` | workflows of a workflow source; offered only when one is installed ([Workflows](workflows.md)) |
 
 **Cell writers** (`CELL_WRITERS` in `llm/tools.py`). Each writes one cell from a name the tool
@@ -202,12 +202,16 @@ The files the model opens itself (`load_structure`, `describe_workflow`, `open_w
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `llm.read_folders` (Folders the AI may read) | empty | folders separated by `;`; local paths must lie inside one of them after `~`, `..`, links and wildcards are resolved (case-insensitive on Windows). Empty allows any folder. |
-| `llm.confirm_hosts` (Ask before the AI connects to a host) | on | before the first connection to an SSH host or a Windows network share (`\\server\share\...`, which sends your Windows sign-in to that machine) the model named, the GUI asks you; the answer holds for that chat. Off: `~/.ssh/config` and known_hosts alone decide for SSH hosts, and network shares open only inside `llm.read_folders`. |
+| `llm.confirm_hosts` (Ask before the AI connects to a host) | on | before the first connection to an SSH host or a Windows network share (`\\server\share\...`, which sends your Windows sign-in to that machine) the model named, the GUI asks you; the answer holds for that window, new chats included. Off: `~/.ssh/config` and known_hosts alone decide for SSH hosts, and network shares open only inside `llm.read_folders`. |
 
 Paths with a plugin scheme (`aiida:1234`) are not files and go to their plugin. Cells you run
 yourself are not limited, and neither is a cell the model wrote once it runs (with run permission
 it is ordinary Python), so `llm.run_cells` is the setting that matters most. In Python:
-`toolset.read_access = ReadAccess(folders, confirm_host)`.
+`toolset.read_access = ReadAccess(folders, confirm_host)`. On the command line `ewald ask` and
+`ewald mcp` take `--read-folder DIR` (repeatable) for the folders and `--allow-host HOST`
+(repeatable, `none` for no host) for the only SSH hosts the tools may reach; `ewald ask
+--ask-hosts` asks on the terminal before any other host. Without these flags they read any
+path and host, as before.
 
 ## What is sent with a question
 
@@ -304,7 +308,8 @@ keychain).
 ## Other AI features
 
 - `ewald mcp` serves the same tools to Claude Code or another MCP client, with the same rules;
-  `--allow-code` offers `run_cell` and `PythonScript`.
+  `--allow-code` offers `run_cell` and `PythonScript`, `--read-folder` and `--allow-host` limit
+  the files and SSH hosts its tools open.
 - `ewald setup` copies ewald's agent skill (`SKILL.md`, text only) into a coding agent's skills
   folder. It gives that agent no tool and no permission: what the agent may run is decided by
   the agent's own settings, outside ewald.

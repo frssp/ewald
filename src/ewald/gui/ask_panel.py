@@ -58,6 +58,8 @@ def agent_from_settings(get_settings: Callable[[], object], notebook: bool = Fal
     named (:mod:`ewald.llm.access`). The factory's ``assistant()`` names the provider's assistant
     for the chat ("Claude", "Gemini", ...); its ``connection()`` says which connection an agent made
     now would use, so the panel makes the agent again when Preferences › AI changed it."""
+    hosts: dict = {}   # the user's answers about SSH hosts: kept for every chat of this window
+
     def factory(pipeline, on_event):
         from ..llm.providers import from_settings
 
@@ -74,7 +76,7 @@ def agent_from_settings(get_settings: Callable[[], object], notebook: bool = Fal
         if toolset is not None:
             from ..llm.access import ReadAccess
 
-            toolset.read_access = ReadAccess.from_settings(get_settings(), confirm_host)
+            toolset.read_access = ReadAccess.from_settings(get_settings(), confirm_host, hosts)
         return agent
 
     def system() -> str:

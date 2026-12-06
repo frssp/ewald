@@ -250,3 +250,53 @@ def test_remote_files_are_shared_by_size_and_mtime(server):
         pipe.compute(0)
     assert len(CALLS) == 1
     assert pipe.source.content_key()[1][0][0] == "hpc:/data/dump.custom.lammpstrj"
+
+
+def test_a_step_that_reads_a_file_it_names_is_computed_again_when_the_file_changes(tmp_path, cu_fcc):
+    """The frame cache keys a step by its settings and the files they name (size and time), so a
+    cacheable step that reads such a file (a plugin's COLVAR, say) does not keep an old result."""
+    import os
+
+    from ewald import Pipeline, StaticSource
+    from ewald.pipeline import Modifier
+
+    class ReadNumber(Modifier):
+        cacheable = True
+        calls = 0
+
+        def __init__(self, path: str = ""):
+            self.path = path
+
+        def modify(self, data, ctx):
+            type(self).calls += 1
+            with open(self.path, encoding="utf-8") as fh:
+                data.attributes["number"] = float(fh.read())
+
+    f = tmp_path / "number.txt"
+    f.write_text("1.5", encoding="utf-8", newline="\n")
+    pipe = Pipeline(StaticSource([cu_fcc]), [ReadNumber(str(f))])
+    assert pipe.compute(0).attributes["number"] == 1.5
+    assert pipe.compute(0).attributes["number"] == 1.5 and ReadNumber.calls == 1   # reused
+    f.write_text("2.75", encoding="utf-8", newline="\n")
+    os.utime(f, ns=(f.stat().st_atime_ns, f.stat().st_mtime_ns + 10**9))
+    assert pipe.compute(0).attributes["number"] == 2.75 and ReadNumber.calls == 2
+
+
+def test_resize_drops_the_oldest_results_and_zero_keeps_none():
+    store = ResultStore(max_bytes=10_000)
+    for k in range(3):
+        store.put(("k", k), np.zeros(500))   # 4000 bytes each: two fit
+    assert len(store) == 2 and store.get(("k", 0)) is None
+    store.resize(5000)
+    assert len(store) == 1 and store.get(("k", 2)) is not None
+    store.resize(0)
+    assert len(store) == 0
+    store.put(("k", 3), np.zeros(1))
+    assert len(store) == 0
+
+
+def test_result_memory_preference_sizes_the_shared_store():
+    from ewald.settings import Settings
+
+    s = Settings()
+    assert s["performance.result_memory"] == 512 and shared.max_bytes == 512 << 20

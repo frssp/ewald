@@ -39,6 +39,16 @@ def element_colors(scheme: str) -> dict:
     raise KeyError(f"unknown color scheme {scheme!r}; use one of {', '.join(SCHEMES)}")
 
 
+def element_color(symbol: str, scheme: str = "Jmol"):
+    """RGB (0..1) of one element under ``scheme``, or None when the scheme has no color for it.
+
+    The one lookup behind Preferences › Atoms (``Settings.element_color``), the renderers'
+    default colors (``render.type_color``) and themes.
+    """
+    rgb = element_colors(scheme).get(symbol)
+    return tuple(rgb) if rgb is not None else None
+
+
 def muted(rgb, amount: float = 0.35):
     """``rgb`` moved ``amount`` of the way toward the gray of the same luminance."""
     rgb = np.asarray(rgb, float)

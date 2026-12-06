@@ -1525,6 +1525,19 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   `NotebookView` next, over S5-S6 as designed or stopping there), public PR #172 (S5; the owner
   then said "진행": go on with S5 and S6), public PR #173 (S6, cleanup; the split is complete).
 
+### D113. Refactoring follow-up: the last survey candidate and GUI test coverage (2026-12-06)
+
+- **Decision:** from a list of five pieces of work that need no answers from the owner, the
+  owner picked four ("1 2 3 5"); item 5 was the refactoring candidates still open after D111 and
+  D112, plus more GUI test coverage. The one open candidate was survey item 10, which the survey
+  had ranked "later": the plugin kinds now come from one `plugins.PLUGIN_KINDS` table (registry,
+  entry point group, `status()` row, catalog kind name) instead of four hand-kept lists. Further
+  splitting of `NotebookView` stays out, as D112 left it to the owner.
+- **Alternatives:** the other items of the list (AI eval tasks, the AI failure follow-ups, todo
+  items that need no answer, a portability audit), which went to their own threads; the 1M-atom
+  viewport phases 3-4, JOSS and structure editing were not offered (waiting or deferred).
+- **Landed:** public PR #178.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

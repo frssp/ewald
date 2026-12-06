@@ -329,14 +329,14 @@ Details: [Command line](user/cli.md).
 | `ewald info INPUT` | print frames and properties | `--type-map` |
 | `ewald describe INPUT` | JSON summary of a frame or, with --trajectory, of the run | `--frame` `--trajectory` `--type-map` |
 | `ewald check [INPUT...]` | what a run is (from INCAR / log.lammps) and whether it converged and equilibrated | `--json` `--type-map` |
-| `ewald ask INPUT [QUESTION...]` | ask AI about a structure (Claude by default; needs the provider's package + key) | `--type-map` `--model` `--provider` `--profile` `--base-url` `--allow-code` `--script` `--select` `--ids` `--frame` |
+| `ewald ask INPUT [QUESTION...]` | ask AI about a structure (Claude by default; needs the provider's package + key) | `--type-map` `--model` `--provider` `--profile` `--base-url` `--allow-code` `--read-folder` `--allow-host` `--ask-hosts` `--script` `--select` `--ids` `--frame` |
 | `ewald narrate INPUT` | timeline of events in a trajectory (an AI writes it if available) | `--type-map` `--no-llm` `--render` `--model` `--provider` `--profile` `--base-url` `--json` |
 | `ewald api` | print the Python API reference for LLMs (llms.txt) | `--with-plugins` `--signatures` |
 | `ewald plugins` | list installed plugins and any that failed to load | `--json` `--enable` `--disable` |
 | `ewald forge [REQUEST...]` | have an AI write a modifier plugin, test it and save it | `--yes` `--draft` `--overwrite` `--rounds` `--model` `--provider` `--profile` `--base-url` |
 | `ewald eval` | score an AI model on tasks with known answers (costs API tokens; see --dry-run) | `--model` `--provider` `--profile` `--base-url` `--effort` `--tasks` `--category` `--list` `--allow-code` `--repeat` `--max-turns` `--out` `--compare` `--dry-run` `--price` `--no-download` `--no-related` `--no-reference` `--analysis-cells` `--baseline` `--context` |
 | `ewald setup [AGENTS...]` | install ewald's agent skill for Claude Code, Codex or Pi (SKILL.md) | `--global` `--project` `--force` |
-| `ewald mcp [INPUT]` | serve the analysis tools over MCP (stdio) | `--allow-code` |
+| `ewald mcp [INPUT]` | serve the analysis tools over MCP (stdio) | `--allow-code` `--read-folder` `--allow-host` |
 | `ewald remote [REMOTE_CMD]` | saved SSH profiles: list, add, remove, test, ls, get |  |
 | `ewald optimade [OPTIMADE_CMD]` | search OPTIMADE structure databases (Materials Project, COD, OQMD, ...) |  |
 | `ewald gpu` | the GPUs here, which one the 3D view uses and CUDA/OpenCL devices | `--prefer` `--install` |
@@ -395,7 +395,7 @@ Tools:
 | `describe_workflow` | Steps of a workflow (nested; restarts joined), their states, numbers (energies, gaps) and outputs, each with the path load_structure opens, and the analyses its plugin offers (add_analysis). |
 | `add_analysis` *cell* | Add one of a workflow's analyses (listed under 'analyses' by describe_workflow, e.g. the potential lineup of a band-offset workflow: potential, VBM, CBM and Fermi level on one axis) to the notebook and run it. |
 | `optimade_search` | Search a public crystal-structure database through OPTIMADE (read-only; no key). |
-| `list_cells` *notebook* | The cells of the user's notebook: index, id, kind (code, step = one pipe.add(...), view = one show(pipe, ...), markdown), state (new = not run, ok, error, stale = out of date), first line and output kinds. |
+| `list_cells` *notebook* | The cells of the user's notebook: index, id, kind (code, step = one pipe.add(...), view = one show(pipe, ...), markdown), state (new = not run, ok, error, stale = out of date), phase (running or queued, only while a run is under way), first line and output kinds. |
 | `read_cell` *notebook* | One notebook cell: its full source and outputs (printed text, errors, values; plots come back as images). |
 | `insert_cell` *notebook* | Insert a new cell into the user's notebook (default: at the end; 'index' puts it before the cell at that index). |
 | `edit_cell` *notebook* | Change a notebook cell. |
@@ -535,6 +535,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 |---|---|---|
 | `compute.device` | Device | `'cpu'` |
 | `performance.cache_memory` | Frame cache memory | `2048` |
+| `performance.result_memory` | Results kept across Run all | `512` |
 | `performance.background_compute` | Compute in the background | `True` |
 | `compute.threads` | CPU threads | `0` |
 

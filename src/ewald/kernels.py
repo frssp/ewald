@@ -16,6 +16,7 @@ import numpy as np
 from .backend import format_bytes, get_backend
 from .data import Cell
 from .neighbors import find_pairs
+from .numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernels
 
 
 # --------------------------------------------------------------------------- RDF
@@ -107,6 +108,11 @@ def unwrap(positions, cells=None, pbc=(True, True, True), backend=None):
     cells = np.asarray(cells, dtype=float)
     if cells.ndim == 2:
         cells = np.broadcast_to(cells, (len(x), 3, 3))
+    if xp is np and HAVE_NUMBA:   # one pass per atom on every core, no (T, N, 3) temporaries
+        out = np.empty_like(x)
+        _unwrap_numba(np.ascontiguousarray(x), np.ascontiguousarray(cells[1:]),
+                      np.ascontiguousarray(np.linalg.inv(cells[1:])), np.asarray(pbc, dtype=np.float64), out)
+        return out
     mats = xp.asarray(cells[1:])
     invs = xp.asarray(np.linalg.inv(cells[1:]))
     step = x[1:] - x[:-1]                               # (T-1, N, 3)
@@ -117,6 +123,27 @@ def unwrap(positions, cells=None, pbc=(True, True, True), backend=None):
     out[0] = x[0]
     out[1:] = x[0][None] + xp.cumsum(step, axis=0)
     return out
+
+
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _unwrap_numba(x, mats, invs, pbc, out):  # pragma: no cover - compiled
+    T, N = x.shape[0], x.shape[1]
+    for n in prange(N):
+        for c in range(3):
+            out[0, n, c] = x[0, n, c]
+        for t in range(1, T):
+            d0 = x[t, n, 0] - x[t - 1, n, 0]
+            d1 = x[t, n, 1] - x[t - 1, n, 1]
+            d2 = x[t, n, 2] - x[t - 1, n, 2]
+            m, v = mats[t - 1], invs[t - 1]
+            f0 = d0 * v[0, 0] + d1 * v[1, 0] + d2 * v[2, 0]
+            f1 = d0 * v[0, 1] + d1 * v[1, 1] + d2 * v[2, 1]
+            f2 = d0 * v[0, 2] + d1 * v[1, 2] + d2 * v[2, 2]
+            f0 -= np.round(f0) * pbc[0]
+            f1 -= np.round(f1) * pbc[1]
+            f2 -= np.round(f2) * pbc[2]
+            for c in range(3):
+                out[t, n, c] = out[t - 1, n, c] + f0 * m[0, c] + f1 * m[1, c] + f2 * m[2, c]
 
 
 def _fft(xp, T: int):

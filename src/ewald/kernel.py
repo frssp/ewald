@@ -24,6 +24,8 @@ import sys
 import tempfile
 import threading
 
+from .interpreter import python_executable
+
 STARTUP_TIMEOUT = 60.0
 
 
@@ -51,7 +53,7 @@ class Kernel:
 
     def __init__(self, python: str | None = None, name: str | None = None, display_name: str | None = None):
         if not python and not name:
-            python = sys.executable
+            python = python_executable()   # in the standalone app its console launcher (ewald.exe)
         self.python, self.name = python, name
         self.display_name = display_name or (name if name else _short(python))
         self._km = self._kc = None
@@ -241,7 +243,7 @@ def _short(python: str | None) -> str:
     """A readable name for an interpreter: its environment folder (``ml`` for .../envs/ml/bin/python)."""
     if not python:
         return "Python"
-    if os.path.abspath(python) == os.path.abspath(sys.executable):
+    if os.path.abspath(python) in (os.path.abspath(sys.executable), os.path.abspath(python_executable())):
         return "This Python"
     parts = os.path.normpath(python).split(os.sep)
     env = parts[-3] if len(parts) >= 3 and parts[-2] in ("bin", "Scripts") else parts[-2] if len(parts) >= 2 else python

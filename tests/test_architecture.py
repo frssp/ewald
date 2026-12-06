@@ -24,7 +24,7 @@ GUI_IMPORT_ALLOWED = {
 
 # Headless compute and rendering take every option as an argument (CLAUDE.md, Conventions).
 NO_SETTINGS = ["pipeline.py", "render.py", "raytrace.py", "vector.py", "scene.py", "kernels.py",
-               "neighbors.py", "backend.py", "data.py"]
+               "neighbors.py", "backend.py", "data.py", "type_style.py", "themes.py", "camera.py"]
 
 
 def _imports(path: Path):

@@ -79,10 +79,13 @@ def cell_summary(nb: Notebook, index: int) -> dict:
     c = nb.cells[index]
     first = next((line for line in c.source.splitlines() if line.strip()), "")
     kind = "markdown" if c.kind == "markdown" else "step" if c.is_step else "view" if c.is_view else "code"
-    out = {"index": index, "id": c.id, "kind": kind, "state": c.state, "lines": len(c.source.splitlines()),
+    out = {"index": index, "id": c.id, "kind": kind, "state": str(c.state), "lines": len(c.source.splitlines()),
            "first_line": first[:160]}
     if c.title:
         out["title"] = c.title
+    phase = nb.run_state.phase(c) if getattr(nb, "run_state", None) is not None else None
+    if phase:
+        out["phase"] = phase           # "running" or "queued" in the GUI's current run
     if c.count:
         out["run"] = c.count
     if c.outputs:
@@ -394,8 +397,8 @@ def register(ts, access: NotebookAccess):
 
     @T("list_cells",
        "The cells of the user's notebook: index, id, kind (code, step = one pipe.add(...), view = one "
-       "show(pipe, ...), markdown), state (new = not run, ok, error, stale = out of date), first line "
-       "and output kinds. Read a cell's full source and outputs with read_cell.", _obj({}))
+       "show(pipe, ...), markdown), state (new = not run, ok, error, stale = out of date), phase "
+       "(running or queued, only while a run is under way), first line and output kinds. Read a cell's full source and outputs with read_cell.", _obj({}))
     def list_cells():
         return access.call(lambda: listing(need()))
 

@@ -202,3 +202,92 @@ def test_xdatcar_read_positions_declines_what_it_cannot_read(vasp_dir, tmp_path)
     reader = XdatcarReader(path)
     assert reader.read_positions(range(len(reader))) is None
     assert reader.read_positions([0]) is not None and reader.read_positions([2, 1]) is None
+
+
+def _outcar_walk(path, n=5, steps=30, npt=False, seed=4):
+    """A small VASP MD OUTCAR: lattice before every ionic step (changing when ``npt``), then the
+    POSITION / TOTAL-FORCE block and the energies, as VASP 6 writes them."""
+    rng = np.random.default_rng(seed)
+    pos = rng.random((n, 3)) * 4
+    head = [" vasp.6.4.2 20Jul23\n", " POTCAR:    PAW_PBE Li_sv 10Sep2004\n", " POTCAR:    PAW_PBE S 06Sep2000\n",
+            f"   number of ions     NIONS =      {n}\n", f"   ions per type =               {n - 2}   2\n"]
+    lines = list(head)
+    for k in range(steps):
+        a = 4.0 * (1 + 0.003 * k if npt else 1)
+        pos = pos + 0.05 * rng.standard_normal((n, 3))
+        lines.append(f"--------------------------------------- Iteration {k + 1:6d}(   1)  ---------------\n")
+        lines.append("      direct lattice vectors                 reciprocal lattice vectors\n")
+        for r in np.diag([a, a + 0.5, a + 1.0]):
+            lines.append("  " + "".join(f"{v:13.9f}" for v in r) + "".join(f"{v:13.9f}" for v in r / a ** 2) + "\n")
+        lines.append(" POSITION                                       TOTAL-FORCE (eV/Angst)\n")
+        lines.append(" " + "-" * 83 + "\n")
+        for r in pos:   # VASP keeps unwrapped Cartesian positions in MD; some leave the cell
+            lines.append("     " + "".join(f"{v:12.5f}" for v in r) + "     " + "".join(f"{v:14.6f}" for v in -0.1 * r) + "  \n")
+        lines.append(" " + "-" * 83 + "\n")
+        lines.append(f"  free  energy   TOTEN  =       {-16.3 - 0.01 * k:.8f} eV\n")
+    lines.append(" General timing and accounting informations for this job:\n")
+    path.write_text("".join(lines), encoding="utf-8", newline="\n")
+    return path
+
+
+@pytest.mark.parametrize("name", ["md", "walk", "walk-npt", "walk-crlf"])
+def test_outcar_read_positions_matches_frame_by_frame(vasp_dir, tmp_path, monkeypatch, name):
+    """``read_positions`` of an OUTCAR (lattice and position lines of many steps in one parser
+    call) gives what ``read`` gives step by step, across piece boundaries, with a stride, for a
+    changing cell and for a CRLF file."""
+    from ewald.io.vasp_output import OutcarReader
+
+    if name == "md":
+        path = vasp_dir / "md" / "OUTCAR"
+    else:
+        path = _outcar_walk(tmp_path / "OUTCAR", npt=name == "walk-npt")
+        if name == "walk-crlf":
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    monkeypatch.setattr(OutcarReader, "BLOCK_BYTES", 900)   # several pieces
+    reader = OutcarReader(path)
+    for indices in (range(len(reader)), range(1, len(reader), 3)):
+        got = reader.read_positions(list(indices))
+        frames = [reader.read(i) for i in indices]
+        np.testing.assert_allclose(got["Position"], [f.positions for f in frames], atol=1e-12)
+        np.testing.assert_allclose(got["cells"], [f.cell.matrix for f in frames], atol=1e-12)
+        assert got["Timestep"].tolist() == [f.attributes["Timestep"] for f in frames]
+    assert reader.read_positions([2, 1]) is None and reader.read_positions([0, 999]) is None
+
+
+def test_outcar_read_positions_leaves_run_together_numbers_to_read(tmp_path):
+    from ewald.io.vasp_output import OutcarReader
+
+    path = _outcar_walk(tmp_path / "OUTCAR", steps=4)
+    text = path.read_text(encoding="utf-8").replace("     -0.", "-0.", 1)   # a force column runs into the one before
+    path.write_text(text, encoding="utf-8", newline="\n")
+    reader = OutcarReader(path)
+    assert reader.read_positions(range(4)) is None or np.allclose(
+        reader.read_positions(range(4))["Position"], [reader.read(i).positions for i in range(4)])
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_xdatcar_with_blank_lines_between_configurations(tmp_path, ending):
+    """VASP 4 style XDATCAR (pymatgen's XDATCAR_4): one header, then each configuration after a
+    blank line instead of 'Direct configuration='; Direct coordinates, frame numbers as steps;
+    a half-written last configuration is left out."""
+    from ewald.io.xdatcar import XdatcarReader
+
+    frac = np.array([[0.25, 0.25, 0.25], [0.75, 0.75, 0.75], [0.0, 0.0, 0.0]])
+    lattice = np.array([[-2.305, -2.305, 0], [-2.305, 0, -2.305], [0, -2.305, -2.305]])
+    lines = ["unknown system", "           1"] + ["  " + "  ".join(f"{v:10.6f}" for v in r) for r in lattice]
+    lines += ["   Li   O", "   2   1"]
+    for k in range(4):
+        lines.append("")
+        lines += ["  " + "  ".join(f"{v + 0.01 * k:.8f}" for v in r) for r in frac]
+    path = tmp_path / "XDATCAR"
+    path.write_bytes((ending.join(lines) + ending).encode())
+    reader = XdatcarReader(path)
+    assert len(reader) == 4 and reader.incomplete is None
+    d = reader.read(2)
+    assert list(d.types) == ["Li", "Li", "O"] and d.attributes["Timestep"] == 2
+    np.testing.assert_allclose(d.positions, (frac + 0.02) @ lattice, atol=1e-9)
+    got = reader.read_positions(range(4))
+    np.testing.assert_allclose(got["Position"], [reader.read(i).positions for i in range(4)], atol=1e-12)
+    path.write_bytes((ending.join(lines[:-1]) + ending).encode())   # the last configuration cut short
+    with pytest.warns(Warning):
+        assert len(XdatcarReader(path)) == 3

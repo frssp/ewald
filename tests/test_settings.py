@@ -80,3 +80,15 @@ def test_installable_components(monkeypatch):
     assert settings.installable("imageio_ffmpeg") == ["imageio-ffmpeg"]   # movie extra (D98)
     monkeypatch.setattr(settings.sys, "platform", "darwin")
     assert settings.installable("cupy") == []
+
+
+def test_one_element_color_lookup():
+    """Preferences, the renderers' defaults and themes share themes.element_color (VESTA included)."""
+    from ewald import render, themes
+
+    s = settings.Settings()
+    assert s.element_color("Fe") == pytest.approx(tuple(render.type_color("Fe")))
+    s["elements.color_scheme"] = "VESTA"
+    assert s.element_color("Fe") == pytest.approx(themes.element_colors("VESTA")["Fe"])
+    assert themes.element_color("Xx") is None and s.element_color("Xx") is None
+    assert render.type_color("Og", 2) == pytest.approx(render._FALLBACK_PALETTE[2])
