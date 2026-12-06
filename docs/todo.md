@@ -227,9 +227,11 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   steps every frame's positions in a few reads when nothing above changes the particles: `msd`
   5.8 s, now 2.5 s. Then (D107) the LAMMPS dump reader's `read_positions` does the same,
   sorting each frame's atoms by id (MPI order): `msd` of 4000 atoms x 1000 frames 2.1 s, now
-  1.8 s, of which reading the file is 0.6 s; the rest is unwrapping and the transforms. Left:
-  the OUTCAR reader has no `read_positions` yet; `kernels.unwrap` (0.45 s of that `msd`) runs
-  on one core; a selection step above (not
+  1.8 s, of which reading the file is 0.6 s; the rest is unwrapping and the transforms. Then (2026-12) the OUTCAR reader's
+  `read_positions` sends the lattice and position lines of many ionic steps to the parser in one
+  call (`msd` of 200 atoms x 3000 steps, 57 MB OUTCAR: 6.8 s, now 0.3 s), and `kernels.unwrap`
+  is one numba pass per atom on every core instead of four `(T, N, 3)` array passes (4000 atoms
+  x 1000 frames: 0.37 s, now 0.07 s). Left: a selection step above (not
   `reads_only`) sends the steps back to frame by frame; steps that change particles between
   two analyses (a selection is fine, a transformation is not) make the second one read again;
   (3) the notebook built every cell widget again when one cell was added, removed, moved or
@@ -1199,8 +1201,8 @@ From the 2026-10-19 review (expression sandbox, session classes, Forge consent a
   (headless OpenGL render), numba+llvmlite 195 MB, pymatgen with pandas/sympy/plotly/networkx
   160 MB and 18 packages (kept in core, D79), SciPy 112 MB. imageio-ffmpeg and mcp became the
   `movie` and `mcp` extras (D98, about 180 MB and 13 packages less in the core).
-  `import ewald` takes 0.25 s, 0.15 s of it numba (pulled in by `io._textparse`); a lazy numba
-  import there is open.
+  `import ewald` no longer imports numba (2026-12: the parser, bond and unwrap kernels compile
+  on first use through `numba_guard.lazy_jit`), about 0.13 s less of its 0.4 s here.
 - GitHub Actions minutes ran out on 2026-10-19, so every workflow now runs only on manual
   dispatch and pull requests are verified locally (`xvfb-run -a python -m pytest -q`,
   `mkdocs build --strict`). Restore the `push`/`pull_request`/tag triggers once minutes are

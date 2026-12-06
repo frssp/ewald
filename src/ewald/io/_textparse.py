@@ -14,14 +14,7 @@ import io
 
 import numpy as np
 
-from ..numba_guard import guarded
-
-try:
-    from numba import njit, prange
-
-    HAVE_NUMBA = True
-except ImportError:  # pragma: no cover - numba is a core dependency
-    HAVE_NUMBA = False
+from ..numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernel
 
 _POW10 = np.array([10.0 ** k for k in range(23)])
 
@@ -116,12 +109,12 @@ def _parse_rows(buf, starts, ends, ncols, colmap, tokmap, pow10, out, tok_s, tok
                 out[r, k] = -v if neg else v
 
 
-if HAVE_NUMBA:
-    # the same kernel twice: starting numba's threads costs more than parsing a few hundred
-    # rows, and milliseconds per call when the cores are busy (a 200-atom frame under load took
-    # 5 ms instead of 0.03 ms), so small tables are parsed on the calling thread
-    _parse_rows_serial = njit(cache=True, nogil=True)(_parse_rows)
-    _parse_rows = guarded(njit(parallel=True, cache=True, nogil=True)(_parse_rows))   # see ewald.numba_guard
+# the same kernel twice, compiled on first use (numba is not imported with ``import ewald``):
+# starting numba's threads costs more than parsing a few hundred rows, and milliseconds per call
+# when the cores are busy (a 200-atom frame under load took 5 ms instead of 0.03 ms), so small
+# tables are parsed on the calling thread
+_parse_rows_serial = lazy_jit(cache=True, nogil=True)(_parse_rows)
+_parse_rows_parallel = lazy_jit(parallel=True, cache=True, nogil=True)(_parse_rows)   # guarded, see ewald.numba_guard
 
 SERIAL_ROWS = 20_000   # tables up to this many rows are parsed without threads
 
@@ -148,7 +141,7 @@ def _run(buf, starts, ends, ncols, usecols, textcols):
     tok_s = np.zeros((n, len(textcols)), dtype=np.int64)
     tok_e = np.zeros((n, len(textcols)), dtype=np.int64)
     bad = np.zeros(n, dtype=np.bool_)
-    kernel = _parse_rows_serial if n <= SERIAL_ROWS else _parse_rows
+    kernel = _parse_rows_serial if n <= SERIAL_ROWS else _parse_rows_parallel
     kernel(buf, starts, ends, ncols, colmap, tokmap, _POW10, out, tok_s, tok_e, bad)
     return out, tok_s, tok_e, bad
 
@@ -239,6 +232,6 @@ def warm_up():
     """Compile (or load from numba's cache) both kernels, so the first file does not wait."""
     if HAVE_NUMBA:
         buf, starts, ends = _rows(b"1 1 0.0 0.0 0.0\n", 1)
-        for kernel in (_parse_rows_serial, _parse_rows):
+        for kernel in (_parse_rows_serial, _parse_rows_parallel):
             kernel(buf, starts, ends, 5, np.arange(5), np.full(5, -1), _POW10, np.empty((1, 5)),
                    np.zeros((1, 0), dtype=np.int64), np.zeros((1, 0), dtype=np.int64), np.zeros(1, dtype=np.bool_))

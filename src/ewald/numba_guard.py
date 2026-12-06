@@ -15,6 +15,7 @@ or TBB the kernels run concurrently as before.
 """
 from __future__ import annotations
 
+import importlib.util
 import threading
 
 _LOCK = threading.RLock()
@@ -64,3 +65,56 @@ class guarded:  # noqa: N801 - used like a decorator
 
     def __repr__(self):
         return f"guarded({self._dispatcher!r})"
+
+
+HAVE_NUMBA = importlib.util.find_spec("numba") is not None
+
+
+def prange(*args):  # pragma: no cover - replaced by numba.prange in the kernel's module when it compiles
+    """``range`` until :func:`lazy_jit` compiles a kernel; then the module's ``prange`` is numba's."""
+    return range(*args)
+
+
+class lazy_jit:  # noqa: N801 - used like a decorator
+    """``numba.njit(**options)`` made on the first call, so importing a module with kernels does
+    not import numba (about 0.13 s, a third of ``import ewald``). A ``parallel=True`` kernel is
+    also :class:`guarded`. The kernel's module imports ``prange`` from here; it is set to
+    ``numba.prange`` in that module before the first compile.
+
+    >>> @lazy_jit(parallel=True, cache=True, nogil=True)
+    ... def kernel(out):
+    ...     for k in prange(len(out)):
+    ...         out[k] = k
+    """
+
+    def __init__(self, **options):
+        self.options = options
+        self.py_func = None
+        self._dispatcher = None
+        self._lock = threading.Lock()
+
+    def __call__(self, *args, **kwargs):
+        if self.py_func is None:   # used as @lazy_jit(...): the function comes first
+            self.py_func = args[0]
+            self.__doc__ = getattr(args[0], "__doc__", None)
+            self.__wrapped__ = args[0]
+            return self
+        return self.dispatcher(*args, **kwargs)
+
+    @property
+    def dispatcher(self):
+        """The compiled numba dispatcher (made now if it was not)."""
+        if self._dispatcher is None:
+            with self._lock:
+                if self._dispatcher is None:
+                    import numba
+
+                    module_globals = self.py_func.__globals__
+                    if module_globals.get("prange") is prange:
+                        module_globals["prange"] = numba.prange
+                    jitted = numba.njit(**self.options)(self.py_func)
+                    self._dispatcher = guarded(jitted) if self.options.get("parallel") else jitted
+        return self._dispatcher
+
+    def __repr__(self):
+        return f"lazy_jit({getattr(self.py_func, '__name__', '?')}, {self.options})"
