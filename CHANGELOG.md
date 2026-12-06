@@ -240,6 +240,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- The Plugins side bar listed what an installed plugin adds to workflow sources and simulation
+  codes under no kind (`k.rstrip("s")` gave `workflow` and `code`); the kinds now come from one
+  `plugins.PLUGIN_KINDS` table that also drives the entry point groups and `ewald plugins`.
+
 - A step that reads a file its settings name kept its old output after the file changed, while
   the frame cache held it; the cache now keys such a step by the file's size and time too, as
   the result store did (`ewald.pipeline.KEYS_STAMP_FILES` tells plugins, which may then set
