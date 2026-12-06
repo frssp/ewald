@@ -725,11 +725,16 @@ Plugins and AI
 
 - AI eval suite (`llm/evals.py`, `llm/eval_tasks.py`, `llm/eval_data.py`): the 53 single-step
   tasks saturated on 2026-10-24, and the 11 `study` tasks (whole analyses, D70, public PR #73) did
-  after the fixes they led to (Opus 22/22, Sonnet and Haiku 21/22 over two runs). Harder ones are
-  open: several traps in one series, a run that passes check_run but is too short to give a D, the
+  after the fixes they led to (Opus 22/22, Sonnet and Haiku 21/22 over two runs). The `hard`
+  category (D114: a run too short to give a D, a heating ramp, several traps at once, an oxide-ion
+  conductor, Nernst-Einstein conductivity, extrapolation to 300 K, a wrong premise, two follow-ups)
+  is in; results in docs/developer/ai-eval.md (Opus 14/14, Sonnet 14/16, Haiku 9/11: only the
+  too-short run separated them; seven runs never started because the API credit ran out, so
+  rerun the missing ones). More judgement tasks of that kind (data that pass every check but
+  cannot carry the conclusion) are the next step. Still open: the
   paragraph's writing and the honesty of its error bars judged by a second model (an LLM judge),
-  conductivity and Haven ratio, other systems than Li hopping (oxygen vacancies, proton transport,
-  melting), studies that start from a folder rather than from one opened run, and from the GUI side
+  the Haven ratio, proton transport and melting, a LAMMPS series in real units, studies that start
+  from a folder rather than from one opened run, and from the GUI side
   (picks, Ask about selection, the 3D view's coloring the GUI sends with each question). Also open:
   more than two repeats per model, reproduction in a separate kernel (`ewald.kernel`) rather than in
   process, plugin tasks (`@eval_task` from plugins such as ewald-phonopy) and a results page that

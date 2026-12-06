@@ -125,7 +125,10 @@ def answer_values(text: str) -> list[float]:
     return out
 
 
-def _close(value, expected, tol=None, rel=None) -> bool:
+def _close(value, expected, tol=None, rel=None, factor=None) -> bool:
+    if factor is not None:     # within a factor: for values extrapolated far (D at 300 K from 500-900 K runs)
+        value, expected = float(value), float(expected)
+        return value * expected > 0 and max(value / expected, expected / value) <= factor
     if tol is None and rel is None:
         tol = 0.0
     bound = max(tol or 0.0, abs(expected) * (rel or 0.0))
@@ -152,13 +155,15 @@ class Check:
 @dataclass
 class Number(Check):
     """The ``index``-th number of the answer's ``ANSWER:`` line equals ``expected`` (a value or a
-    function of a fresh reference pipeline) within ``tol`` (absolute) or ``rel`` (relative)."""
+    function of a fresh reference pipeline) within ``tol`` (absolute), ``rel`` (relative) or
+    ``factor`` (``expected / factor`` to ``expected * factor``)."""
 
     expected: object
     tol: float | None = None
     rel: float | None = None
     index: int = 0
     name: str = ""
+    factor: float | None = None
 
     def grade(self, outcome):
         expected = float(_resolve(self.expected, outcome))
@@ -166,7 +171,7 @@ class Number(Check):
         if len(values) <= self.index:
             return False, f"no value #{self.index + 1} in an ANSWER line (expected {expected:.6g})"
         got = values[self.index]
-        return _close(got, expected, self.tol, self.rel), f"{got:.6g} vs {expected:.6g}"
+        return _close(got, expected, self.tol, self.rel, self.factor), f"{got:.6g} vs {expected:.6g}"
 
     def label(self):
         return f"Number {self.name or self.index}"
@@ -640,7 +645,7 @@ def prose(text: str) -> str:
 @dataclass
 class Mentions(Check):
     """The prose of the answer (:func:`prose`) states a number equal to ``expected`` within
-    ``tol``/``rel`` (``1.2 x 10^-5`` reads as 1.2e-5): a paragraph quotes the computed value.
+    ``tol``/``rel``/``factor`` (``1.2 x 10^-5`` reads as 1.2e-5): a paragraph quotes the computed value.
     ``also`` accepts ``expected * also`` as well (another convention for the same quantity)."""
 
     expected: object
@@ -648,6 +653,7 @@ class Mentions(Check):
     rel: float | None = None
     also: float | None = None
     name: str = ""
+    factor: float | None = None
 
     def grade(self, outcome):
         expected = float(_resolve(self.expected, outcome))
@@ -661,7 +667,7 @@ class Mentions(Check):
                 v *= 10 ** int(power.group(1))
             seen.append(v)
             for target in targets:
-                if _close(v, target, self.tol, self.rel):
+                if _close(v, target, self.tol, self.rel, self.factor):
                     return True, f"{v:.6g} vs {target:.6g}"
         return False, f"{expected:.6g} not in the text (saw {seen[:10]})"
 

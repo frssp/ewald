@@ -39,6 +39,8 @@ class RunSpec:
     potim: float | None = None    # fs per MD step (default the series')
     nblock: int | None = None     # MD steps between stored frames (default the series')
     thermostat: str = "nose-hoover"  # "langevin": strong friction (LANGEVIN_GAMMA), the Li hop 4x less
+    frames: int | None = None     # stored frames (default the series'): a short run passes check_run but has few hops
+    ramp: tuple | None = None     # (TEBEG, TEEND): a heating ramp, the atoms move at the temperature of the moment
 
 
 @dataclass
@@ -56,6 +58,10 @@ class Series:
     grid: int = 8               # sites per edge; the cell is grid * a
     hops: str = "xy"            # Li hops along these axes only (a layered conductor)
     seed: int = 0
+    mobile: str = "Li"          # the species that hops
+    host: str = "S"             # the species that only vibrates
+    system: str = "Li walk in S"
+    host_first: bool = False    # list the host species first in the XDATCAR (the mobile one is not the first type)
     notes: dict = field(default_factory=dict)
 
     @property
@@ -70,6 +76,9 @@ class Series:
     def time_per_frame(self) -> float:
         """ps between stored frames."""
         return self.potim * self.nblock / 1000.0
+
+    def frames_of(self, spec: RunSpec) -> int:
+        return spec.frames or self.frames
 
     def steps(self, spec: RunSpec) -> tuple:
         """``(potim, nblock, ps per frame)`` of run ``spec``."""
@@ -100,6 +109,20 @@ SERIES = {
     "li-encut": Series([RunSpec(f"ENCUT{e}", 600.0) for e in (300, 400, 500, 600)], seed=4),
     # Li vibrates only: no diffusion to fit
     "li-solid": Series([RunSpec("T300", 300.0, diffusive=False)], seed=5),
+    # ---- the ``hard`` tasks (traps that check_run does not flag, or several at once)
+    # T500 stores 60 frames (0.6 ps, a handful of hops): it passes check_run but its D is noise
+    "li-series-short": Series([RunSpec("T500", 500.0, frames=60)] + _ladder(600, 700, 800, 900), seed=12),
+    # folder T700 is a heating ramp (TEBEG = 300, TEEND = 1100): no single temperature belongs to it
+    "li-series-ramp": Series(_ladder(500, 600) + [RunSpec("T700", 700.0, ramp=(300.0, 1100.0))] + _ladder(800, 900),
+                             seed=20),
+    # folders named run1..run5 (temperatures only in the INCARs, out of order) with three traps at
+    # once: a hot start, an SCF that never converged, frames stored at another interval
+    "li-series-traps": Series([RunSpec("run1", 800.0), RunSpec("run2", 500.0, hot_frames=120),
+                               RunSpec("run3", 900.0, potim=1.0, nblock=20),
+                               RunSpec("run4", 600.0, scf_unconverged=True), RunSpec("run5", 700.0)], seed=21),
+    # an oxide-ion conductor: O hops in 3D (Ea 0.45 eV) among Ce that only vibrate, Ce listed first
+    "o-series": Series(_ladder(800, 900, 1000, 1100, 1200), ea=0.45, d0=40.0, hops="xyz", mobile="O", host="Ce",
+                       system="O walk in Ce", host_first=True, a=2.6, seed=22),
     # one 700 K run under a strong Langevin thermostat (MDALGO = 3, gamma 50/ps): D comes out ~4x low
     "li-langevin": Series([RunSpec("T700", 700.0, thermostat="langevin")], seed=7),
 }
@@ -109,13 +132,16 @@ def _trajectory(series: Series, spec: RunSpec, rng):
     """Li hopping between the empty sites of a simple cubic grid (spacing ``a``; hops along the
     axes in ``series.hops`` only), S on the centres of every other cube; both vibrate."""
     a, n = series.a, series.grid
-    frames, dt = series.frames, series.steps(spec)[2]
+    frames, dt = series.frames_of(spec), series.steps(spec)[2]
     t_move = spec.moves_at or spec.temperature
     # rate per frame of one Li trying a hop, so that a lone Li has D = d0 exp(-Ea/kT)
     dims = len(series.hops)
     def p_hop(t):
         return min(0.5, 2 * dims * series.d0 * np.exp(-series.ea / (KB * t)) * dt / a ** 2)
-    p = np.full(frames, p_hop(t_move))
+    if spec.ramp:
+        p = np.array([p_hop(t) for t in np.linspace(spec.ramp[0], spec.ramp[1], frames)])
+    else:
+        p = np.full(frames, p_hop(t_move))
     p[:spec.hot_frames] = p_hop(2000.0)
     if spec.scf_unconverged:
         p *= 10.0
@@ -141,7 +167,7 @@ def _trajectory(series: Series, spec: RunSpec, rng):
                     image[i] += (new - wrapped) // n
                     site[i] = wrapped
         li[f] = (site + image * n) * a
-    amp = 0.12 * np.sqrt(spec.temperature / 500.0)
+    amp = 0.12 * np.sqrt((t_move if not spec.ramp else max(spec.ramp)) / 500.0)
     li += rng.normal(0, amp, size=li.shape)
     ns = n // 2
     cubes = np.array([(i, j, k) for i in range(ns) for j in range(ns) for k in range(ns)], float)
@@ -158,13 +184,14 @@ def write_run(folder: Path, series: Series, spec: RunSpec, rng) -> Path:
     """Write one run of ``series`` into ``folder``; returns its XDATCAR."""
     folder.mkdir(parents=True, exist_ok=True)
     t_set = spec.temperature
+    t_begin, t_end = spec.ramp or (t_set, t_set)
     potim, nblock, _ = series.steps(spec)
-    frames = series.frames
+    frames = series.frames_of(spec)
     nsteps = frames * nblock
     (folder / "INCAR").write_text(
-        "SYSTEM = Li walk in S\n"
+        f"SYSTEM = {series.system}\n"
         f"IBRION = 0 ; NSW = {nsteps}\nPOTIM = {potim:g}\nNBLOCK = {nblock}\n"
-        f"TEBEG = {t_set:g} ; TEEND = {t_set:g}\n"
+        f"TEBEG = {t_begin:g} ; TEEND = {t_end:g}\n"
         + _THERMOSTAT[spec.thermostat] + "NELM = 40\nEDIFF = 1E-5\n", encoding="utf-8", newline="\n")
     (folder / "KPOINTS").write_text("Gamma only\n0\nGamma\n1 1 1\n", encoding="utf-8", newline="\n")
 
@@ -174,7 +201,8 @@ def write_run(folder: Path, series: Series, spec: RunSpec, rng) -> Path:
         hot = step <= hot_steps
         nscf = 40 if spec.scf_unconverged and rng.random() < 0.8 else 12 + int(rng.integers(0, 4))
         lines += [f"DAV: {k:3d}    -0.1E+02   -0.1E-02   -0.1E-01   48   0.1E+00" for k in range(1, nscf + 1)]
-        t = (2000.0 if hot else t_set) * (1 + rng.normal(0, 0.05))
+        t_now = t_begin + (t_end - t_begin) * (step - 1) / max(nsteps - 1, 1)
+        t = (2000.0 if hot else t_now) * (1 + rng.normal(0, 0.05))
         e0 = -150.0 + (4.0 if hot else 0.0) + rng.normal(0, 0.02)
         lines.append(f"{step:5d} T= {t:8.1f} E= {e0 + 1.5:.8E} F= {e0:.8E} E0= {e0:.8E}  "
                      f"EK= 0.15E+01 SP= 0.0E+00 SK= 0.0E+00")
@@ -182,11 +210,12 @@ def write_run(folder: Path, series: Series, spec: RunSpec, rng) -> Path:
                                     encoding="utf-8", newline="\n")
 
     li, s = _trajectory(series, spec, rng)
-    pos = np.concatenate([li, s], axis=1)
+    pos = np.concatenate([s, li] if series.host_first else [li, s], axis=1)
 
     L = series.cell
-    out = ["Li walk in S", "           1", f"  {L:.6f} 0 0", f"  0 {L:.6f} 0", f"  0 0 {L:.6f}",
-           "   Li   S", f"   {series.n_li}   {series.n_s}"]
+    out = [series.system, "           1", f"  {L:.6f} 0 0", f"  0 {L:.6f} 0", f"  0 0 {L:.6f}",
+           *([f"   {series.host}   {series.mobile}", f"   {series.n_s}   {series.n_li}"] if series.host_first else
+             [f"   {series.mobile}   {series.host}", f"   {series.n_li}   {series.n_s}"])]
     for k in range(frames):
         out.append(f"Direct configuration= {k + 1:5d}")
         out += [" ".join(f"{x:.8f}" for x in row) for row in (pos[k] / L) % 1.0]

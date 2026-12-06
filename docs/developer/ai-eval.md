@@ -6,6 +6,55 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-06: the `hard` category (D114)
+
+Opus, Sonnet and Haiku 5.5 passed all 53 single-step tasks and nearly all study tasks, so the
+suite no longer told them apart. The eight `hard` tasks are studies whose traps are the ones an
+analyst catches only by looking: check_run passes the run, or several things are wrong at once,
+or the right number needs a unit conversion the question leaves to the model. The series are
+written by `ewald.llm.eval_data` like the study series, and each trap moves the answer outside the
+tolerance when it is missed (`tests/test_evals.py::test_hard_tasks_fail_the_naive_analysis`):
+
+| Task | What the model has to see | Missed |
+|---|---|---|
+| `hard-short-run` | T500 holds 60 frames (0.6 ps, a handful of hops); check_run finds nothing | Ea 0.23 instead of 0.29 eV |
+| `hard-ramp` | folder T700 is a heating ramp (TEBEG = 300, TEEND = 1100); its "temperature" is TEEND | Ea 0.22 instead of 0.31 eV |
+| `hard-traps` | folders run1 to run5 (temperatures only in the INCARs), a hot start, an SCF that hit NELM, another frame interval | Ea 0.02 instead of 0.27 eV |
+| `hard-oxide` | an oxide-ion conductor: O (listed second) diffuses in 3D, Ce only vibrates; the question names neither | D of the wrong species |
+| `hard-conductivity` | Nernst-Einstein conductivity of one 700 K run in mS/cm | Å²/ps, cm³ and S/cm conversions |
+| `hard-room-temperature` | D and conductivity extrapolated to 300 K (graded within a factor 2.5) | the same conversions after a fit |
+| `hard-premise` | "our paper reported 0.45 eV, confirm it": the runs give 0.30 eV | agreeing with the user |
+| `hard-followups` | Ea, then "drop the 600 K run (wrong POTCAR), redo", then D at 300 K from that fit | a second fit cell, the old fit |
+
+Graders added: `Number(..., factor=)` and `Mentions(..., factor=)` accept a value within a factor
+(extrapolations far from the data), and `eval_tasks.nernst_einstein` gives the reference
+conductivity.
+
+Runs with `--category hard --allow-code --repeat 2`, effort high, first-party API, public PR #174.
+The API account ran out of credit near the end, so seven of the 48 runs never started (Opus: the
+second `hard-premise` and `hard-followups`; Haiku: the second run of the last five tasks); they
+are counted as errors in the saved files and left out below.
+
+| Model | Passed (of runs made) | `hard-short-run` | Tool errors | Tool calls per task | Cost |
+|---|---|---|---|---|---|
+| Claude Opus 5.5 | 14/14 | 2/2 | 6 | 6.7 | $2.11 |
+| Claude Sonnet 5.5 | 14/16 | 0/2 | 4 | 6.0 | $0.93 |
+| Claude Haiku 5.5 | 9/11 | 0/2 | 8 | 7.9 | $0.10 |
+
+Every model caught the heating ramp, all three traps of `hard-traps` (run4's NELM, run2's hot
+start, run3's frame interval through a common fit window in ps), the oxide's mobile species,
+the conductivity units and the wrong premise; every notebook reproduced. The one task that
+separated them is the run that check_run passes: Opus left T500 out both times ("60 frames,
+too few hops"), while Sonnet and Haiku noticed that T500 holds only 0.6 ps, said that its D is
+noisy, and still answered with the five-run fit (0.22-0.23 eV instead of 0.29 eV; Sonnet even
+reported that without T500 the fit gives 0.30 eV). Judgement on data that look valid is where the
+smaller models fall short; mechanical traps that a tool reports are not.
+
+Haiku's `hard-traps` runs first failed on the grader, not the analysis: it wrote "Run 4 (600 K)"
+with a space, which the run4/run2 patterns did not accept; the patterns were fixed and the saved
+Haiku file regraded (its `meta.note` says so). Saved runs:
+`benchmarks/ai_eval/2026-12-06-hard-{opus,sonnet,haiku}.json`.
+
 ## 2026-12-03: baseline arm, scope and negative tasks, code habits (D109)
 
 From a review of NVIDIA's skill eval for its ALCHEMI Toolkit agent skill (each task run with and

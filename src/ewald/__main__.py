@@ -122,7 +122,7 @@ def build_parser():
     ev.add_argument("--tasks", default=None, metavar="IDS", help="task ids or globs, comma-separated (e.g. 'sto-*,cu-fmax')")
     ev.add_argument("--category", default=None,
                     help="only these categories, comma-separated (answer, step, view, export, code, notebook, "
-                         "recipe, plugin, paper, study, research, scope, negative)")
+                         "recipe, plugin, paper, study, research, scope, negative, hard)")
     ev.add_argument("--list", action="store_true", help="list the tasks and exit")
     ev.add_argument("--allow-code", action="store_true",
                     help="let the model run cells it wrote (also runs the 'code' tasks, which are skipped otherwise)")

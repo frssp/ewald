@@ -1538,6 +1538,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   viewport phases 3-4, JOSS and structure editing were not offered (waiting or deferred).
 - **Landed:** public PR #178.
 
+### D114. Harder AI eval tasks before other open work (2026-12-06)
+
+- **Decision:** of five pieces of work the coordinator proposed for the owner's solo week (a
+  harder AI eval, fixes from the AI failure probe, closing docs/todo.md items, a cross-platform
+  audit, cleanup after the notebook split) the owner picked four ("1 2 3 5"), the harder eval
+  first. The suite had saturated (all three Claude 5.5 models 53/53, studies 21-22/22), so the
+  new `hard` category is made of studies whose traps check_run does not flag, several traps at
+  once, unit conversions and a premise the data contradict, run with the real models.
+- **Alternatives:** the cross-platform audit (item 4, not picked); leaving the suite as it is.
+- **Landed:** public PR #174.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
