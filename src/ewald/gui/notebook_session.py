@@ -52,6 +52,7 @@ class NotebookSession(QtCore.QObject):
         self.notebook = notebook
         self.history = History(notebook)  # Edit › Undo/Redo, one entry per edit()
         self.run_state = RunState()       # which cells of this run wait and which one runs now
+        notebook.run_state = self.run_state   # the AI's list_cells reads it too
         self._open: Edit | None = None   # the edit whose block runs now
 
     @contextlib.contextmanager

@@ -167,7 +167,7 @@ OPTIONS = (
            "matters most on high-DPI screens and software OpenGL. Exports always use full quality.",
            choices=("auto", "full", "75%", "50%")),
 
-    Option("elements.color_scheme", "Jmol", "Color scheme", choices=("Jmol", "CPK")),
+    Option("elements.color_scheme", "Jmol", "Color scheme", choices=("Jmol", "CPK", "VESTA")),
     Option("elements.radius_source", "covalent", "Radius preset",
            "Covalent (Cordero 2008), atomic (Slater 1964; calc.: Clementi 1967), vdW (Alvarez 2013; Bondi 1964) "
            "or Shannon (1976) ionic/crystal radii by oxidation state and CN.",
@@ -605,16 +605,9 @@ class Settings:
         o = self["elements.overrides"].get(symbol, {})
         if "color" in o:
             return o["color"]
-        from ase.data import atomic_numbers
+        from .themes import element_color
 
-        z = atomic_numbers.get(symbol)
-        if not z:
-            return None
-        if self["elements.color_scheme"] == "CPK":
-            from ase.data.colors import cpk_colors as table
-        else:
-            from ase.data.colors import jmol_colors as table
-        return tuple(float(c) for c in table[z])
+        return element_color(symbol, self["elements.color_scheme"]) or element_color(symbol)
 
     def element_radius(self, symbol: str, preset: str | None = None):
         """Scaled radius of an element under ``preset`` (default: the Radius preset) and the overrides.

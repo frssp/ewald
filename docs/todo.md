@@ -1139,14 +1139,8 @@ Left from the 2026-10-19 review (minimum image, element masses, color parsing an
 dark-background test are shared now; `gui/app.py` and `gui/preferences.py` are split into
 mixins and helper modules):
 
-- One camera basis (right/up/forward) for `vector.py`, `overlays.camera_axes` and `raytrace.py`;
-  only the overlays one handles `up` parallel to the view direction.
-- One element color lookup: `themes.element_colors`, `Settings.element_color` (Preferences
-  offers only Jmol and CPK, not VESTA) and `render.type_color`.
-- The renderer-neutral type color/radius tables in `render.py` belong in their own module.
-- Implicit state machines left from the 2026-11-10 audit (the bugs found were fixed in #147):
-  run phase (queued/running) lives only in the cell widgets' Qt property, so the AI's
-  `cell_summary` cannot see it, and `Cell.state` is a string; overlay actors (caption, labels,
+- Implicit state machines left from the 2026-11-10 audit (the bugs found were fixed in #147;
+  `Cell.state` is the `CellState` enum and the AI's `list_cells` sees the run phase): overlay actors (caption, labels,
   measurements, `atoms_lod`) are still removed by a hard-coded name list in `Viewport.redraw`,
   unlike the scene's own actors; the Legacy GL viewport keeps its own copy of the level-of-detail
   state; depth peeling stays on for the session once a transparent surface was drawn. Candidates
@@ -1164,8 +1158,6 @@ From the 2026-10-19 review (expression sandbox, session classes, Forge consent a
   folder, but plugin code there could still read `~/.config/ewald/credentials.json` (file
   fallback) by absolute path or call the OS keychain tool directly. Run that subprocess as a
   sandboxed user or container to close this.
-- `ewald_plumed/plumed.py` reads numbers like `pi/2` with `eval` (no builtins, only `pi`); replace it with a
-  small arithmetic parser.
 
 ## Infrastructure
 

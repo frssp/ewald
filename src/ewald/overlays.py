@@ -153,15 +153,10 @@ class OverlayElement:
 
 def camera_axes(camera: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Unit (right, up, forward) vectors of a camera dict; forward points into the screen."""
-    pos, focal = np.asarray(camera["position"], float), np.asarray(camera["focal_point"], float)
-    fwd = focal - pos
-    fwd /= np.linalg.norm(fwd) or 1.0
-    up = np.asarray(camera.get("up", (0, 0, 1)), float)
-    right = np.cross(fwd, up)
-    if np.linalg.norm(right) < 1e-9:
-        right = np.cross(fwd, [0.0, 1.0, 0.0] if abs(fwd[1]) < 0.9 else [1.0, 0.0, 0.0])
-    right /= np.linalg.norm(right)
-    return right, np.cross(right, fwd), fwd
+    from .camera import basis
+
+    right, up, fwd, _ = basis(camera)
+    return right, up, fwd
 
 
 class CoordinateTripod(OverlayElement):
