@@ -263,3 +263,31 @@ def test_outcar_read_positions_leaves_run_together_numbers_to_read(tmp_path):
     reader = OutcarReader(path)
     assert reader.read_positions(range(4)) is None or np.allclose(
         reader.read_positions(range(4))["Position"], [reader.read(i).positions for i in range(4)])
+
+
+@pytest.mark.parametrize("ending", ["\n", "\r\n"])
+def test_xdatcar_with_blank_lines_between_configurations(tmp_path, ending):
+    """VASP 4 style XDATCAR (pymatgen's XDATCAR_4): one header, then each configuration after a
+    blank line instead of 'Direct configuration='; Direct coordinates, frame numbers as steps;
+    a half-written last configuration is left out."""
+    from ewald.io.xdatcar import XdatcarReader
+
+    frac = np.array([[0.25, 0.25, 0.25], [0.75, 0.75, 0.75], [0.0, 0.0, 0.0]])
+    lattice = np.array([[-2.305, -2.305, 0], [-2.305, 0, -2.305], [0, -2.305, -2.305]])
+    lines = ["unknown system", "           1"] + ["  " + "  ".join(f"{v:10.6f}" for v in r) for r in lattice]
+    lines += ["   Li   O", "   2   1"]
+    for k in range(4):
+        lines.append("")
+        lines += ["  " + "  ".join(f"{v + 0.01 * k:.8f}" for v in r) for r in frac]
+    path = tmp_path / "XDATCAR"
+    path.write_bytes((ending.join(lines) + ending).encode())
+    reader = XdatcarReader(path)
+    assert len(reader) == 4 and reader.incomplete is None
+    d = reader.read(2)
+    assert list(d.types) == ["Li", "Li", "O"] and d.attributes["Timestep"] == 2
+    np.testing.assert_allclose(d.positions, (frac + 0.02) @ lattice, atol=1e-9)
+    got = reader.read_positions(range(4))
+    np.testing.assert_allclose(got["Position"], [reader.read(i).positions for i in range(4)], atol=1e-12)
+    path.write_bytes((ending.join(lines[:-1]) + ending).encode())   # the last configuration cut short
+    with pytest.warns(Warning):
+        assert len(XdatcarReader(path)) == 3

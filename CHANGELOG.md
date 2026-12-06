@@ -10,6 +10,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- LAMMPS logs written with `thermo_modify line yaml` are read like one-line thermo output, and
+  XDATCARs that separate configurations with blank lines instead of `Direct configuration=`
+  (VASP 4 style) open natively.
+
 - `ewald ask` and `ewald mcp` take `--read-folder DIR` and `--allow-host HOST` (repeatable)
   to limit the files and SSH hosts the AI's tools read; `ewald ask --ask-hosts` asks on the
   terminal. `ewald.session.code_warnings(path)` lists what a session would run with `allow_code`.
