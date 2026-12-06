@@ -1342,11 +1342,11 @@ class Viewport(HudMixin, QtWidgets.QWidget):
             return f"{label(i)}  ({x:.3f}, {y:.3f}, {z:.3f}) Å  " + "  ".join(extra)
         if self.tool == "distance" and len(P) == 2:
             from ..measure import measure
-            r = measure(d, P[:2])
+            r = measure(d, P[:2]) if P[0] != P[1] else 0.0   # the same atom picked twice
             return f"d({label(P[0])}, {label(P[1])}) = {r:.4f} Å"
         if self.tool == "angle" and len(P) == 3:
             from ..measure import measure
-            ang = measure(d, P[:3])
+            ang = measure(d, P[:3]) if len(set(P[:3])) == 3 else float("nan")
             return f"∠({label(P[0])}, {label(P[1])}, {label(P[2])}) = {ang:.2f}°"
         return f"{len(P)} atom(s) picked"
 
