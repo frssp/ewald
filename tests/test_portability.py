@@ -569,3 +569,40 @@ def test_secrets_file_is_0600_elsewhere(tmp_path, monkeypatch):
     os.chmod(tmp_path / "credentials.json", 0o644)
     keychain.file_set("k", "v")
     assert (tmp_path / "credentials.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_child_pythons_start_through_the_app_launcher_when_frozen(monkeypatch, tmp_path):
+    """In the standalone app ``sys.executable`` is ewald-gui.exe (no python; ``-c`` would open a
+    window): the Forge's test run, a notebook kernel and the OpenGL probe start the console
+    launcher ewald.exe instead, which takes python's command lines (simulated on any OS)."""
+    import subprocess
+    import sys
+
+    from ewald import interpreter, kernel
+    from ewald.llm import forge
+
+    assert interpreter.python_executable() == sys.executable   # a pip install: python itself
+    app = tmp_path / "EWALD"
+    app.mkdir()
+    for name in ("ewald-gui.exe", "ewald.exe"):
+        (app / name).write_bytes(b"")
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(app / "ewald-gui.exe"))
+    launcher = str(app / "ewald.exe")
+    assert interpreter.python_executable() == launcher
+    assert kernel.Kernel().python == launcher and kernel._short(launcher) == "This Python"
+
+    started = []
+
+    def run(cmd, *a, **k):
+        started.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    forge.verify("shift_plugin", "Shift", "x = 1\n", "def test_x():\n    pass\n")
+    from ewald.gui import probe_opengl
+
+    probe_opengl({})
+    assert started and all(cmd[0] == launcher for cmd in started)
+    (app / "ewald.exe").unlink()   # an app built without the launcher: sys.executable as before
+    assert interpreter.python_executable() == str(app / "ewald-gui.exe")

@@ -28,11 +28,12 @@ import json
 import keyword
 import os
 import subprocess
-import sys
 import tempfile
 import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path
+
+from ..interpreter import python_executable
 
 DEFAULT_MODEL = "claude-opus-5-5"
 
@@ -284,7 +285,7 @@ def verify(module_name: str, class_name: str, module_source: str, test_source: s
         env = {**_subprocess_env(tmp), "EWALD_CONFIG_DIR": str(Path(tmp, "config")), "EWALD_NO_PLUGINS": "1",
                "MPLBACKEND": "Agg", "PYTHONUTF8": "1"}
         try:
-            proc = subprocess.run([sys.executable, "-I", str(runner), tmp, module_name, class_name, test_name],
+            proc = subprocess.run([python_executable(), "-I", str(runner), tmp, module_name, class_name, test_name],
                                   cwd=tmp, env=env, capture_output=True, timeout=timeout,
                                   encoding="utf-8", errors="replace")
         except subprocess.TimeoutExpired:

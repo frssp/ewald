@@ -1,7 +1,8 @@
 """Native lazy reader for VASP XDATCAR (fixed- and variable-cell).
 
 Handles VASP 5/6 headers (including VASP 6.4 ``Si_GW/7a4c...`` species labels),
-negative scale factors (target volume), Direct and Cartesian configurations,
+negative scale factors (target volume), Direct and Cartesian configurations, configurations
+separated by blank lines instead of ``Direct configuration=`` (VASP 4 style),
 compressed files and a truncated last configuration from a running/killed job.
 """
 from __future__ import annotations
@@ -88,6 +89,12 @@ class XdatcarReader(FrameReader):
                 if not line:
                     break
                 if not line.strip():
+                    if natoms is not None and self._blank_configuration(fh):
+                        # VASP 4 style (pymatgen's XDATCAR_4): a blank line, not "Direct
+                        # configuration=", before each configuration
+                        if not all(_has_xyz(fh.readline()) for _ in range(natoms)):
+                            return frames, True
+                        frames.append((header, offset))
                     continue
                 if line.strip().lower().startswith((b"direct", b"cartesian")):
                     if natoms is None:
@@ -108,6 +115,15 @@ class XdatcarReader(FrameReader):
                         raise ValueError(f"{self.path}: cannot read atom counts from header line "
                                          f"{last.decode(errors='replace').strip()!r}") from None
         return frames, False
+
+    @staticmethod
+    def _blank_configuration(fh) -> bool:
+        """After a blank line: whether a configuration's atom lines follow (a header or the
+        end of the file do not). ``fh`` is left where it was."""
+        here = fh.tell()
+        line = fh.readline()
+        fh.seek(here)
+        return _has_xyz(line) and not line.strip().lower().startswith((b"direct", b"cartesian"))
 
     def refresh(self) -> int | None:
         """Index configurations VASP appended since the last look; the old last one is
@@ -170,7 +186,7 @@ class XdatcarReader(FrameReader):
                 coords = np.array([_xyz(fh.readline()) for _ in range(n)], dtype=float)
         coords = coords.reshape(n, 3)
         cell = Cell(lattice, np.zeros(3), np.ones(3, bool))
-        pos = cell.to_cartesian(coords) if kind.startswith(b"direct") else coords * scale
+        pos = coords * scale if kind.startswith(b"cartesian") else cell.to_cartesian(coords)   # VASP 4: blank, Direct
         types = np.repeat(species, counts)
         data = DataCollection(pos, types, cell)
         data.particles["Particle Identifier"] = np.arange(1, n + 1)
@@ -243,7 +259,7 @@ class XdatcarReader(FrameReader):
             kind = block[line_s[line]:line_e[line]].strip().lower()
             lattice, scale, _, _ = info[self._frames[i][0]]
             cells[j] = lattice
-            direct[j] = kind.startswith(b"direct")
+            direct[j] = not kind.startswith(b"cartesian")   # "Direct configuration=", or blank (VASP 4)
             if not direct[j]:
                 coords[j] *= scale
             try:

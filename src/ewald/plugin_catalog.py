@@ -559,7 +559,9 @@ def github_archive(requirement: str) -> str:
 # ---------------------------------------------------------------- the standalone app
 def is_frozen() -> bool:
     """True in the standalone (PyInstaller) app, which has no separate Python."""
-    return bool(getattr(sys, "frozen", False))
+    from .interpreter import is_frozen
+
+    return is_frozen()
 
 
 def addons_prefix() -> Path:
@@ -577,10 +579,11 @@ def addons_prefix() -> Path:
 
 def app_python() -> str:
     """The executable that runs Python for the standalone app: ``ewald.exe`` (console), which
-    takes ``-m``, ``-c`` and script paths like ``python``, also when ``ewald-gui.exe`` runs."""
-    exe = Path(sys.executable)
-    cli = exe.with_name("ewald" + exe.suffix)
-    return str(cli) if cli.is_file() else sys.executable
+    takes ``-m``, ``-c`` and script paths like ``python``, also when ``ewald-gui.exe`` runs
+    (:func:`ewald.interpreter.app_launcher`)."""
+    from .interpreter import app_launcher
+
+    return app_launcher()
 
 
 def bundled_constraints() -> Path:

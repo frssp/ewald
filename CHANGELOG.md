@@ -10,6 +10,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- LAMMPS logs written with `thermo_modify line yaml` are read like one-line thermo output, and
+  XDATCARs that separate configurations with blank lines instead of `Direct configuration=`
+  (VASP 4 style) open natively.
+
+- `ewald ask` and `ewald mcp` take `--read-folder DIR` and `--allow-host HOST` (repeatable)
+  to limit the files and SSH hosts the AI's tools read; `ewald ask --ask-hosts` asks on the
+  terminal. `ewald.session.code_warnings(path)` lists what a session would run with `allow_code`.
+
 - Preferences › Compute › Memory › *Results kept across Run all* (`performance.result_memory`,
   512 MB, 0 keeps none) sizes the store of results Run all reuses
   (`ewald.result_store.shared.resize`).
@@ -144,6 +152,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Load session asks before running code also for steps nested in another step's settings and
+  lists the steps; `load_session` puts their warnings in `Session.warnings`. The GUI's answer
+  about an SSH host the AI named holds for the window, new chats included.
+
 - Faster: `import ewald` no longer imports numba (its kernels compile on first use,
   `ewald.numba_guard.lazy_jit`); all-frames steps over an OUTCAR read the positions of many ionic
   steps in one parser call (`msd` of 200 atoms x 3000 steps 6.8 s, now 0.3 s); `kernels.unwrap`
@@ -243,6 +255,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 - The Plugins side bar listed what an installed plugin adds to workflow sources and simulation
   codes under no kind (`k.rstrip("s")` gave `workflow` and `code`); the kinds now come from one
   `plugins.PLUGIN_KINDS` table that also drives the entry point groups and `ewald plugins`.
+
+- In the standalone app, the Modifier Forge's Verify, a notebook kernel on "This Python" and the
+  OpenGL probe started `ewald-gui.exe` as if it were Python; they now start the console launcher
+  `ewald.exe`, as plugin installs did (`ewald.interpreter.python_executable`).
 
 - A step that reads a file its settings name kept its old output after the file changed, while
   the frame cache held it; the cache now keys such a step by the file's size and time too, as

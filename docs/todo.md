@@ -675,12 +675,10 @@ Formats
 - Large-frame reading against OVITO (docs/developer/readers.md): a 1M-atom dump frame takes
   0.45 s and 367 MB in ewald vs 0.23 s and 188 MB in OVITO (per-column copies, id sort); a
   1M-atom extxyz frame 0.85 s vs 0.33 s (ASE `Atoms` assembly).
-- LAMMPS logs written with `thermo_modify line yaml`, and logs whose `thermo_style` has no `step`
-  column (only `elapsed`/`time`); one-line and `multi` output are read.
+- LAMMPS logs whose `thermo_style` has no `step` column (only `elapsed`/`time`); one-line,
+  `multi` and `thermo_modify line yaml` output are read.
 - OUTCAR with interleaved output of several runs (pymatgen's `OUTCAR.electrostaticerror`: ionic
   blocks without their `Iteration` line) is read as fewer steps; ASE fails on it too.
-- XDATCAR without `Direct configuration=` lines (frames separated by blank lines, pymatgen's
-  `XDATCAR_4`).
 - Hybrid band runs in vasprun.xml: breaks between lines of the zero-weight path are not found
   (no labels there; vaspout.h5 has them).
 
@@ -914,6 +912,10 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 - Dragging a notebook tab past either end of the tab row on Windows at 200 % scaling and on
   macOS: the tab stops at the row's ends and before the scroll arrows (D91; synthetic mouse
   moves under xvfb only).
+- Child Pythons in the frozen Windows app (2026-12, `ewald.interpreter.python_executable`): the
+  Forge's Verify, a notebook kernel ("This Python") and the OpenGL probe now start the console
+  launcher `ewald.exe` (`-I SCRIPT.py`, `-m ipykernel_launcher`, `-c CODE`) instead of
+  `ewald-gui.exe`; check each once in the built app (and that PyInstaller bundles ipykernel).
 - The frozen Windows app from `windows-release.yml` (setup.exe, portable zip) on the owner's
   Windows PC: install, open a VASP/LAMMPS file, render, quit without a crash dialog. Then GPU
   compute from Preferences › Compute › Optional components › Install (D80): pip finishes in the
@@ -1125,9 +1127,6 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   `gui/remote_dialog.py` (80%). macOS-only `gui/macos.py` is tested on a Mac only.
 Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026-10-21):
 
-- Frozen apps have no Python at `sys.executable` (it is `ewald.exe` / the app binary): the Forge
-  check subprocess, plugin `pip install` and the default notebook kernel need a bundled
-  interpreter entry (`ewald.exe python -I ...`) or a clear "not in the app" message.
 - Windows without OpenGL 3.2 gets the Legacy GL viewport with Qt's software OpenGL, but VTK's
   offscreen pictures (OpenGL renderer, `snapshot`, the notebook's frame pictures when they use
   OpenGL) still go to the system OpenGL 1.1 there; fall back to the ray tracer in that case.
@@ -1157,12 +1156,6 @@ mixins and helper modules):
 From the 2026-10-19 review (expression sandbox, session classes, Forge consent and environment,
 `export_file` paths, PLUMED `LOAD` and the known_hosts key type are fixed):
 
-- What the AI may read (`ewald.llm.access`, Preferences › AI › Folders the AI may read, Ask before
-  the AI connects to a host): `ewald ask` and the MCP server have no flag for the folders and never
-  ask about hosts; the allowed hosts are forgotten with each new chat.
-- The GUI's "Python code in session" question covers only top-level PythonScript and
-  PythonModifier entries; nested `__modifier__` code and a disabled `Plumed` load silently
-  disabled, with only a log message.
 - The saved API key: the Forge test subprocess gets a null keyring backend and a scratch config
   folder, but plugin code there could still read `~/.config/ewald/credentials.json` (file
   fallback) by absolute path or call the OS keychain tool directly. Run that subprocess as a

@@ -7,8 +7,10 @@ structure file's comment, a notebook from someone else). :class:`ReadAccess` lim
 - ``folders``: local paths must lie inside one of these folders (after resolving ``~``,
   ``..`` and links; case-insensitive on Windows). Empty: any local path, as before.
 - ``confirm_host``: called with the host name before the first connection to an SSH host the
-  model named; False refuses it. The GUI asks the user; ``None`` allows every host (then
-  ``~/.ssh/config`` and known_hosts still decide whether a connection works at all).
+  model named; False refuses it. The GUI asks the user (once per host and window, also across
+  new chats); ``ewald ask`` asks on the terminal with ``--ask-hosts``, and ``ewald ask`` and
+  ``ewald mcp`` take ``--allow-host`` (:meth:`ReadAccess.from_arguments`). ``None`` allows every
+  host (then ``~/.ssh/config`` and known_hosts still decide whether a connection works at all).
 
 Paths with a registered scheme (``aiida:1234``, ``simagent:7``) are not files and go to their
 plugin. In the GUI the folders come from Preferences › AI › Folders the AI may read
@@ -24,18 +26,33 @@ from typing import Callable, Iterable
 
 
 class ReadAccess:
-    def __init__(self, folders: Iterable[str] = (), confirm_host: Callable[[str], bool] | None = None):
+    def __init__(self, folders: Iterable[str] = (), confirm_host: Callable[[str], bool] | None = None,
+                 hosts: dict | None = None):
         self.folders = [os.path.realpath(os.path.expanduser(str(f))) for f in folders if str(f).strip()]
         self.confirm_host = confirm_host
-        #: Hosts the user allowed (or refused) in this chat: asked once each.
-        self.hosts: dict[str, bool] = {}
+        #: Hosts the user allowed (True) or refused (False): asked once each. Pass the same dict
+        #: to the access of every chat (the GUI keeps one per window) so a new chat does not ask again.
+        self.hosts: dict[str, bool] = {} if hosts is None else hosts
 
     @classmethod
-    def from_settings(cls, settings, confirm_host=None) -> "ReadAccess":
+    def from_settings(cls, settings, confirm_host=None, hosts: dict | None = None) -> "ReadAccess":
         """Preferences › AI: ``llm.read_folders`` (folders separated by ';') and
-        ``llm.confirm_hosts`` (ask through ``confirm_host`` when on)."""
+        ``llm.confirm_hosts`` (ask through ``confirm_host`` when on); ``hosts``: earlier answers."""
         folders = [f.strip() for f in str(settings["llm.read_folders"] or "").replace(";", "\n").splitlines()]
-        return cls(folders, confirm_host if settings["llm.confirm_hosts"] else None)
+        return cls(folders, confirm_host if settings["llm.confirm_hosts"] else None, hosts)
+
+    @classmethod
+    def from_arguments(cls, folders=(), hosts=None, ask=None) -> "ReadAccess":
+        """For ``ewald ask`` and ``ewald mcp``: ``folders`` (``--read-folder``, repeatable) limit the
+        local paths; ``hosts`` (``--allow-host``, repeatable; ``none`` for no host) are the only SSH
+        hosts the tools may reach, any other is refused, or asked through ``ask(host)`` when given
+        (a terminal). Without either, every host your ssh config allows, as before."""
+        hosts = [h.strip() for h in (hosts or []) if h.strip()]
+        allowed = {h.lower() for h in hosts if h.lower() != "none"}
+        if not hosts and ask is None:
+            return cls(folders)
+        answers = {h: True for h in allowed}
+        return cls(folders, ask if ask is not None else (lambda host: False), answers)
 
     def check(self, path) -> None:
         """Raise ``PermissionError`` unless the AI may read ``path``."""
