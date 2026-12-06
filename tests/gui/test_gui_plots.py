@@ -859,11 +859,11 @@ def test_plots_click_on_two_cv_plot_goes_to_nearest_frame(app, cu_fcc):
     panel.canvas.draw()
     jumps = []
     panel.frameRequested.connect(jumps.append)
-    for x, y in ((0.52, 0.58), (0.3, 0.95)):                            # near frame 1; far from every frame
+    for x, y in ((0.51, 0.59), (0.3, 0.95)):   # near frame 1 (a few px, whatever the fonts make the axes); far from every frame
         _mouse(panel, "button_press_event", x, y)
         _mouse(panel, "button_release_event", x, y)
     assert jumps == [1]
-    _mouse(panel, "motion_notify_event", 0.88, 0.8, button=None)
+    _mouse(panel, "motion_notify_event", 0.895, 0.8, button=None)
     assert "frame 2" in panel.readout.text()
 
 def test_dos_and_band_plots_show_selected_atoms(app):

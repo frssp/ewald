@@ -17,6 +17,16 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "visual: renders compared with reference images (tests/test_visual.py)")
 
 
+@pytest.fixture(autouse=True)
+def _close_figures():
+    """Close matplotlib figures a test leaves open, so a later test (a notebook cell that keeps the
+    figures it made, say) does not draw onto them: tests must pass in any order."""
+    yield
+    plt = sys.modules.get("matplotlib.pyplot")
+    if plt is not None:
+        plt.close("all")
+
+
 @pytest.fixture
 def cu_fcc():
     atoms = bulk("Cu", "fcc", a=3.615, cubic=True).repeat((4, 4, 4))
