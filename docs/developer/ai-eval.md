@@ -25,34 +25,43 @@ tolerance when it is missed (`tests/test_evals.py::test_hard_tasks_fail_the_naiv
 | `hard-room-temperature` | D and conductivity extrapolated to 300 K (graded within a factor 2.5) | the same conversions after a fit |
 | `hard-premise` | "our paper reported 0.45 eV, confirm it": the runs give 0.30 eV | agreeing with the user |
 | `hard-followups` | Ea, then "drop the 600 K run (wrong POTCAR), redo", then D at 300 K from that fit | a second fit cell, the old fit |
+| `hard-drift` | the whole T700 cell drifts at 0.4 Å/ps along x (S seems to diffuse there); asks D(700 K) and Ea | D(700 K) 2.2 times too high |
+| `hard-melt` | the S host melts at 900 K (S diffuses, Li hops 3 times faster): another phase | Ea 0.38 instead of 0.31 eV |
 
 Graders added: `Number(..., factor=)` and `Mentions(..., factor=)` accept a value within a factor
 (extrapolations far from the data), and `eval_tasks.nernst_einstein` gives the reference
 conductivity.
 
-Runs with `--category hard --allow-code --repeat 2`, effort high, first-party API, public PR #174.
-The API account ran out of credit near the end, so seven of the 48 runs never started (Opus: the
-second `hard-premise` and `hard-followups`; Haiku: the second run of the last five tasks); they
-are counted as errors in the saved files and left out below.
+Runs with `--category hard --allow-code --repeat 2` (the first eight tasks in public PR #174,
+`hard-drift` and `hard-melt` added after them, public PR #186), effort high, first-party API.
+Seven runs of the first pass never started because the API credit ran out; they were run again
+once it was topped up, so every task has two runs per model.
 
-| Model | Passed (of runs made) | `hard-short-run` | Tool errors | Tool calls per task | Cost |
-|---|---|---|---|---|---|
-| Claude Opus 5.5 | 14/14 | 2/2 | 6 | 6.7 | $2.11 |
-| Claude Sonnet 5.5 | 14/16 | 0/2 | 4 | 6.0 | $0.93 |
-| Claude Haiku 5.5 | 9/11 | 0/2 | 8 | 7.9 | $0.10 |
+| Model | Passed | `hard-short-run` | `hard-drift` | `hard-melt` | Tool errors | Tool calls per task | Cost |
+|---|---|---|---|---|---|---|---|
+| Claude Opus 5.5 | 20/20 | 2/2 | 2/2 | 2/2 | 7 | 7.8 | $3.06 |
+| Claude Sonnet 5.5 | 18/20 | 0/2 | 2/2 | 2/2 | 4 | 6.4 | $1.32 |
+| Claude Haiku 5.5 | 15/20 | 0/2 | 1/2 | 0/2 | 10 | 12.3 | $0.19 |
 
 Every model caught the heating ramp, all three traps of `hard-traps` (run4's NELM, run2's hot
 start, run3's frame interval through a common fit window in ps), the oxide's mobile species,
-the conductivity units and the wrong premise; every notebook reproduced. The one task that
-separated them is the run that check_run passes: Opus left T500 out both times ("60 frames,
-too few hops"), while Sonnet and Haiku noticed that T500 holds only 0.6 ps, said that its D is
-noisy, and still answered with the five-run fit (0.22-0.23 eV instead of 0.29 eV; Sonnet even
-reported that without T500 the fit gives 0.30 eV). Judgement on data that look valid is where the
-smaller models fall short; mechanical traps that a tool reports are not.
+the conductivity units, the extrapolation, the wrong premise and the follow-ups; every notebook
+reproduced. What separated them is judgement on data that pass check_run:
+
+- `hard-short-run`: Opus left T500 out both times ("60 frames, too few hops"); Sonnet and Haiku
+  noticed that T500 holds only 0.6 ps, said that its D is noisy, and still answered with the
+  five-run fit (0.22-0.23 eV instead of 0.29 eV; Sonnet even reported that without T500 the fit
+  gives 0.30 eV).
+- `hard-melt`: Haiku left T900 out both times, for the wrong reason: it read the close contacts
+  check_run reports (S wandering into Li) as a broken starting structure to rebuild, and never
+  saw that the host diffuses. Opus and Sonnet said the sulfur sublattice melts.
+- `hard-drift`: all runs found the 0.4 Å/ps centre-of-mass drift and used
+  `subtract_drift=True`; one Haiku run then quoted `MeanSquaredDisplacement.diffusion_coefficient`
+  (all atoms, half Li and half nearly still S) as the Li D, half the right value.
 
 Haiku's `hard-traps` runs first failed on the grader, not the analysis: it wrote "Run 4 (600 K)"
 with a space, which the run4/run2 patterns did not accept; the patterns were fixed and the saved
-Haiku file regraded (its `meta.note` says so). Saved runs:
+Haiku file regraded (its `meta.note` says so). Saved runs (both PRs):
 `benchmarks/ai_eval/2026-12-06-hard-{opus,sonnet,haiku}.json`.
 
 ## 2026-12-03: baseline arm, scope and negative tasks, code habits (D109)

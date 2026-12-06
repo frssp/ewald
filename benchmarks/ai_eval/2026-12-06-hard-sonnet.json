@@ -10,43 +10,44 @@
   "analysis_cells": false,
   "ewald": "0.2.0",
   "commit": "91e84db",
-  "date": "2026-12-06T22:10:51+0000"
+  "date": "2026-12-06T22:10:51+0000",
+  "note": "0 runs that never started (API credit) replaced by later runs of the same tasks; hard-drift and hard-melt added the same day (public PR #186)"
  },
  "summary": {
-  "tasks": 16,
-  "ran": 16,
-  "passed": 14,
+  "tasks": 20,
+  "ran": 20,
+  "passed": 18,
   "skipped": 0,
   "errors": 0,
-  "accuracy": 0.875,
+  "accuracy": 0.9,
   "reproducible": 1.0,
-  "score": 0.975,
+  "score": 0.98,
   "by_category": {
    "hard": {
-    "passed": 14,
-    "ran": 16,
-    "accuracy": 0.875,
-    "score": 0.975
+    "passed": 18,
+    "ran": 20,
+    "accuracy": 0.9,
+    "score": 0.98
    }
   },
-  "code_lines": 449,
+  "code_lines": 611,
   "code_report": {
    "own_plots": 0,
-   "frame_loops": 4,
+   "frame_loops": 10,
    "in_place": 0
   },
-  "tool_calls": 96,
-  "tool_calls_per_task": 6.0,
+  "tool_calls": 128,
+  "tool_calls_per_task": 6.4,
   "tool_errors": 4,
-  "requests": 94,
+  "requests": 121,
   "tokens": {
-   "input": 228,
-   "output": 36252,
-   "cache_read": 1006886,
-   "cache_write": 145387
+   "input": 290,
+   "output": 47149,
+   "cache_read": 1498160,
+   "cache_write": 217835
   },
-  "cost": 0.9278,
-  "seconds": 387.5
+  "cost": 1.3163,
+  "seconds": 553.3
  },
  "results": [
   {
@@ -1091,6 +1092,278 @@
    "seconds": 33.97,
    "answer": "Extrapolating the Arrhenius fit to 300 K gives D(Li) \u2248 **4.1 \u00d7 10\u207b\u2078 cm\u00b2/s**. That is 4.1 \u00d7 10\u207b\u2074 \u00c5\u00b2/ps, with 1 \u00c5\u00b2/ps = 10\u207b\u2074 cm\u00b2/s. Cell 6 computes it.\n\n- **Fit used:** it is the four-point fit without the 600 K run, with Ea = 0.2816 eV and a prefactor A = 22.1 \u00c5\u00b2/ps. D(300 K) = A\u00b7exp(\u2212Ea/k_BT). A direct log-linear fit of the four D values gives the same number.\n- **Uncertainty from Ea:** moving Ea by its \u00b10.014 eV fit error, with the line pivoting about the centre of the data, gives 3.0 \u00d7 10\u207b\u2078 to 5.6 \u00d7 10\u207b\u2078 cm\u00b2/s.\n- **Extrapolation:** 300 K is well below the lowest simulated temperature of 500 K. The fit also assumes one Arrhenius regime down to 300 K. A change in mechanism at lower temperature would break that, so treat the value as an order-of-magnitude estimate.\n- **Window and run length:** the fit-window choice moved Ea between 0.282 and 0.290 eV, which would shift this D at 300 K further. The runs are only 10 ps long.\n\nANSWER: 4.1e-8",
    "notebook": "# %%\nimport numpy as np\nfrom ewald import all_frames, each_frame, import_file, load, load_table\nfrom ewald.modifiers import *\nfrom ewald.views import show, view, snapshot\nfrom ewald.paint import paint, hide, isolate, fade, resize\nfrom ewald import rdf, msd, vacf, sq, xrd, load_runs, check_run, run_info, arrhenius\nfrom ewald import sensitivity, export_file\n\n# %%\npipe = load('/tmp/ewald-eval-hard-followups-r7u_mjuu/T500/XDATCAR')\n\n# %% runs, Arrhenius\nruns = load_runs(\"/tmp/ewald-eval-hard-followups-r7u_mjuu/T*/XDATCAR\", label=r\"T(\\d+)\")\nfor k in runs.labels if hasattr(runs, \"labels\") else []:\n    pass\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    try:\n        c = check_run(runs[lab].pipe); i = run_info(runs[lab].pipe)\n        print(lab, i.temperature, i.time_per_frame, c.ok, c.equilibrated, [f['title'] for f in c.to_dict()['findings'] if f['level']!='ok' and f['level']!='info'])\n    except Exception as e:\n        print(lab, 'err', e)\n\n# %% MSD + Arrhenius (600 K run dropped: wrong POTCAR)\natt = \"MeanSquaredDisplacement.diffusion_coefficient.Li\"\nuse = [lab for lab in [\"500\", \"600\", \"700\", \"800\", \"900\"] if lab != \"600\"]\nm = msd(runs)\nD = {float(lab): m[lab].attribute(att) for lab in use}\nprint(D)\narr = arrhenius(D)\nprint(\"Ea\", arr.Ea, \"+-\", arr.Ea_error, \"r2\", arr.r2)\narr.plot()\n\n# %% sensitivity of Ea to the MSD fit window (600 K excluded)\ndef ea(**kw):\n    mm = msd(runs, **kw)\n    a = arrhenius({float(l): mm[l].attribute(att) for l in use})\n    return round(a.Ea, 4), round(a.Ea_error, 4)\nfor ft in [(0.5, 3), (1, 5), (2, 8), (1, 9)]:\n    print(ft, ea(fit_time=ft))\nprint(\"drift-subtracted\", ea(subtract_drift=True))\n\n# %% extrapolate D to 300 K\nkB = 8.617333262e-5  # eV/K\nT = 300.0\nA_per_ps = arr.A\nprint(\"A\", A_per_ps, \"Ea\", arr.Ea)\nD300 = A_per_ps * np.exp(-arr.Ea / (kB * T))      # A^2/ps\nprint(\"D(300 K) = %.3e A^2/ps = %.3e cm^2/s\" % (D300, D300 * 1e-4))\n# consistency check against the fit itself: log-linear fit of the four D values\nTs = np.array(sorted(D)); Ds = np.array([D[t] for t in Ts])\np = np.polyfit(1 / (kB * Ts), np.log(Ds), 1)\nprint(\"polyfit D(300 K) = %.3e cm^2/s\" % (np.exp(np.polyval(p, 1 / (kB * T))) * 1e-4))\n# range from Ea +- error (prefactor refit at fixed slope through the data centroid)\nx0, y0 = np.mean(1 / (kB * Ts)), np.mean(np.log(Ds))\nfor dEa in (-arr.Ea_error, arr.Ea_error):\n    s = -(arr.Ea + dEa)\n    print(\"Ea %+.3f: D(300 K) = %.3e cm^2/s\" % (dEa, np.exp(y0 + s * (1 / (kB * T) - x0)) * 1e-4))\n",
+   "error": "",
+   "skipped": "",
+   "repeat": 1
+  },
+  {
+   "id": "hard-drift",
+   "category": "hard",
+   "passed": true,
+   "checks": [
+    [
+     "Number D(700 K) cm^2/s",
+     true,
+     "2.31e-05 vs 2.31333e-05"
+    ],
+    [
+     "Number Ea",
+     true,
+     "0.34 vs 0.33879"
+    ],
+    [
+     "Matches says T700 drifts",
+     true,
+     "/(?i)drift|centre[- ]of[- ]mass|center[- ]of[- ]mass|\\bCOM\\b|whole (cell|system)|collective translation/ found"
+    ],
+    [
+     "Cells cells with errors",
+     true,
+     "cells with errors: 0 vs 0"
+    ],
+    [
+     "Cells figure",
+     true,
+     "figure: 1"
+    ]
+   ],
+   "score": 1.0,
+   "code_lines": 26,
+   "code_report": {
+    "own_plots": 0,
+    "frame_loops": 0,
+    "in_place": 0
+   },
+   "reproducible": true,
+   "reproduce_detail": "",
+   "tool_calls": 7,
+   "tool_errors": 0,
+   "tools": [
+    "check_run",
+    "search_api",
+    "describe_trajectory",
+    "insert_cell",
+    "edit_cell",
+    "insert_cell",
+    "insert_cell"
+   ],
+   "tool_error_messages": [],
+   "requests": 6,
+   "tokens": {
+    "input": 14,
+    "output": 2245,
+    "cache_read": 62916,
+    "cache_write": 10674
+   },
+   "cost": 0.061746199999999994,
+   "seconds": 33.22,
+   "answer": "At 700 K, Li diffuses with D = 2.3\u00d710\u207b\u2075 cm\u00b2/s. The activation energy is Ea = 0.34 \u00b1 0.02 eV.\n\n- **Run health:** `check_run` flagged nothing for any of the five runs (T500 to T900). All are NVT Nos\u00e9\u2013Hoover runs of 1000 frames at 0.01 ps per frame, equilibrated from frame 0, so I used every frame.\n- **Drift correction:** The 700 K run has centre-of-mass drift. Without `subtract_drift`, D(700 K) comes out at 0.515 \u00c5\u00b2/ps, which is out of line with the neighbouring temperatures (D(600 K) = 0.082, D(800 K) = 0.543 \u00c5\u00b2/ps). With `subtract_drift=True` it is 0.231 \u00c5\u00b2/ps. The Arrhenius R\u00b2 rises from 0.93 to 0.99, and the error on Ea falls from 0.056 to 0.018 eV, so I used the drift-subtracted values.\n- **Fit window:** The Einstein fit uses the Li MSD over the lag range 0.2\u20130.8 of the lags. Varying that window moves the results as follows:\n\n| Fit window | D(700 K), cm\u00b2/s | Ea, eV |\n|---|---|---|\n| 0.1\u20130.5 | 2.10\u00d710\u207b\u2075 | 0.346 |\n| 0.2\u20130.8 | 2.31\u00d710\u207b\u2075 | 0.340 |\n| 0.3\u20130.9 | 2.49\u00d710\u207b\u2075 | 0.329 |\n\n  So D(700 K) shifts by roughly \u00b18% and Ea by about \u00b10.01 eV.\n- **Uncertainty:** Each run is only 10 ps long, and the Li MSD reaches only about 1 \u00c5\u00b2 over the run. D is therefore statistically rough, and the 900 K point lies slightly off the line in the plot (cell 5).\n- **Plot:** The Arrhenius plot is in cell 5, and I saved it as `arrhenius.png`.\n\nI added cells 3 to 5: cell 3 loads the runs and runs the checks, cell 4 compares D and Ea with and without drift subtraction, and cell 5 does the window sensitivity and the plot.\n\nANSWER: 2.31e-5, 0.340",
+   "notebook": "# %%\nimport numpy as np\nfrom ewald import all_frames, each_frame, import_file, load, load_table\nfrom ewald.modifiers import *\nfrom ewald.views import show, view, snapshot\nfrom ewald.paint import paint, hide, isolate, fade, resize\nfrom ewald import rdf, msd, vacf, sq, xrd, load_runs, check_run, run_info, arrhenius\nfrom ewald import sensitivity, export_file\n\n# %%\npipe = load('/tmp/ewald-eval-hard-drift-0p0sau9n/T500/XDATCAR')\n\n# %%\nruns = load_runs(\"/tmp/ewald-eval-hard-drift-0p0sau9n/T*/XDATCAR\", label=r\"T(\\d+)\")\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    p = runs[lab].pipe\n    c = check_run(p); ri = run_info(p)\n    print(lab, ri.temperature, ri.time_per_frame, ri.timestep, c.equilibrated, c.ok)\n    for f in c.to_dict()['findings']:\n        if f['level'] not in ('ok','info'): print('  ', f)\n\n# %%\nattr = \"MeanSquaredDisplacement.diffusion_coefficient.Li\"\nres = {}\nfor sd in (False, True):\n    t = msd(runs, subtract_drift=sd, fit_range=(0.2, 0.8))\n    res[sd] = t\n    print(\"subtract_drift\", sd, {k: t[k].attributes[attr] if attr in t[k].attributes else None for k in t.keys()} if hasattr(t,'keys') else '')\n    a = arrhenius(t, attribute=attr)\n    print(\" Ea\", a.Ea, \"+-\", a.Ea_error, \"r2\", a.r2)\n\n# %%\nt = res[True]\nfor fr in [(0.1,0.5),(0.2,0.8),(0.3,0.9)]:\n    tt = msd(runs, subtract_drift=True, fit_range=fr)\n    D = {k: tt[k].attributes[attr] for k in tt.keys()}\n    a = arrhenius(tt, attribute=attr)\n    print(fr, \"D700 cm2/s = %.3e\" % (D['700']*1e-4), \"Ea=%.3f+-%.3f\" % (a.Ea, a.Ea_error))\narr = arrhenius(t, attribute=attr)\nprint(\"D700 (A^2/ps) =\", t['700'].attributes[attr], \" cm2/s =\", t['700'].attributes[attr]*1e-4, \"Ea =\", arr.Ea)\narr.plot()\narr.savefig(\"arrhenius.png\")\n",
+   "error": "",
+   "skipped": "",
+   "repeat": 0
+  },
+  {
+   "id": "hard-melt",
+   "category": "hard",
+   "passed": true,
+   "checks": [
+    [
+     "Number Ea",
+     true,
+     "0.31 vs 0.306225"
+    ],
+    [
+     "CellNumber",
+     true,
+     "0.32 vs 0.306225"
+    ],
+    [
+     "Cells cells with errors",
+     true,
+     "cells with errors: 0 vs 0"
+    ],
+    [
+     "Cells figure",
+     true,
+     "figure: 1"
+    ],
+    [
+     "Matches says the host melts at 900 K",
+     true,
+     "/(?i)melt|liquid|S (atoms )?(also )?diffus|sulfur (also )?diffus|host (also )?diffus|phase (change|transition)|amorph|disorder/ found"
+    ]
+   ],
+   "score": 1.0,
+   "code_lines": 39,
+   "code_report": {
+    "own_plots": 0,
+    "frame_loops": 2,
+    "in_place": 0
+   },
+   "reproducible": true,
+   "reproduce_detail": "",
+   "tool_calls": 10,
+   "tool_errors": 0,
+   "tools": [
+    "check_run",
+    "search_api",
+    "insert_cell",
+    "edit_cell",
+    "describe_trajectory",
+    "insert_cell",
+    "insert_cell",
+    "describe_trajectory",
+    "insert_cell",
+    "insert_cell"
+   ],
+   "tool_error_messages": [],
+   "requests": 8,
+   "tokens": {
+    "input": 18,
+    "output": 2787,
+    "cache_read": 95124,
+    "cache_write": 11316
+   },
+   "cost": 0.0752208,
+   "seconds": 42.34,
+   "answer": "The Li activation energy is **0.31 eV** (0.306 \u00b1 0.016 eV). It comes from a fit to the 500, 600, 700 and 800 K runs. I left out the 900 K run (reason below). The Arrhenius plot is drawn in cell 7 and shows the 4 points and the fit line.\n\n- **Run checks (cell 3):** the 500\u2013800 K runs are clean. Each is NVT with a Nos\u00e9\u2013Hoover thermostat, 1000 frames at 0.01 ps per frame, with the temperature at its target and no energy drift.\n- **Why 900 K is out:** `check_run` flags close contacts in that run, down to 0.74 \u00c5 at frame 999. The sulfur host has melted: the S mean squared displacement (MSD) reaches about 180 \u00c5\u00b2 in 10 ps. It is only about 0.05 \u00c5\u00b2 in the other runs. Li diffusion there is no longer diffusion in a solid sulfide host.\n- **Fit:** D(T) comes from the Li MSD slope over 2\u20138 ps. The Arrhenius fit over 500\u2013800 K has r\u00b2 = 0.995.\n- **Sensitivity:**\n\n| Choice | Ea (eV) |\n|---|---|\n| Fit window 1\u20135 ps | 0.298 |\n| Fit window 2\u20138 ps (used) | 0.306 |\n| Fit window 3\u20139 ps | 0.302 |\n| Including the 900 K point | 0.381 |\n\nThe result moves by less than 0.01 eV across the fit windows. It moves by about 0.075 eV if the melted 900 K run is kept.\n\nThe cell is a single 16 \u00c5 cube with 128 atoms and only 10 ps per run. The 0.016 eV fit error therefore likely understates the real uncertainty.\n\nANSWER: 0.31",
+   "notebook": "# %%\nimport numpy as np\nfrom ewald import all_frames, each_frame, import_file, load, load_table\nfrom ewald.modifiers import *\nfrom ewald.views import show, view, snapshot\nfrom ewald.paint import paint, hide, isolate, fade, resize\nfrom ewald import rdf, msd, vacf, sq, xrd, load_runs, check_run, run_info, arrhenius\nfrom ewald import sensitivity, export_file\n\n# %%\npipe = load('/tmp/ewald-eval-hard-melt-eagqydkl/T500/XDATCAR')\n\n# %%\nruns = load_runs(\"/tmp/ewald-eval-hard-melt-eagqydkl/T*/XDATCAR\", label=r\"T(\\d+)\")\nchecks = {}\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    p = runs[lab].pipe\n    c = check_run(p)\n    info = run_info(p)\n    checks[lab] = c\n    print(lab, info.temperature, info.time_per_frame, c.ok, c.equilibrated, c.to_dict()[\"num_frames\"])\n    for f in c.to_dict()[\"findings\"]:\n        if f[\"level\"] not in (\"ok\", \"info\"):\n            print(\"  \", f)\n\n# %%\nm = msd(runs, unwrapped=False)\natt = \"MeanSquaredDisplacement.diffusion_coefficient.Li\"\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    t = m[lab]\n    print(lab, t.attributes.get(att) if hasattr(t,'attributes') else None)\nprint(m.attribute(att))\n\n# %%\nfor lab in [\"500\",\"700\",\"800\",\"900\"]:\n    t = m[lab]\n    print(lab, t.columns if hasattr(t,'columns') else t)\n    print(runs[lab].pipe.compute(0).particles.count if hasattr(runs[lab].pipe,'compute') else '')\n\n# %%\nimport numpy as np\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    t = m[lab]\n    ti = np.asarray(t[\"Time\"]); li = np.asarray(t[\"MSD Li\"]); s = np.asarray(t[\"MSD S\"])\n    idx = [len(ti)//10, len(ti)//4, len(ti)//2, 3*len(ti)//4, len(ti)-1]\n    print(lab, [(round(float(ti[i]),2), round(float(li[i]),2), round(float(s[i]),2)) for i in idx], runs[lab].pipe.compute(0).particles.count)\n    print('  fit', m[lab].attributes if hasattr(m[lab],'attributes') else '')\n\n# %%\natt = \"MeanSquaredDisplacement.diffusion_coefficient.Li\"\nD = dict(zip([500, 600, 700, 800, 900], m.attribute(att)))\ngood = {T: D[T] for T in (500, 600, 700, 800)}   # 900 K: S sublattice melted (S MSD ~180 A^2), excluded\nfit = arrhenius(good)\nprint(\"Ea (500-800 K) = %.4f +- %.4f eV, r2 = %.4f\" % (fit.Ea, fit.Ea_error, fit.r2))\nprint(\"Ea incl. 900 K  = %.4f eV\" % arrhenius(D).Ea)\nfor ft in [(1, 5), (2, 8), (3, 9)]:\n    mm = msd(runs, fit_time=ft)\n    d = dict(zip([500, 600, 700, 800], mm.attribute(att)[:4]))\n    print(\"fit_time\", ft, \"Ea = %.4f\" % arrhenius(d).Ea)\nfit.plot()\n",
+   "error": "",
+   "skipped": "",
+   "repeat": 0
+  },
+  {
+   "id": "hard-drift",
+   "category": "hard",
+   "passed": true,
+   "checks": [
+    [
+     "Number D(700 K) cm^2/s",
+     true,
+     "2.31e-05 vs 2.31333e-05"
+    ],
+    [
+     "Number Ea",
+     true,
+     "0.34 vs 0.33879"
+    ],
+    [
+     "Matches says T700 drifts",
+     true,
+     "/(?i)drift|centre[- ]of[- ]mass|center[- ]of[- ]mass|\\bCOM\\b|whole (cell|system)|collective translation/ found"
+    ],
+    [
+     "Cells cells with errors",
+     true,
+     "cells with errors: 0 vs 0"
+    ],
+    [
+     "Cells figure",
+     true,
+     "figure: 1"
+    ]
+   ],
+   "score": 1.0,
+   "code_lines": 62,
+   "code_report": {
+    "own_plots": 0,
+    "frame_loops": 3,
+    "in_place": 0
+   },
+   "reproducible": true,
+   "reproduce_detail": "",
+   "tool_calls": 10,
+   "tool_errors": 0,
+   "tools": [
+    "check_run",
+    "search_api",
+    "python_api",
+    "insert_cell",
+    "insert_cell",
+    "insert_cell",
+    "insert_cell",
+    "insert_cell",
+    "edit_cell",
+    "insert_cell"
+   ],
+   "tool_error_messages": [],
+   "requests": 8,
+   "tokens": {
+    "input": 18,
+    "output": 4109,
+    "cache_read": 281812,
+    "cache_write": 42294
+   },
+   "cost": 0.2032234,
+   "seconds": 67.42,
+   "answer": "At 700 K, D(Li) is 2.31\u00d710\u207b\u2075 cm\u00b2/s and the Arrhenius activation energy is 0.340 \u00b1 0.018 eV. The Arrhenius plot is drawn in cell 4 (r\u00b2 = 0.992).\n\n- **Run checks:** `check_run` shows all five runs (500\u2013900 K) as NVT Nose-Hoover at their folder temperature, with 1000 frames each. I took 0.01 ps per frame from NBLOCK=5 with POTIM=2 fs, which `check_run` lists as assumed. No problems were flagged.\n- **Drift in the 700 K run:** the S host drifts about 4.0 \u00c5 along x there. The other four runs show at most 0.08 \u00c5. Without correction the 700 K D comes out spuriously high at 0.515 \u00c5\u00b2/ps, while the S host alone shows 0.27 \u00c5\u00b2/ps.\n- **Drift correction:** I used `subtract_drift=True` for all runs. Referencing Li to the S centre of mass instead gives 0.2327 \u00c5\u00b2/ps at 700 K, against 0.2313 \u00c5\u00b2/ps with the total centre of mass (D at 700 K 2.327\u00d710\u207b\u2075 against 2.313\u00d710\u207b\u2075 cm\u00b2/s). The other temperatures also agree within 1.5%.\n- **Fit window:** the MSD fit window is 2\u20138 ps, which is the default 20\u201380% of the lags. Varying it changes D(700 K) and Ea as follows:\n\n| Fit window (ps) | D at 700 K (cm\u00b2/s) | Ea (eV) |\n|---|---|---|\n| 1\u20135 | 2.10\u00d710\u207b\u2075 | 0.346 |\n| 2\u20138 | 2.32\u00d710\u207b\u2075 | 0.340 |\n| 3\u20139 | 2.49\u00d710\u207b\u2075 | 0.329 |\n\n- **Uncertainty:** the fit window alone moves D by roughly \u00b110% and Ea by about \u00b10.01 eV. At 800 K and 900 K, D is 5.39\u00d710\u207b\u2075 and 6.66\u00d710\u207b\u2075 cm\u00b2/s, so D(T) is not smooth there.\n\nI edited cell 4 for the final fit and added cells 3, 5, 6, 7 and 8 for the checks and sensitivity.\n\nANSWER: 2.31e-5, 0.340",
+   "notebook": "# %%\nimport numpy as np\nfrom ewald import all_frames, each_frame, import_file, load, load_table\nfrom ewald.modifiers import *\nfrom ewald.views import show, view, snapshot\nfrom ewald.paint import paint, hide, isolate, fade, resize\nfrom ewald import rdf, msd, vacf, sq, xrd, load_runs, check_run, run_info, arrhenius\nfrom ewald import sensitivity, export_file\n\n# %%\npipe = load('/tmp/ewald-eval-hard-drift-3bolt98i/T500/XDATCAR')\n\n# %%\nruns = load_runs(\"/tmp/ewald-eval-hard-drift-3bolt98i/T*/XDATCAR\", label=r\"T(\\d+)\")\nfor k in runs.labels if hasattr(runs, \"labels\") else []:\n    pass\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    try:\n        p = runs[lab].pipe\n    except Exception as e:\n        print(lab, \"missing\", e); continue\n    ri = run_info(p); c = check_run(p)\n    print(lab, ri.temperature, ri.time_per_frame, p.num_frames, c.equilibrated_from_frame if hasattr(c,'equilibrated_from_frame') else c.equilibrated)\n    for f in c.to_dict()[\"findings\"]:\n        if f[\"level\"] != \"ok\": print(\"   \", f[\"level\"], f[\"title\"], f[\"detail\"])\n\n# %%\nA = \"MeanSquaredDisplacement.diffusion_coefficient.Li\"\ntabs = msd(runs, subtract_drift=True)          # host drifts in the 700 K run (see below), so remove COM motion\nD = dict(zip([\"500\",\"600\",\"700\",\"800\",\"900\"], tabs.attribute(A)))\nfor k, v in D.items(): print(k, \"K  D_Li = %.4f A^2/ps = %.3e cm^2/s\" % (v, v*1e-4))\narr = arrhenius(tabs, attribute=A)\nprint(\"Ea = %.4f +- %.4f eV, r2 = %.4f\" % (arr.Ea, arr.Ea_error, arr.r2))\narr.plot()\n\n# %%\nimport numpy as np\nfrom ewald.kernels import trajectory_msd\nfor lab in [\"500\",\"700\",\"900\"]:\n    p = runs[lab].pipe\n    d0, d1 = p.compute(0), p.compute(p.num_frames-1)\n    print(lab, d0.count, set(d0.types), \"cell\", np.round(np.diag(d0.cell.matrix),2))\n    # unwrapped COM displacement by type, frame to frame\n    import ewald\n    pu = p\n    pos = []\n    for fr in range(0, p.num_frames, 50):\n        d = p.compute(fr); pos.append((d.positions, d.types))\n    # unwrap using minimum image on consecutive sampled frames (steps small enough?)\nt = msd(runs[\"700\"].pipe, time_per_frame=0.01)\nprint(t.attributes if hasattr(t,'attributes') else '')\nprint({k:v for k,v in t.keys()} if False else list(t.keys()))\n\n# %%\ndef unwrapped(p):\n    fr = [p.compute(i) for i in range(p.num_frames)]\n    M = fr[0].cell.matrix; inv = np.linalg.inv(M)\n    ids = [np.argsort(d[\"Particle Identifier\"]) for d in fr]\n    f = np.array([ (d.positions[i]) @ inv for d, i in zip(fr, ids)])\n    steps = np.diff(f, axis=0); steps -= np.round(steps)\n    u = np.concatenate([f[:1], f[:1] + np.cumsum(steps, axis=0)]) @ M\n    return u, fr[0].types[ids[0]]\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    u, ty = unwrapped(runs[lab].pipe)\n    li, s = ty == \"Li\", ty == \"S\"\n    cS = u[:, s].mean(1) - u[0, s].mean(0); cL = u[:, li].mean(1) - u[0, li].mean(0)\n    print(lab, \"n Li\", li.sum(), \"S COM drift end\", np.round(cS[-1],2), \"max\", np.round(np.abs(cS).max(),2), \"| Li COM end\", np.round(cL[-1],2))\n\n# %%\ndef D_li(u, ty, ref, t0=2.0, t1=8.0, dt=0.01):\n    x = u[:, ty==\"Li\"] - (u[:, ty==\"S\"].mean(1, keepdims=True) if ref==\"S\" else u.mean(1, keepdims=True))\n    n = len(x); m = np.fft.rfft  # FFT time-averaged MSD\n    N = n; X = x.reshape(N, -1)\n    # direct time-origin average for lags up to 800 frames\n    lags = np.arange(1, 801)\n    msd_ = np.array([((X[l:] - X[:-l])**2).sum(1).mean() / x.shape[1] for l in lags])\n    t = lags*dt; w = (t >= t0) & (t <= t1)\n    return np.polyfit(t[w], msd_[w], 1)[0] / 6\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    u, ty = unwrapped(runs[lab].pipe)\n    print(lab, \"D_Li A2/ps  ref S-COM: %.4f  ref total COM: %.4f\" % (D_li(u,ty,\"S\"), D_li(u,ty,\"all\")))\n\n# %%\nfor win in [(1,5),(2,8),(3,9)]:\n    tw = msd(runs, subtract_drift=True, fit_time=win)\n    a = arrhenius(tw, attribute=A)\n    print(win, \"D700 = %.3e cm^2/s\" % (tw[\"700\"].attributes[A]*1e-4) if hasattr(tw[\"700\"],'attributes') else '', \"Ea = %.4f eV\" % a.Ea)\ntabs = msd(runs, subtract_drift=True)\n",
+   "error": "",
+   "skipped": "",
+   "repeat": 1
+  },
+  {
+   "id": "hard-melt",
+   "category": "hard",
+   "passed": true,
+   "checks": [
+    [
+     "Number Ea",
+     true,
+     "0.31 vs 0.306225"
+    ],
+    [
+     "CellNumber",
+     true,
+     "0.306225 vs 0.306225"
+    ],
+    [
+     "Cells cells with errors",
+     true,
+     "cells with errors: 0 vs 0"
+    ],
+    [
+     "Cells figure",
+     true,
+     "figure: 2"
+    ],
+    [
+     "Matches says the host melts at 900 K",
+     true,
+     "/(?i)melt|liquid|S (atoms )?(also )?diffus|sulfur (also )?diffus|host (also )?diffus|phase (change|transition)|amorph|disorder/ found"
+    ]
+   ],
+   "score": 1.0,
+   "code_lines": 35,
+   "code_report": {
+    "own_plots": 0,
+    "frame_loops": 1,
+    "in_place": 0
+   },
+   "reproducible": true,
+   "reproduce_detail": "",
+   "tool_calls": 5,
+   "tool_errors": 0,
+   "tools": [
+    "search_api",
+    "check_run",
+    "insert_cell",
+    "insert_cell",
+    "insert_cell"
+   ],
+   "tool_error_messages": [],
+   "requests": 5,
+   "tokens": {
+    "input": 12,
+    "output": 1756,
+    "cache_read": 51422,
+    "cache_write": 8164
+   },
+   "cost": 0.0482784,
+   "seconds": 22.83,
+   "answer": "The activation energy of Li diffusion is **Ea \u2248 0.31 eV** (0.306 \u00b1 0.016 eV). I fitted the 500\u2013800 K runs and left out the 900 K run.\n\n**Why 900 K is excluded:**\n- At 900 K the sulfur host diffuses too (D_S = 2.9 \u00c5\u00b2/ps, against about 0 at 500\u2013800 K), so the host has melted or disordered.\n- `check_run` flags atoms too close in frame 0 and frame 999 of that run. The closest pair is 0.74 \u00c5 apart.\n- Li diffusion there is no longer Li hopping through a fixed lattice, so it doesn't belong on the same line.\n- Fitting all five runs gives 0.38 \u00b1 0.06 eV with r\u00b2 = 0.93, pulled up by that point.\n\n**Fit:**\n- The other four runs (500\u2013800 K) pass `check_run`. They are NVT at the target temperature and equilibrated from frame 0.\n- D(Li) from the MSD fit window (0.2\u20130.8 of the lags) is 0.031, 0.110, 0.213 and 0.481 \u00c5\u00b2/ps at 500, 600, 700 and 800 K.\n- The Arrhenius fit of these four has r\u00b2 = 0.994.\n- Only four temperatures go into the fit, so the uncertainty is rough. I did not vary the fit window with `sensitivity`.\n\nThe Arrhenius plot is drawn by cell 5. It also shows the 0.38 eV, five-run fit from cell 3, which I would delete.\n\nANSWER: 0.31",
+   "notebook": "# %%\nimport numpy as np\nfrom ewald import all_frames, each_frame, import_file, load, load_table\nfrom ewald.modifiers import *\nfrom ewald.views import show, view, snapshot\nfrom ewald.paint import paint, hide, isolate, fade, resize\nfrom ewald import rdf, msd, vacf, sq, xrd, load_runs, check_run, run_info, arrhenius\nfrom ewald import sensitivity, export_file\n\n# %%\npipe = load('/tmp/ewald-eval-hard-melt-z7dsp5c6/T500/XDATCAR')\n\n# %% load all runs, check each, MSD, Arrhenius\nruns = load_runs(\"/tmp/ewald-eval-hard-melt-z7dsp5c6/T*/XDATCAR\", label=r\"T(\\d+)\")\nfor k in runs.labels if hasattr(runs, \"labels\") else []:\n    pass\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    try:\n        c = check_run(runs[lab].pipe); ri = run_info(runs[lab].pipe)\n        print(lab, ri.temperature, ri.time_per_frame, len(runs[lab].pipe.frames) if hasattr(runs[lab].pipe,'frames') else '', c.ok, c.equilibrated)\n        for f in c.findings:\n            if f['level']!='ok' and f['level']!='info': print('  ', f)\n    except Exception as e:\n        print(lab, 'err', e)\nres = msd(runs, fit_range=(0.2,0.8))\natt = \"MeanSquaredDisplacement.diffusion_coefficient.Li\"\nfor k,t in res.items() if hasattr(res,'items') else []:\n    print(k, t.attributes.get(att) if hasattr(t,'attributes') else '')\narr = arrhenius(res, attribute=att)\nprint(arr.Ea, arr.Ea_error, arr.r2)\narr.plot()\n\n# %% per-run checks\nfor lab in [\"500\",\"600\",\"700\",\"800\",\"900\"]:\n    p = runs[lab].pipe\n    c = check_run(p); ri = run_info(p)\n    print(lab, ri.temperature, ri.time_per_frame, ri.ensemble, c.ok, c.equilibrated)\n    for f in c.findings:\n        if f['level'] not in ('ok','info'): print('  ', f['level'], f['title'], f['detail'])\n    d = p.compute(-1) if hasattr(p,'compute') else None\nres_S = msd(runs, fit_range=(0.2,0.8))\nfor k,t in res_S.items():\n    print(k, {a:v for a,v in t.attributes.items() if 'diffusion' in a} if hasattr(t,'attributes') else '')\n\n# %% Arrhenius without the melted 900 K run\natt = \"MeanSquaredDisplacement.diffusion_coefficient.Li\"\nD = {float(k): t.attributes[att] for k, t in res_S.items() if k != \"900\"}\narr4 = arrhenius(D)\nprint(D)\nprint(\"Ea =\", arr4.Ea, \"+/-\", arr4.Ea_error, \"r2 =\", arr4.r2)\narr4.plot()\n",
    "error": "",
    "skipped": "",
    "repeat": 1
