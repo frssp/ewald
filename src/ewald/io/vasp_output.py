@@ -26,6 +26,7 @@ import numpy as np
 from ..data import Cell, DataCollection
 from .base import (FrameReader, IncompleteFileError, complete_size, file_size, floats, grep_lines, head_lines, open_binary,
                    read_table, strip_compression)
+from ._textparse import parse_rows
 from .xdatcar import species_name
 
 _KB_TO_EV_A3 = 1e-1 / 160.21766208  # kBar -> GPa -> eV/A^3 (ase.units.GPa)
@@ -225,6 +226,91 @@ class OutcarReader(FrameReader):
             fh.readline()
         table = read_table(fh, n, ncols)
         return table if table is not None else np.array([r[:ncols] for r in self._block(fh, offset, skip, n)])
+
+    #: bytes of the file read at once by :meth:`read_positions`
+    BLOCK_BYTES = 32 << 20
+    #: longest atom or lattice line expected after the last block of a piece (VASP writes ~90)
+    LINE_BYTES = 256
+
+    def read_positions(self, indices, check=None) -> dict | None:
+        """:meth:`FrameReader.read_positions`: the ionic steps are read in pieces of about
+        :attr:`BLOCK_BYTES`, and the lattice and position lines of a piece go to the compiled
+        parser in one call, instead of one :meth:`read` per step. None for the initial structure
+        of a run without finished steps, or lines the parser cannot take (numbers run together);
+        :meth:`read` handles those."""
+        indices = np.asarray(indices, dtype=np.int64)
+        if len(indices) == 0 or np.any(np.diff(indices) <= 0) or indices[0] < 0 or indices[-1] >= len(self._steps):
+            return None
+        recs = [self._steps[i][1] for i in indices.tolist()]
+        if any(r.get("initial") or r["lat"] is None for r in recs):
+            return None
+        pos, cells, lattices = [], [], {}
+        with open_binary(self.path) as fh:
+            k = 0
+            while k < len(recs):
+                if check is not None:
+                    check()
+                start = min(recs[k]["pos"], recs[k]["lat"])
+                stop = k + 1   # steps k..stop-1 in this piece: at most BLOCK_BYTES of file
+                while stop < len(recs) and recs[stop]["pos"] - start <= self.BLOCK_BYTES:
+                    stop += 1
+                piece = self._positions_piece(fh, recs[k:stop], start, lattices)
+                if piece is None:
+                    return None
+                pos.append(piece[0])
+                cells.append(piece[1])
+                k = stop
+        return {"Position": np.concatenate(pos), "cells": np.concatenate(cells),
+                "Timestep": np.array([self._steps[i][0] for i in indices.tolist()], dtype=np.int64)}
+
+    def _positions_piece(self, fh, recs, start, lattices):
+        """Positions ``(k, N, 3)`` and cells ``(k, 3, 3)`` of the steps ``recs`` from one read
+        starting at byte ``start``; lattices printed before it come from ``lattices`` or a read of their own."""
+        n = self.natoms
+        fh.seek(start)
+        block = fh.read(recs[-1]["pos"] + (n + 3) * self.LINE_BYTES - start)
+        buf = np.frombuffer(block, dtype=np.uint8)
+        newlines = np.flatnonzero(buf == 10)
+        line_s = np.concatenate(([0], newlines + 1))[:len(newlines)]   # lines that end in a newline
+        line_e = newlines
+
+        def line_of(offset):
+            i = int(np.searchsorted(line_s, offset - start))
+            return i if i < len(line_s) and line_s[i] == offset - start else None
+
+        starts, ends, lat_rows = [], [], []   # lat_rows: whether a step's lattice follows its atoms in the table
+        queued = set()
+        for rec in recs:
+            p = line_of(rec["pos"])
+            if p is None or p + 2 + n > len(line_s):
+                return None
+            starts.append(line_s[p + 2:p + 2 + n])   # the TOTAL-FORCE line, dashes, then the atoms
+            ends.append(line_e[p + 2:p + 2 + n])
+            lat = rec["lat"]
+            lat_rows.append(False)
+            if lat not in lattices and lat not in queued:
+                q = line_of(lat) if lat >= start else None
+                if q is not None and q + 4 <= len(line_s):
+                    lat_rows[-1] = True
+                    queued.add(lat)
+                    starts.append(line_s[q + 1:q + 4])
+                    ends.append(line_e[q + 1:q + 4])
+                else:
+                    lattices[lat] = np.array([r[:3] for r in self._block(fh, lat, 1, 3)])
+        try:
+            table = parse_rows(buf, np.concatenate(starts), np.concatenate(ends), 6, [0, 1, 2])
+        except ValueError:
+            return None
+        table = table.reshape(-1, 3)
+        k = 0
+        positions = np.empty((len(recs), n, 3))
+        for j, rec in enumerate(recs):
+            positions[j] = table[k:k + n]
+            k += n
+            if lat_rows[j]:
+                lattices[rec["lat"]] = table[k:k + 3].copy()
+                k += 3
+        return positions, np.stack([lattices[rec["lat"]] for rec in recs])
 
     def read(self, index: int) -> DataCollection:
         step, rec = self._steps[index]

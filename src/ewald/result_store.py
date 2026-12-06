@@ -14,7 +14,8 @@ result here the same way.
 Nothing is shared whose key names an object by identity (a source without files, a step
 that reads a random generator or a pipeline): such a key is only ever equal inside one pipeline.
 The store is in memory only (one per process: a notebook run in a separate kernel keeps its
-own, and a kernel restart empties it) and bounded by :attr:`ResultStore.max_bytes` and
+own, and a kernel restart empties it) and bounded by :attr:`ResultStore.max_bytes` (512 MiB;
+the app sets it from Preferences › Compute › Memory, ``performance.result_memory``) and
 :attr:`ResultStore.max_entries`; ``EWALD_SHARED_RESULTS=0`` turns it off, and
 ``ewald.pipeline.Pipeline.clear_caches`` (View › Redraw from scratch) drops what was kept for
 that pipeline's source.
@@ -80,7 +81,7 @@ class ResultStore:
             return entry[1]
 
     def put(self, key, value, tag=None):
-        if not self.enabled() or self.max_entries <= 0:
+        if not self.enabled() or self.max_entries <= 0 or self.max_bytes == 0:
             return
         sizes: dict = {}
         _arrays(value, sizes)
@@ -93,6 +94,15 @@ class ResultStore:
                 self._entries.popitem(last=False)
             if self.max_bytes is not None:
                 while len(self._entries) > 1 and self._total() > self.max_bytes:
+                    self._entries.popitem(last=False)
+
+    def resize(self, max_bytes: int | None):
+        """Set :attr:`max_bytes` (Preferences › Compute › Memory sets it in the app) and drop the
+        oldest results over it; 0 keeps none."""
+        with self._lock:
+            self.max_bytes = max_bytes
+            if max_bytes is not None:
+                while self._entries and (max_bytes <= 0 or self._total() > max_bytes):
                     self._entries.popitem(last=False)
 
     def _total(self) -> int:

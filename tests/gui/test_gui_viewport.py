@@ -342,8 +342,13 @@ def test_interactive_detail_coarse_then_refine(app, pipe):
     s = settings.Settings()
     s["viewport.interactive_detail"] = "coarse"
     s["performance.cache_memory"] = 64
+    s["performance.result_memory"] = 32
     w = MainWindow(pipe, settings=s)
     vp, n = w.viewport, pipe.compute(0).count
+    from ewald.result_store import shared
+
+    assert shared.max_bytes == 32 * 2**20
+    shared.resize(512 << 20)
 
     def impostors(name="atoms"):  # point-sprite actor -> its atom count, sphere mesh -> None
         # (the full scene is impostors too, by default: Sphere drawing = impostor)

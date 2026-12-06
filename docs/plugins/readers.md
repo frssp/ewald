@@ -89,7 +89,8 @@ positions of many frames at once as a dict of `Position` `(T, N, 3)`, `cells` `(
 `Timestep` `(T,)`, with the particles in the order `read()` gives them. MSD, VACF and the other
 all-frames steps use it when no step above them changes the particles, which skips building a
 `DataCollection` per frame (the XDATCAR reader parses the atom lines of 32 MB of file in one
-call: an MSD over 20000 frames of 200 atoms took 5.8 s and takes 2.5 s). Call `check()` between
+call: an MSD over 20000 frames of 200 atoms took 5.8 s and takes 2.5 s; the LAMMPS dump and OUTCAR
+readers do the same). Call `check()` between
 pieces so the step can be cancelled, and return None for frames you cannot read this way; the
 steps then read frame by frame.
 

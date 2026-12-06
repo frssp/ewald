@@ -535,6 +535,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 |---|---|---|
 | `compute.device` | Device | `'cpu'` |
 | `performance.cache_memory` | Frame cache memory | `2048` |
+| `performance.result_memory` | Results kept across Run all | `512` |
 | `performance.background_compute` | Compute in the background | `True` |
 | `compute.threads` | CPU threads | `0` |
 

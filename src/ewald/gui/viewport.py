@@ -1323,14 +1323,6 @@ class Viewport(HudMixin, QtWidgets.QWidget):
             lines.append(f"frac {f[0]:.4f}  {f[1]:.4f}  {f[2]:.4f}")
         return lines
 
-    def _mic(self, v):
-        cell = self.data.cell
-        if not cell.is_valid:
-            return v
-        f = v @ np.linalg.inv(cell.matrix)
-        f -= np.round(f) * cell.pbc
-        return f @ cell.matrix
-
     def describe_picks(self) -> str:
         d, P = self.data, self._picks
         if not P:
@@ -1349,12 +1341,12 @@ class Viewport(HudMixin, QtWidgets.QWidget):
             x, y, z = d.positions[i]
             return f"{label(i)}  ({x:.3f}, {y:.3f}, {z:.3f}) Å  " + "  ".join(extra)
         if self.tool == "distance" and len(P) == 2:
-            r = np.linalg.norm(self._mic(d.positions[P[1]] - d.positions[P[0]]))
+            from ..measure import measure
+            r = measure(d, P[:2]) if P[0] != P[1] else 0.0   # the same atom picked twice
             return f"d({label(P[0])}, {label(P[1])}) = {r:.4f} Å"
         if self.tool == "angle" and len(P) == 3:
-            v1 = self._mic(d.positions[P[0]] - d.positions[P[1]])
-            v2 = self._mic(d.positions[P[2]] - d.positions[P[1]])
-            ang = np.degrees(np.arccos(np.clip(v1 @ v2 / np.linalg.norm(v1) / np.linalg.norm(v2), -1, 1)))
+            from ..measure import measure
+            ang = measure(d, P[:3]) if len(set(P[:3])) == 3 else float("nan")
             return f"∠({label(P[0])}, {label(P[1])}, {label(P[2])}) = {ang:.2f}°"
         return f"{len(P)} atom(s) picked"
 

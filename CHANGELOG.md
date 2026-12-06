@@ -15,6 +15,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   oxide-ion conductor, Nernst-Einstein conductivity and room-temperature extrapolation in the
   units asked for, a premise the data contradict and two follow-ups.
 
+- Preferences › Compute › Memory › *Results kept across Run all* (`performance.result_memory`,
+  512 MB, 0 keeps none) sizes the store of results Run all reuses
+  (`ewald.result_store.shared.resize`).
+
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): `ewald setup` installs ewald's agent
   skill (`SKILL.md`) for Claude Code, Codex or Pi; Preferences › AI › *Write analysis cells*
   (`llm.analysis_cells`) has the AI write its reading of a result as a 🟢/⚠️ markdown cell;
@@ -145,6 +149,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Faster: `import ewald` no longer imports numba (its kernels compile on first use,
+  `ewald.numba_guard.lazy_jit`); all-frames steps over an OUTCAR read the positions of many ionic
+  steps in one parser call (`msd` of 200 atoms x 3000 steps 6.8 s, now 0.3 s); `kernels.unwrap`
+  runs on every core (4000 atoms x 1000 frames 0.37 s, now 0.07 s).
 - Plot axes of time series read "Time (ps)" or "Time (frames)" instead of "Time", the Arrhenius
   plot "$D$ (Å$^2$/ps)", and lengths, energies and q follow the frame's unit system ("$r$ (nm)"
   for a `nano` dump) (D105, #155). `views.compare_data` series are now
@@ -236,6 +244,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- A step that reads a file its settings name kept its old output after the file changed, while
+  the frame cache held it; the cache now keys such a step by the file's size and time too, as
+  the result store did (`ewald.pipeline.KEYS_STAMP_FILES` tells plugins, which may then set
+  `cacheable`).
 
 - A new notebook made right after the window opened (File › New notebook, or opening a structure
   file) could import IPython at the same time as the 3D view's modules loading in the background,

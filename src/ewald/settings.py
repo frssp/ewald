@@ -217,6 +217,10 @@ OPTIONS = (
     Option("performance.cache_memory", 2048, "Frame cache memory",
            "Upper bound for cached trajectory frames (MB); the current frame is always kept.",
            minimum=64, maximum=1_048_576),
+    Option("performance.result_memory", 512, "Results kept across Run all",
+           "Upper bound (MB) for step results kept by what they were computed from, so Run all or a new "
+           "pipeline over the same files and steps does not compute them again; 0 keeps none.",
+           minimum=0, maximum=1_048_576),
     Option("performance.background_compute", True, "Compute in the background",
            "Evaluate the pipeline on a worker thread so the window stays responsive; a newer frame or "
            "parameter change cancels the running one."),

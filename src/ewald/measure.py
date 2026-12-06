@@ -39,14 +39,9 @@ def check(measurements, count: int | None = None) -> list[list[int]]:
 
 
 def mic(data, v) -> np.ndarray:
-    """Vectors ``v`` folded to their shortest periodic image along the periodic cell directions."""
-    v = np.asarray(v, float)
-    cell = data.cell
-    if not cell.is_valid:
-        return v
-    f = v @ np.linalg.inv(cell.matrix)
-    f = f - np.round(f) * np.asarray(cell.pbc, float)
-    return f @ cell.matrix
+    """Vectors ``v`` folded to their shortest periodic image along the periodic cell directions
+    (:meth:`ewald.data.Cell.minimum_image`)."""
+    return data.cell.minimum_image(v)
 
 
 def points(data, indices) -> np.ndarray:

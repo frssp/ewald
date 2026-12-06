@@ -153,6 +153,20 @@ def test_unwrap_recovers_random_walk(rng, device, fake_gpu):
     np.testing.assert_allclose(out - out[0], true - true[0], atol=1e-9)
 
 
+def test_unwrap_kernel_matches_the_array_path_in_changing_cells(rng, monkeypatch):
+    """The CPU unwrap is a numba pass per atom; it gives what the array code (the GPU path) gives,
+    with a cell that changes every frame and a non-periodic direction."""
+    from ewald import kernels
+
+    true, matrix = _random_walk(rng, T=40, n=25)
+    cells = matrix[None] * np.linspace(1.0, 1.02, 40)[:, None, None]
+    cells[:, 0, 1] = 0.3      # triclinic
+    wrapped = true % 10.0
+    fast = kernels.unwrap(wrapped, cells, (True, False, True))
+    monkeypatch.setattr(kernels, "HAVE_NUMBA", False)
+    np.testing.assert_allclose(fast, kernels.unwrap(wrapped, cells, (True, False, True)), atol=1e-10)
+
+
 @pytest.mark.parametrize("device", ["cpu", "fake"])
 def test_msd_fft_matches_direct(rng, device, fake_gpu):
     true, _ = _random_walk(rng, T=50, n=30)

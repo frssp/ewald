@@ -70,7 +70,7 @@ LAYOUT = {
         ("Saving", ["python.save_figures", "python.bundle_data_mb"])]),
     "Compute": ("Where pipelines run, and which optional packages are available.", [
         ("Device", ["compute.device", "compute.threads", "performance.background_compute"]),
-        ("Memory", ["performance.cache_memory"])]),
+        ("Memory", ["performance.cache_memory", "performance.result_memory"])]),
     "Python": ("The Python console and the module search path.", [
         ("Console", ["python.startup_script"]),
         ("Modules", ["python.extra_paths"])]),
@@ -577,7 +577,8 @@ class PreferencesDialog(PlotStylePage, CodesPage, AIPage, QtWidgets.QDialog):
             suffix = {"general.font_size": " px", "viewport.rotation_step": "°", "bonds.radius": " Å",
                       "render.dpi": " dpi", "viewport.mesh_limit": " atoms",
                       "viewport.interactive_atoms": " atoms", "viewport.max_bond_sticks": " cylinders", "viewport.target_fps": " fps",
-                      "viewport.refine_delay": " s", "performance.cache_memory": " MB"}.get(opt.key)
+                      "viewport.refine_delay": " s", "performance.cache_memory": " MB",
+                      "performance.result_memory": " MB"}.get(opt.key)
             if suffix:
                 w.setSuffix(suffix)
         return w
