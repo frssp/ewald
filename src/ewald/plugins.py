@@ -132,9 +132,68 @@ class _Registry:
 
 
 _registry = _Registry()
-_REGISTRIES = ("readers", "writers", "modifiers", "visuals", "overlays", "colormaps", "themes", "tools", "functions",
-               "ui_themes", "ai_providers", "panels", "menu_items", "settings_pages", "workflows",
-               "codes")
+
+
+def _by_priority(p):
+    return (p.priority is None, p.priority or 0, p.name)
+
+
+def _row(*fields: str, lists=()):
+    """A :func:`status` row of ``fields`` (``lists`` as lists)."""
+    return lambda p: {f: list(getattr(p, f)) if f in lists else getattr(p, f) for f in fields}
+
+
+@dataclass(frozen=True)
+class PluginKind:
+    """One kind of contribution: where it is kept, how an entry point registers it and how
+    :func:`status` lists it. Adding a kind means one row in :data:`PLUGIN_KINDS` (plus its
+    ``register_x``/decorator/``xs()`` functions and the ``_Registry`` field)."""
+
+    key: str                     # _registry field, status() key and Plugin.contributions key
+    kind: str                    # singular name, as plugin catalogs list it
+    group: str | None            # entry point group (None: no entry points)
+    register: Callable | None    # (entry point name, loaded object) -> plugin
+    row: Callable                # plugin -> its status() entry
+    order: Callable | None = None   # sort key of status() entries (None: registration order)
+
+
+#: Every kind, in the order entry points are loaded and :func:`status` lists them.
+PLUGIN_KINDS = (
+    PluginKind("readers", "reader", READER_GROUP, lambda n, o: register_reader(n, o),
+               _row("name", "aliases", "patterns", "description", "origin", "priority", "schemes",
+                    lists=("aliases", "patterns", "schemes")), _by_priority),
+    PluginKind("modifiers", "modifier", MODIFIER_GROUP, lambda n, o: register_modifier(o, name=n),
+               _row("name", "category", "description", "origin")),
+    PluginKind("writers", "writer", WRITER_GROUP, lambda n, o: register_writer(n, o),
+               _row("name", "aliases", "patterns", "description", "origin", "priority", "multi_frame",
+                    lists=("aliases", "patterns")), _by_priority),
+    PluginKind("visuals", "visual", VISUAL_GROUP, lambda n, o: register_visual(o, name=n),
+               _row("name", "category", "description", "origin")),
+    PluginKind("overlays", "overlay", OVERLAY_GROUP, lambda n, o: register_overlay(o, name=n),
+               _row("name", "category", "description", "origin")),
+    PluginKind("colormaps", "colormap", COLORMAP_GROUP, lambda n, o: register_colormap(n, o),
+               _row("name", "kind", "description", "origin")),
+    PluginKind("themes", "theme", THEME_GROUP, lambda n, o: register_theme(n, o),
+               _row("name", "description", "origin")),
+    PluginKind("tools", "tool", TOOL_GROUP, lambda n, o: register_tool(n, o),
+               lambda p: {"name": p.name, "description": p.description.split("\n")[0], "origin": p.origin}),
+    PluginKind("functions", "function", None, None, _row("name", "module", "origin")),
+    PluginKind("ui_themes", "ui_theme", UI_THEME_GROUP, lambda n, o: register_ui_theme(n, o),
+               _row("name", "base", "description", "origin")),
+    PluginKind("ai_providers", "ai_provider", AI_PROVIDER_GROUP, lambda n, o: register_ai_provider(n, o),
+               _row("name", "label", "description", "origin")),
+    PluginKind("panels", "panel", PANEL_GROUP, lambda n, o: register_panel(n, o),
+               _row("name", "title", "description", "origin")),
+    PluginKind("menu_items", "menu_item", MENU_ITEM_GROUP, lambda n, o: register_menu_item(n, o),
+               _row("name", "title", "menu", "description", "origin")),
+    PluginKind("settings_pages", "settings_page", SETTINGS_PAGE_GROUP, lambda n, o: register_settings_page(n, o),
+               _row("name", "title", "description", "origin")),
+    PluginKind("workflows", "workflow_source", WORKFLOW_GROUP, lambda n, o: register_workflow_source(n, o),
+               _row("name", "title", "schemes", "description", "origin", lists=("schemes",))),
+    PluginKind("codes", "simulation_code", CODE_GROUP, lambda n, o: register_simulation_code(o, name=n),
+               lambda c: c.as_dict()),
+)
+_REGISTRIES = tuple(k.key for k in PLUGIN_KINDS)
 
 
 def plugin_dir() -> Path:
@@ -1151,21 +1210,7 @@ def _entry_point_scan():
 def _load_entry_points(off: set = frozenset()):
     entry_points = _entry_point_scan()
     found = {}    # distribution -> [(register, entry point)]
-    for group, register in ((READER_GROUP, lambda name, obj: register_reader(name, obj)),
-                            (MODIFIER_GROUP, lambda name, obj: register_modifier(obj, name=name)),
-                            (WRITER_GROUP, lambda name, obj: register_writer(name, obj)),
-                            (VISUAL_GROUP, lambda name, obj: register_visual(obj, name=name)),
-                            (OVERLAY_GROUP, lambda name, obj: register_overlay(obj, name=name)),
-                            (COLORMAP_GROUP, lambda name, obj: register_colormap(name, obj)),
-                            (THEME_GROUP, lambda name, obj: register_theme(name, obj)),
-                            (TOOL_GROUP, lambda name, obj: register_tool(name, obj)),
-                            (UI_THEME_GROUP, lambda name, obj: register_ui_theme(name, obj)),
-                            (AI_PROVIDER_GROUP, lambda name, obj: register_ai_provider(name, obj)),
-                            (PANEL_GROUP, lambda name, obj: register_panel(name, obj)),
-                            (MENU_ITEM_GROUP, lambda name, obj: register_menu_item(name, obj)),
-                            (SETTINGS_PAGE_GROUP, lambda name, obj: register_settings_page(name, obj)),
-                            (WORKFLOW_GROUP, lambda name, obj: register_workflow_source(name, obj)),
-                            (CODE_GROUP, lambda name, obj: register_simulation_code(obj, name=name))):
+    for group, register in ((k.group, k.register) for k in PLUGIN_KINDS if k.group):
         try:
             eps = entry_points(group=group)
         except Exception as exc:
@@ -1333,46 +1378,13 @@ def file_patterns(category: str | None = None) -> list[str]:
 def status() -> dict:
     """What is installed and what failed to load, as plain data (CLI, GUI, LLM tools)."""
     load_plugins()
-    return {"plugin_dir": str(plugin_dir()),
-            "readers": [{"name": p.name, "aliases": list(p.aliases), "patterns": list(p.patterns),
-                         "description": p.description, "origin": p.origin, "priority": p.priority,
-                         "schemes": list(p.schemes)}
-                        for p in sorted(_registry.readers.values(),
-                                        key=lambda p: (p.priority is None, p.priority or 0, p.name))],
-            "modifiers": [{"name": p.name, "category": p.category, "description": p.description,
-                           "origin": p.origin} for p in _registry.modifiers.values()],
-            "writers": [{"name": p.name, "aliases": list(p.aliases), "patterns": list(p.patterns),
-                         "description": p.description, "origin": p.origin, "priority": p.priority,
-                         "multi_frame": p.multi_frame}
-                        for p in sorted(_registry.writers.values(),
-                                        key=lambda p: (p.priority is None, p.priority or 0, p.name))],
-            "visuals": [{"name": p.name, "category": p.category, "description": p.description,
-                         "origin": p.origin} for p in _registry.visuals.values()],
-            "overlays": [{"name": p.name, "category": p.category, "description": p.description,
-                          "origin": p.origin} for p in _registry.overlays.values()],
-            "colormaps": [{"name": p.name, "kind": p.kind, "description": p.description, "origin": p.origin}
-                          for p in _registry.colormaps.values()],
-            "themes": [{"name": p.name, "description": p.description, "origin": p.origin}
-                       for p in _registry.themes.values()],
-            "plugins": [p.as_dict() for p in _registry.plugins.values()],
-            "tools": [{"name": p.name, "description": p.description.split("\n")[0], "origin": p.origin}
-                      for p in _registry.tools.values()],
-            "functions": [{"name": p.name, "module": p.module, "origin": p.origin}
-                          for p in _registry.functions.values()],
-            "ui_themes": [{"name": p.name, "base": p.base, "description": p.description, "origin": p.origin}
-                          for p in _registry.ui_themes.values()],
-            "ai_providers": [{"name": p.name, "label": p.label, "description": p.description, "origin": p.origin}
-                             for p in _registry.ai_providers.values()],
-            "panels": [{"name": p.name, "title": p.title, "description": p.description, "origin": p.origin}
-                       for p in _registry.panels.values()],
-            "menu_items": [{"name": p.name, "title": p.title, "menu": p.menu, "description": p.description,
-                            "origin": p.origin} for p in _registry.menu_items.values()],
-            "settings_pages": [{"name": p.name, "title": p.title, "description": p.description, "origin": p.origin}
-                               for p in _registry.settings_pages.values()],
-            "workflows": [{"name": p.name, "title": p.title, "schemes": list(p.schemes), "description": p.description,
-                           "origin": p.origin} for p in _registry.workflows.values()],
-            "codes": [c.as_dict() for c in _registry.codes.values()],
-            "errors": dict(_registry.errors)}
+    out = {"plugin_dir": str(plugin_dir())}
+    for kind in PLUGIN_KINDS:
+        entries = getattr(_registry, kind.key).values()
+        out[kind.key] = [kind.row(p) for p in (sorted(entries, key=kind.order) if kind.order else entries)]
+    out["plugins"] = [p.as_dict() for p in _registry.plugins.values()]
+    out["errors"] = dict(_registry.errors)
+    return out
 
 
 def writer(name: str, patterns=(), description: str = "", priority: int | None = 50, aliases=(),

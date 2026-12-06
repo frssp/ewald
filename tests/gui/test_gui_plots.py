@@ -856,6 +856,8 @@ def test_plots_click_on_two_cv_plot_goes_to_nearest_frame(app, cu_fcc):
     panel.set_data(pipe.compute(0))
     panel.table.setCurrentText("fes")
     assert panel.link.kind == "frames2d"
+    panel.show()                    # a shown canvas has the widget's size, so CLICK_RADIUS means screen pixels
+    app.processEvents()
     panel.canvas.draw()
     jumps = []
     panel.frameRequested.connect(jumps.append)
@@ -865,6 +867,7 @@ def test_plots_click_on_two_cv_plot_goes_to_nearest_frame(app, cu_fcc):
     assert jumps == [1]
     _mouse(panel, "motion_notify_event", 0.88, 0.8, button=None)
     assert "frame 2" in panel.readout.text()
+    _dispose(panel)
 
 def test_dos_and_band_plots_show_selected_atoms(app):
     from pathlib import Path
