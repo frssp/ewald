@@ -89,6 +89,15 @@ class FoldingRow(QtWidgets.QWidget):
                     self._show_overflow()
         finally:
             self._folding = False
+            self._seen = self._signature()
+
+    def _signature(self):
+        """What the row's needed width depends on: its controls, which are shown and how wide
+        they want to be."""
+        lay = self.layout()
+        items = (lay.itemAt(i).widget() for i in range(lay.count()))
+        return tuple((id(w), w.isHidden(), w.sizeHint().width(), w.minimumWidth(), w.maximumWidth())
+                     for w in items if w is not None)
 
     def show_folded(self):
         """Open the folded controls in a popup under the overflow button; they return to the row
@@ -128,7 +137,9 @@ class FoldingRow(QtWidgets.QWidget):
 
     def event(self, event):
         # a control of the row appeared or changed its text (the running chip, a kernel name)
-        if event.type() == QtCore.QEvent.LayoutRequest and not getattr(self, "_folding", True):
+        # (only then: refolding asks for a layout itself, and answering that would never end)
+        if event.type() == QtCore.QEvent.LayoutRequest and not getattr(self, "_folding", True) \
+                and self.layout() is not None and self._signature() != getattr(self, "_seen", None):
             QtCore.QTimer.singleShot(0, self, self.refold)
         return super().event(event)
 
