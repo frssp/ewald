@@ -1557,7 +1557,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** A, text only in the normal chip color (what public PR #181 shipped); C, a
   red-tinted fill with a red border and bold text. The recommendation for B: a failed tool is
   usually fixed by the model at once, so C would read as an alarm on an answer that succeeded.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #187.
 
 ## Adding an entry
 
