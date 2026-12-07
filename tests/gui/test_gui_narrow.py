@@ -212,3 +212,27 @@ def test_welcome_page_lists_examples_and_the_empty_view_is_dimmed(app):
     page.exampleRequested.connect(opened.append)
     links[-1].click()                                         # opens it in this window
     assert opened == [examples.EXAMPLES[SHOWN_EXAMPLES - 1].file] and w.viewport._viewbar.isEnabled()
+
+
+def test_folding_row_is_quiet_when_nothing_changes(app):
+    """Refolding asks Qt for a layout pass; answering that request with another refold kept one
+    CPU core busy for as long as a folded row was on screen."""
+    from ewald.gui.foldrow import FoldingRow
+
+    row, boxes, more = _row(app, overflow=True)
+    row.resize(150, 20)
+    app.processEvents()
+    assert row.folded()
+    calls = []
+    refold = FoldingRow.refold
+    try:
+        FoldingRow.refold = lambda self: calls.append(1) or refold(self)
+        for _ in range(50):
+            app.processEvents()
+        assert calls == []
+        boxes[0].setFixedWidth(80)        # a real change (a label got longer) is still followed
+        for _ in range(5):
+            app.processEvents()
+        assert 1 <= len(calls) <= 3
+    finally:
+        FoldingRow.refold = refold
