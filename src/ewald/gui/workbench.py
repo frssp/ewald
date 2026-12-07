@@ -41,6 +41,7 @@ class ViewSpec:
     closable: bool = False      # closing removes it (extra plot views); otherwise it goes home
     native: bool = False        # a GL widget: follows a slot instead of being reparented
     keep: bool = False          # closing a closable view keeps its widget (a cell's plot: it can come back)
+    short: str = ""             # the tab's name when the group is too narrow for every full name
 
 
 class TabBar(QtWidgets.QTabBar):
@@ -51,12 +52,69 @@ class TabBar(QtWidgets.QTabBar):
         self.group = group
         self.setDocumentMode(True)
         self.setExpanding(False)
-        self.setElideMode(QtCore.Qt.ElideRight)
+        self.setElideMode(QtCore.Qt.ElideNone)   # whole names: tabs that do not fit go into "+N", none is cut to "Py…"
         self.setUsesScrollButtons(True)
         self.setDrawBase(False)  # the panel header draws the line under the tabs
         self._press = None
+        self._hover = -1
+        self.setObjectName("workbenchTabs")
+        self.setMouseTracking(True)
         self.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         self.customContextMenuRequested.connect(self._context_menu)
+
+    def is_pill(self, index: int) -> bool:
+        """A view you opened and can close (a plot): drawn as a pill, the fixed tools as
+        underlined tabs, so the two kinds are told apart at a glance (D119)."""
+        spec = self.group.workbench.specs.get(self.tabData(index))
+        return spec is not None and spec.closable
+
+    def hidden_tabs(self) -> list[int]:
+        """The tabs that do not fit in the bar (they are in the "+N" menu)."""
+        box = self.rect()
+        return [i for i in range(self.count()) if not box.contains(self.tabRect(i).adjusted(2, 0, -2, 0))]
+
+    def paintEvent(self, event):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        metrics = self.fontMetrics()
+        hidden = set(self.hidden_tabs())   # a tab cut by the edge is not drawn: it is in "+N"
+        for i in range(self.count()):
+            r = self.tabRect(i)
+            if i in hidden or not r.intersects(event.rect()):
+                continue
+            selected, pill = i == self.currentIndex(), self.is_pill(i)
+            color = QtGui.QColor(TOKENS["text" if selected or i == self._hover else "muted"])
+            button = self.tabButton(i, QtWidgets.QTabBar.RightSide)
+            right = (button.width() + 6) if button is not None and button.isVisible() else 0
+            if pill:
+                if i and not self.is_pill(i - 1):   # where the plots start
+                    p.fillRect(QtCore.QRect(r.left(), r.top() + 7, 1, r.height() - 14), QtGui.QColor(TOKENS["border"]))
+                box = QtCore.QRectF(r.adjusted(5, 4, -1, -4))
+                p.setPen(QtGui.QPen(QtGui.QColor(TOKENS["accent" if selected else "border"]), 1))
+                p.setBrush(QtGui.QColor(TOKENS["raised"]))
+                p.drawRoundedRect(box.adjusted(0.5, 0.5, -0.5, -0.5), 6, 6)
+                text = r.adjusted(13, 0, -(right + 2), 0)
+            else:
+                if selected:
+                    p.fillRect(QtCore.QRect(r.left(), r.bottom() - 1, r.width(), 2), QtGui.QColor(TOKENS["accent"]))
+                text = r.adjusted(12, 0, -max(12, right), 0)
+            p.setPen(color)
+            p.drawText(text, QtCore.Qt.AlignVCenter | (QtCore.Qt.AlignLeft if pill else QtCore.Qt.AlignHCenter),
+                       metrics.elidedText(self.tabText(i), QtCore.Qt.ElideRight, text.width()))
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        if self._hover != -1:
+            self._hover = -1
+            self.update()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.group.fit_tabs()
+
+    def tabLayoutChange(self):
+        super().tabLayoutChange()
+        self.group.count_hidden()
 
     def tabSizeHint(self, index):
         size = super().tabSizeHint(index)
@@ -75,6 +133,10 @@ class TabBar(QtWidgets.QTabBar):
         if wb._drag is not None:
             wb.drag_move(e.globalPosition().toPoint())
             return
+        hover = self.tabAt(e.position().toPoint())
+        if hover != self._hover:
+            self._hover = hover
+            self.update()
         if self._press is not None and e.buttons() & QtCore.Qt.LeftButton:
             if (e.position().toPoint() - self._press[0]).manhattanLength() >= QtWidgets.QApplication.startDragDistance():
                 view = self.tabData(self._press[1])
@@ -126,6 +188,15 @@ class TabGroup(QtWidgets.QWidget):
         self.bar.currentChanged.connect(self._tab_changed)
         self.bar.tabCloseRequested.connect(lambda i: workbench.close_view(self.bar.tabData(i)))
         head.addWidget(self.bar, 1)
+        # the tabs that do not fit: "+2" opens them as a menu (no sideways scrolling of the bar)
+        self.overflow = QtWidgets.QToolButton(objectName="tabOverflow", toolTip="Tabs that do not fit")
+        self.overflow.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.overflow_menu = QtWidgets.QMenu(self.overflow)
+        self.overflow_menu.aboutToShow.connect(self._fill_overflow)
+        self.overflow.setMenu(self.overflow_menu)
+        self.overflow.hide()
+        head.addWidget(self.overflow, 0, QtCore.Qt.AlignVCenter)
+        self._fitting = False
         self.buttons = {}
         for key, tip in (("split", native_text("Split the current view to the right (Ctrl+Alt+\\)")),
                          ("maximize", native_text("Maximize this group (Ctrl+Alt+M, or double-click a tab)")),
@@ -176,6 +247,48 @@ class TabGroup(QtWidgets.QWidget):
             self.buttons["fold"].setVisible(area == "panel")
         finally:
             self._syncing = False
+        self.fit_tabs()
+
+    def fit_tabs(self):
+        """Full tab names while they fit; otherwise the short names of the tools ("Console" for
+        "Python console") before anything is hidden, and the rest behind "+N"."""
+        if self._fitting or self._syncing or not hasattr(self, "overflow"):
+            return
+        self._fitting = True
+        try:
+            wb, bar = self.workbench, self.bar
+            for short in (False, True):
+                for i in range(bar.count()):
+                    spec = wb.specs.get(bar.tabData(i))
+                    if spec is not None:
+                        text = spec.short if short and spec.short else spec.title
+                        if bar.tabText(i) != text:
+                            bar.setTabText(i, text)
+                room = self.head.width() - sum(b.sizeHint().width() + 2 for b in self.buttons.values()
+                                               if not b.isHidden()) - 8
+                if sum(bar.tabSizeHint(i).width() for i in range(bar.count())) <= room:
+                    break
+        finally:
+            self._fitting = False
+        self.count_hidden()
+
+    def count_hidden(self):
+        if not hasattr(self, "overflow"):
+            return
+        hidden = self.bar.hidden_tabs() if self.bar.width() > 0 else []
+        for i in range(self.bar.count()):   # no stray close mark of a tab that is not drawn
+            button = self.bar.tabButton(i, QtWidgets.QTabBar.RightSide)
+            if button is not None and button.isHidden() != (i in hidden):
+                button.setVisible(i not in hidden)
+        self.overflow.setText(f"+{len(hidden)}")
+        self.overflow.setVisible(bool(hidden))
+
+    def _fill_overflow(self):
+        menu, bar = self.overflow_menu, self.bar
+        menu.clear()
+        for i in bar.hidden_tabs():
+            spec = self.workbench.specs.get(bar.tabData(i))
+            menu.addAction(spec.title if spec is not None else bar.tabText(i), lambda i=i: bar.setCurrentIndex(i))
 
     def _tab_changed(self, i):
         if self._syncing or i < 0:
@@ -276,10 +389,11 @@ class Workbench(QtWidgets.QWidget):
 
     # ------------------------------------------------------------------ views
     def register(self, view: str, widget, title: str, home: str = "panel", closable: bool = False,
-                 native: bool = False, group: Group | None = None, index: int | None = None, keep: bool = False):
+                 native: bool = False, group: Group | None = None, index: int | None = None, keep: bool = False,
+                 short: str = ""):
         """Add a view; it goes into ``group`` (or the first group of ``home``) unless the layout
         already places it."""
-        self.specs[view] = ViewSpec(view, widget, title, home, closable, native, keep)
+        self.specs[view] = ViewSpec(view, widget, title, home, closable, native, keep, short)
         if view not in self.order:
             self.order.append(view)
         if native:

@@ -40,7 +40,10 @@ from menus).
 
 ## Panel layout
 
-The viewport and the panel below it are tab groups. Drag a tab onto another group to move it:
+The viewport and the panel below it are tab groups. The fixed tools (Python console, View, Data
+inspector, Plots, Log) are underlined tabs; the plot tabs you open are pills with a close mark.
+When a group is narrow the tools get short names (Console, Data), and tabs that still do not
+fit are listed under the **+N** button at the end of the row. Drag a tab onto another group to move it:
 the middle of the group adds it as a tab, an edge splits the group in that direction, and a
 tab bar inserts it at that place. Esc cancels the drag. To look at the pair correlation
 function large, for example, drag the Plots tab onto the Structure tab: the plot fills the main area

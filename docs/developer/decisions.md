@@ -1595,6 +1595,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** (b) the cell's code line with the chips; (c) only fixing the cut-off text.
 - **Landed:** public PR #189.
 
+### D119. Panel tabs: tools underlined, plots as pills (2026-12-07)
+
+- **Decision:** in a tab group the fixed tools (Python console, View, Data inspector, Plots,
+  Log) stay underlined tabs and the plot tabs you opened are drawn as pills with their close
+  mark; a narrow group first uses the tools' short names ("Console", "Data") and then lists
+  the tabs that do not fit under "+N" instead of cutting names to "Py…". The owner picked
+  "(a) Mockup대로" from a comparison of the real capture with the mockup (item P4 of the
+  2026-12-07 UI/UX review: tools and plots looked the same, and a narrow group cut the names).
+- **Alternatives:** (b) only the short names and "+N", the look unchanged; (c) leaving it.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

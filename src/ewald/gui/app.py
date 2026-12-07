@@ -216,10 +216,12 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
         self.extra_plots = {}  # view id -> PlotsPanel made with "New plot tab"
         self._plot_picking = False
         self.log = QtWidgets.QPlainTextEdit(readOnly=True)
-        for view, widget, title in (("console", self.console, "Python console"), ("view", self.display, "View"),
-                                    ("inspector", self.inspector, "Data inspector"),
-                                    ("plot:1", self.plots, "Plots"), ("log", self.log, "Log")):
-            self.workbench.register(view, widget, title)
+        # the last name is the tab's in a narrow group, before any tab is hidden
+        for view, widget, title, short in (("console", self.console, "Python console", "Console"),
+                                           ("view", self.display, "View", ""),
+                                           ("inspector", self.inspector, "Data inspector", "Data"),
+                                           ("plot:1", self.plots, "Plots", ""), ("log", self.log, "Log", "")):
+            self.workbench.register(view, widget, title, short=short)
         if importlib.util.find_spec("ewald._native") is None:
             self.log.appendPlainText("ewald._native (C++ extension) is not installed: PTM, Voronoi, CSP matching "
                                      "and interval CNA are unavailable. See Preferences › Compute.")

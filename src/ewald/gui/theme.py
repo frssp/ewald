@@ -227,6 +227,12 @@ QWidget#panelHeader {{ background: {bg}; border: none; border-bottom: 1px solid 
 QLabel#panelTitle {{ color: {secondary}; font-weight: 600; background: transparent; padding: 0; }}
 QWidget#panelHeader QTabBar {{ background: transparent; }}
 QWidget#panelHeader QTabBar::tab {{ padding: 0 12px; margin: 0; }}
+/* the workbench draws its own tabs (tools underlined, plots as pills) and lists hidden ones in "+N" */
+QTabBar#workbenchTabs::tab {{ color: transparent; border-bottom-color: transparent; }}
+QTabBar#workbenchTabs::scroller {{ width: 0; }}
+QTabBar#workbenchTabs QToolButton {{ max-width: 0; border: none; }}
+QToolButton#tabOverflow {{ padding: 2px 8px; border: 1px solid {border}; border-radius: 6px; background: {raised}; color: {secondary}; }}
+QToolButton#tabOverflow::menu-indicator {{ image: none; width: 0; }}
 QToolButton#headerButton, QToolButton#groupButton {{ padding: 0; border-radius: 4px; }}
 QToolButton#headerButton::menu-indicator {{ image: none; width: 0; }}
 QToolButton#minimalExit {{ background: {raised}; border: 1px solid {border}; padding: 3px 10px; }}

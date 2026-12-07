@@ -170,6 +170,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Panel tabs (D119): the tools are underlined tabs and the plots you opened are pills. A narrow
+  group uses short names ("Console", "Data") and lists the tabs that do not fit under "+N";
+  names are no longer cut to "Py…".
 - Step cells (D118) show only the arguments that differ from the defaults, with a count of
   the rest ("time_per_frame=0.01 · 10 defaults"; hover for all), and what the step did as
   chips that wrap; the result text is no longer cut off in a narrow notebook.
