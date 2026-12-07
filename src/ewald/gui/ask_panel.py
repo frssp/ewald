@@ -452,7 +452,9 @@ class Message(QtWidgets.QWidget):
             return
         k = len(self._chips) - 1 if step is None or not 0 <= step < len(self._chips) else step
         chip = self._chips[k]
-        chip.setProperty("failed", True)
+        chip.setProperty("failed", True)   # QLabel#chatStep[failed="true"]: the theme's error color (D115)
+        chip.style().unpolish(chip)
+        chip.style().polish(chip)
         chip.setText(f"✗ {chip.property('tool')} failed")
         chip.setToolTip(message)
         chip.show()
