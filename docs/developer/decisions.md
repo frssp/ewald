@@ -1570,7 +1570,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   it ("보통 다른데선 어떻게해? 예를 들면 vscode?") and, shown VS Code's way, answered "그렇게해".
 - **Alternatives:** (a) the AI chat as a tab of the notebook side bar below a window width;
   (b) the AI chat floating over the structure view in a narrow window.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #189.
 
 ## Adding an entry
 
