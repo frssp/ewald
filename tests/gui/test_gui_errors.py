@@ -81,3 +81,31 @@ def test_failed_show_leaves_no_plot_card(app, pipe):
     widget = view.widget_for(cell)
     assert cell.state == "error" and not widget.plot_slot.isVisible()
     assert "nope" in widget.findChild(ErrorOutput).cause.toPlainText()
+
+
+def test_step_cell_shows_written_arguments_and_result_chips(app, pipe):
+    """D118: only the arguments that differ from the defaults, the rest as a count, and what the
+    step did as chips that wrap instead of text that was cut off."""
+    from ewald import modifiers as mods
+    from ewald.gui.cell_bodies import result_chips, written_params
+
+    written, defaults = written_params(mods.CoordinationAnalysis(cutoff=3.0))
+    assert written == {"cutoff": 3.0} and defaults == len(mods.CoordinationAnalysis().parameters()) - 1
+    assert written_params(mods.CoordinationAnalysis())[0] == {}
+    out = {"count": 4, "count_before": 4, "properties": ["MSD"], "tables": ["msd"],
+           "attributes": ["MeanSquaredDisplacement.fit_start", "Other.value"]}
+    assert result_chips(out, None, "MeanSquaredDisplacement") == ["+ MSD", "fit_start", "Other.value", "table msd"]
+
+    w, view = _window(app, pipe, [])
+    w.panel.add_modifier(mods.CoordinationAnalysis(cutoff=3.0))
+    w.recompute()
+    app.processEvents()
+    step = view.notebook.cells[-1]
+    cell = view.widget_for(step)
+    assert cell.summary.toPlainText().startswith("cutoff=3")
+    assert cell.summary.toPlainText().endswith(f"{defaults} default{'s' if defaults != 1 else ''}")
+    assert "cutoff = 3" in cell.summary.toolTip()                 # every argument on hover
+    assert "+ Coordination" in cell.chips.texts() and cell.chips.isVisible()
+    for chip in cell.chips.findChildren(QtWidgets.QLabel):        # no chip is cut off by the card
+        assert cell.chips.rect().contains(chip.geometry())
+    assert cell.chips.mapTo(cell, cell.chips.rect().bottomLeft()).y() <= cell.height()

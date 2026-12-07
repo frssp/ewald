@@ -417,7 +417,9 @@ QFrame#cell[selected="true"] {{ background: {accent_soft}; }}
 QFrame#cell[flash="true"] {{ background: {accent_soft}; border-color: {accent}; }}
 QLabel#cellTitle, QLabel#stepTitle {{ font-weight: 600; font-size: 14px; }}
 QLabel#stepBadge {{ background: {data_soft}; color: {data}; border-radius: 4px; padding: 1px 6px; font-size: 11px; }}
-QLabel#stepSummary {{ color: {secondary}; }}
+QPlainTextEdit#stepSummary {{ color: {secondary}; background: transparent; border: none; padding: 0; }}
+QPlainTextEdit#stepError {{ color: {error}; background: transparent; border: none; padding: 0; }}
+QLabel#stepChip {{ color: {text}; background: {raised}; border: 1px solid {border}; border-radius: 9px; padding: 1px 8px; }}
 QLabel#stepResult {{ color: {text}; }}
 QLabel#stepError {{ color: {error}; }}
 QToolButton#segment {{ background: {panel}; color: {muted}; border: none; border-radius: 5px; padding: 3px 10px;

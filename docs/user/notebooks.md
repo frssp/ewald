@@ -61,10 +61,11 @@ edit a cell and re-run it without stacking duplicates. A cell that assigns `pipe
 There are six kinds of cell.
 
 **Step cells** are a single `pipe.add(Modifier(...))`, optionally preceded by imports
-(`pipe.modifiers.append(...)` works too; `load` is another name for `import_file`). The notebook shows them as a step: the modifier's name, its parameters, a checkbox to
-switch it off, the time it took and what it produced (new properties, selected atoms, tables,
-removed atoms). A small histogram or curve of the new property or table sits next to the
-results. *Python* shows the code: edit the arguments there and run the cell again (Ctrl+Enter). **+ Step** next to Run all opens the list of steps to search (type `coord`
+(`pipe.modifiers.append(...)` works too; `load` is another name for `import_file`). The notebook shows them as a step: the modifier's name, the arguments that differ from
+its defaults (`time_per_frame=0.01 · 10 defaults`; hover for all of them), a checkbox to
+switch it off, the time it took and what it produced as a row of chips (new properties, selected
+atoms, values, tables, removed atoms). A small histogram or curve of the new property or table
+sits under the chips. *Python* shows the code: edit the arguments there and run the cell again (Ctrl+Enter). **+ Step** next to Run all opens the list of steps to search (type `coord`
 or `msd`), and Insert › Step or **+ Step** under the cells opens the same steps as a menu; each adds
 a step with default parameters after the current cell and shows its code. Steps that cannot work on the current frame are
 greyed out, and their tooltip says what is missing (a volumetric grid, a vector property, a

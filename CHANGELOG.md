@@ -170,6 +170,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Step cells (D118) show only the arguments that differ from the defaults, with a count of
+  the rest ("time_per_frame=0.01 · 10 defaults"; hover for all), and what the step did as
+  chips that wrap; the result text is no longer cut off in a narrow notebook.
 - A failed cell says the cause first (D117): the exception and the cell's line, with the
   traceback folded behind "Traceback (N lines)", Copy and "Ask AI to fix". Run all that stops
   at an error says so under the cell ("Run stopped at cell 3. 4 cells below did not run.")

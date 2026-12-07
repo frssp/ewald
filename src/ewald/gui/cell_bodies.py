@@ -19,7 +19,7 @@ from .cell_outputs import (
     apply_view_args,
     step_figures,
 )
-from .code_editor import CodeEditor, mono_font
+from .code_editor import CodeEditor, OutputText, mono_font
 from .palette import native_text
 
 
@@ -32,8 +32,32 @@ def _fmt(v) -> str:
     return s if len(s) <= 24 else s[:22] + "…"
 
 
-def result_chips(out: dict | None, data) -> list[str]:
-    """Short texts for what a modifier did (from ``Modifier.last_output``)."""
+def written_params(mod) -> tuple[dict, int]:
+    """The arguments of a step that differ from its constructor's defaults (what its code has to
+    say), and how many are left at their default (D118: the cell shows only the first)."""
+    import inspect
+
+    sig = inspect.signature(type(mod).__init__).parameters
+    written, defaults = {}, 0
+    for k, v in mod.parameters().items():
+        if k in ("source", "params"):
+            continue
+        default = sig[k].default if k in sig else None   # ``output`` is every step's keyword
+        try:
+            same = default is not inspect.Parameter.empty and bool(np.all(v == default)) and type(v) is type(default)
+        except Exception:   # values that do not compare (arrays of other shapes, objects)
+            same = False
+        if same:
+            defaults += 1
+        else:
+            written[k] = v
+    return written, defaults
+
+
+def result_chips(out: dict | None, data, name: str = "") -> list[str]:
+    """Short texts for what a modifier did (from ``Modifier.last_output``); ``name``: the
+    modifier's, left out of its own attributes ("MeanSquaredDisplacement.fit_start" reads
+    "fit_start" on that step's cell)."""
     if not out:
         return []
     chips = []
@@ -45,7 +69,8 @@ def result_chips(out: dict | None, data) -> list[str]:
     chips += [f"+ {k}" for k in out["properties"] if k != "Selection"]
     for k in out["attributes"][:3]:
         v = None if data is None else data.attributes.get(k)
-        chips.append(f"{k} = {_fmt(v)}" if np.isscalar(v) else k)
+        short = k[len(name) + 1:] if name and k.startswith(name + ".") else k
+        chips.append(f"{short} = {_fmt(v)}" if np.isscalar(v) else short)
     chips += [f"table {k}" for k in out["tables"]]
     return chips
 
@@ -351,17 +376,28 @@ class StepBody(CellBody):
         self.code_button.toggled.connect(self.show_code)
         head.addWidget(self.code_button)
         w.body.addLayout(head)
-        self.summary = QtWidgets.QLabel(objectName="stepSummary")
-        self.summary.setFont(mono_font())
-        self.summary.setWordWrap(True)
+        # fitted text and a row of chips, not wrapping labels: a wrapping label made the card's
+        # height follow a stale width, which cut the result text off (D118)
+        self.summary = OutputText("", "text")
+        self.summary.setObjectName("stepSummary")
+        self.summary.scroll_after = 0
         w.body.addWidget(self.summary)
         w.body.addWidget(self.editor(visible=False))
+        self.chips = ChipRow()
+        w.body.addWidget(self.chips)
+        self.step_error = OutputText("", "error")
+        self.step_error.setObjectName("stepError")
+        self.step_error.scroll_after = 0
+        self.step_error.hide()
+        w.body.addWidget(self.step_error)
         res = QtWidgets.QHBoxLayout()
-        self.chips = QtWidgets.QLabel(objectName="stepResult")
-        self.chips.setWordWrap(True)
-        res.addWidget(self.chips, 1)
+        res.setSpacing(8)
         self.plot = MiniPlot()
-        res.addWidget(self.plot, 0, QtCore.Qt.AlignRight)
+        self.plot_label = QtWidgets.QLabel(objectName="muted")
+        self.plot_label.setMinimumWidth(0)
+        self.plot_label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        res.addWidget(self.plot)
+        res.addWidget(self.plot_label, 1)
         w.body.addLayout(res)
         w.outputs = OutputArea()  # errors of the step's own code
         w.outputs.source = lambda: w.cell.source
@@ -397,33 +433,76 @@ class StepBody(CellBody):
         c, w = self.cell, self.w
         mod = c.modifier
         if mod is not None:
-            params = ", ".join(f"{k}={_fmt(v)}" for k, v in mod.parameters().items() if k not in ("source", "params"))
-            self.summary.setText(params or "no parameters")
+            written, defaults = written_params(mod)
+            params = ", ".join(f"{k}={_fmt(v)}" for k, v in written.items())
+            rest = f"{defaults} default{'s' if defaults != 1 else ''}" if defaults else ""
+            self.summary.setPlainText("  ·  ".join(t for t in (params, rest) if t) or "no parameters")
+            self.summary.setToolTip("\n".join(f"{k} = {_fmt(v)}" for k, v in mod.parameters().items()
+                                              if k not in ("source", "params")))
             if mod.status:
                 self.timing.setText("error")
-                self.chips.setText(mod.status)
-                self.chips.setObjectName("stepError")
+                self.chips.set_texts([])
+                self.step_error.setPlainText(mod.status)
             else:
                 t = mod.last_time
                 self.timing.setText("" if t is None or not mod.enabled else (f"{t * 1000:.0f} ms" if t >= 0.001 else "<1 ms"))
-                self.chips.setObjectName("stepResult")
-                self.chips.setText("   ".join(result_chips(mod.last_output, data)) if mod.enabled else "disabled")
+                self.chips.set_texts(result_chips(mod.last_output, data, mod.name) if mod.enabled else ["disabled"])
+            self.step_error.setVisible(bool(mod.status))
             plot = result_plot(mod.last_output, data) if mod.enabled and not mod.status else None
             if plot and plot[0] == "bars":
                 self.plot.set_bars(plot[1], plot[2])
             elif plot:
                 self.plot.set_line(plot[1], plot[2], plot[3])
             self.plot.setVisible(plot is not None)
+            self.plot_label.setText(self.plot.label if plot is not None else "")
+            self.plot_label.setVisible(plot is not None)
             if w.editor is not None and not w.editor.isVisible() and w.editor.toPlainText() != c.source:
                 w.editor.blockSignals(True)
                 w.editor.setPlainText(c.source)
                 w.editor.blockSignals(False)
         else:
-            self.summary.setText(c.source.splitlines()[-1] if c.source else "")
-            self.chips.setText("")
+            self.summary.setPlainText(c.source.splitlines()[-1] if c.source else "")
+            self.chips.set_texts([])
+            self.step_error.hide()
             self.plot.setVisible(False)
+            self.plot_label.setVisible(False)
         self.chips.setVisible(bool(self.chips.text()))   # an empty result line would leave a gap
         w.outputs.set_outputs([o for o in c.outputs if o.kind == "error"])
+
+
+class ChipRow(QtWidgets.QWidget):
+    """What a step did as a row of chips that wraps ("+ MSD", "fit_start = 0.02", "table msd")."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        from .pipeline_panel import FlowLayout
+
+        self._flow = FlowLayout(self, spacing=6)
+        self._flow.setContentsMargins(0, 0, 0, 0)
+        self._texts = []
+
+    def set_texts(self, texts):
+        texts = list(texts)
+        if texts == self._texts:
+            return
+        self._texts = texts
+        while self._flow.count():
+            w = self._flow.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+        for text in texts:
+            chip = QtWidgets.QLabel(text, objectName="stepChip")
+            chip.setTextFormat(QtCore.Qt.PlainText)
+            chip.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            self._flow.addWidget(chip)
+        self.updateGeometry()
+
+    def texts(self) -> list:
+        return list(self._texts)
+
+    def text(self) -> str:
+        return "   ".join(self._texts)
 
 
 class ViewBody(CellBody):

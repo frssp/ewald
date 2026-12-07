@@ -1584,6 +1584,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** only the "Run stopped" note with the traceback as it was; leaving it.
 - **Landed:** public PR #PRNUM.
 
+### D118. A step cell shows only the arguments you wrote (2026-12-07)
+
+- **Decision:** a run step cell lists the arguments that differ from the modifier's defaults
+  and counts the rest ("time_per_frame=0.01 · 10 defaults", all of them in the tooltip), and
+  shows what the step did as chips that wrap, with the small plot under them. The owner picked
+  "(a) 쓴 인자만 + 결과 chip" from a comparison of the real capture with the mockup (item P3 of
+  the 2026-12-07 UI/UX review: every default was listed, and the result text was cut off).
+  Steps stay Python only (D83): arguments are still edited in the cell's code.
+- **Alternatives:** (b) the cell's code line with the chips; (c) only fixing the cut-off text.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
