@@ -1582,7 +1582,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   2026-12-07 UI/UX review: the whole traceback was red with the cause on its last line, and
   nothing said that Run all had stopped).
 - **Alternatives:** only the "Run stopped" note with the traceback as it was; leaving it.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #189.
 
 ### D118. A step cell shows only the arguments you wrote (2026-12-07)
 
@@ -1593,7 +1593,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   the 2026-12-07 UI/UX review: every default was listed, and the result text was cut off).
   Steps stay Python only (D83): arguments are still edited in the cell's code.
 - **Alternatives:** (b) the cell's code line with the chips; (c) only fixing the cut-off text.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #189.
 
 ## Adding an entry
 
