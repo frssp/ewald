@@ -170,6 +170,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Narrow windows (D116): with the AI chat, the notebook and the structure view open the window
+  now fits a 1280 px wide screen (it needed 1459 px). The timeline, the bar over the cells, the
+  plot bar and the Render page's view bar fold their least needed controls when narrow (the
+  timeline's speed, stride and loop, and Render's Fit and Reset frame, behind a "more"
+  button), and the Render settings column is no longer cut off on the right.
+- Ctrl+B shows or hides the notebook side bar and Ctrl+Alt+B the AI chat (also Ctrl+J).
+  Closing a side bar gives its room to the structure view and it opens again at its own width.
+
 - `StructureFactor(method="direct")` and the powder pattern go through the atoms in chunks
   and compute only the part of each reciprocal plane inside `q_max`, with the same numbers:
   100k atoms, x-ray, `q_max=10`: 96 s and 3.0 GB, now 67 s and 1.9 GB.

@@ -1559,6 +1559,19 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   usually fixed by the model at once, so C would read as an alarm on an answer that succeeded.
 - **Landed:** public PR #187.
 
+### D116. Narrow windows: keep the three columns, the center gives way first (2026-12-07)
+
+- **Decision:** the window keeps its three columns (AI chat, notebook, structure view) and
+  their minimum widths shrink so that the window fits a 1280 px wide screen with all three
+  open (it needed 1459 px, more than a 2560 px screen at 200 % scaling): tool rows fold their
+  least needed controls (the timeline's speed, stride and loop go behind a "more" button), the
+  structure view gives way first, and the side bars close with VS Code's keys (Ctrl+B the
+  notebook, Ctrl+Alt+B or Ctrl+J the AI chat). The owner asked how other applications handle
+  it ("보통 다른데선 어떻게해? 예를 들면 vscode?") and, shown VS Code's way, answered "그렇게해".
+- **Alternatives:** (a) the AI chat as a tab of the notebook side bar below a window width;
+  (b) the AI chat floating over the structure view in a narrow window.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

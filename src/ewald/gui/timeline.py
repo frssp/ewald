@@ -4,6 +4,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import header
+from .foldrow import FoldingRow
 from .icons import icon
 from .theme import TOKENS
 
@@ -36,7 +37,7 @@ class _MarkedSlider(QtWidgets.QSlider):
         p.end()
 
 
-class Timeline(QtWidgets.QWidget):
+class Timeline(FoldingRow):
     frameChanged = QtCore.Signal(int)
     selectionChanged = QtCore.Signal(object)  # selected frames (empty: none), from the clear button
 
@@ -74,10 +75,13 @@ class Timeline(QtWidgets.QWidget):
         for box in (self.spin, self.fps, self.stride):  # compact: the slider gets the room
             box.setSizePolicy(QtWidgets.QSizePolicy.Maximum, QtWidgets.QSizePolicy.Fixed)
         self.loop = QtWidgets.QCheckBox("Loop", checked=True)
+        self.more = header.button("more", "Playback speed, stride and loop")
         for w in (self.first, self.prev, self.play, self.next, self.last, self.slider, self.spin, self.count,
-                  self.info, self.sel, self.fps, self.stride, self.loop):
+                  self.info, self.sel, self.fps, self.stride, self.loop, self.more):
             lay.addWidget(w)
         lay.setStretch(5, 1)
+        # narrow view: these go first, into the popup of ``more`` (Home/End still move to the ends)
+        self.set_foldable([self.loop, self.stride, self.fps, self.last, self.first], overflow=self.more)
         self.prev.clicked.connect(lambda: self._set(max(0, self.frame - self.stride.value())))
         self.next.clicked.connect(lambda: self._set(min(self.slider.maximum(), self.frame + self.stride.value())))
         self.timer = QtCore.QTimer(self)

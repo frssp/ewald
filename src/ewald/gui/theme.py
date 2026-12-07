@@ -146,6 +146,7 @@ QMainWindow::separator:horizontal:hover, QSplitter::handle:vertical:hover {{
 QMenuBar {{ background: {bg}; color: {secondary}; }}
 QMenuBar::item:selected, QMenu::item:selected {{ background: {raised}; color: {text}; }}
 QMenu {{ background: {raised}; border: 1px solid {border}; padding: 4px; }}
+QFrame#foldPopup {{ background: {raised}; border: 1px solid {border}; border-radius: 6px; }}
 QMenu::separator {{ height: 1px; background: {border}; margin: 4px 8px; }}
 QMenu::item:disabled {{ color: {muted}; }}
 QToolBar {{ background: {bg}; border: none; border-bottom: 1px solid {border}; spacing: 4px; padding: 4px 6px; }}

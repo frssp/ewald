@@ -804,7 +804,8 @@ class AskPanel(QtWidgets.QWidget):
         cl.addWidget(self.ask_button, 0, QtCore.Qt.AlignBottom)
         QtGui.QShortcut(QtGui.QKeySequence("Ctrl+Return"), self.input, activated=self.ask)
         hint = QtWidgets.QLabel("AI can make mistakes; numbers come from ewald's tools.", objectName="chatHint",
-                                alignment=QtCore.Qt.AlignCenter)
+                                alignment=QtCore.Qt.AlignCenter, wordWrap=True)
+        hint.setMinimumWidth(0)   # wraps in a narrow side bar instead of setting its width
 
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 8)

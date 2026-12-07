@@ -9,6 +9,7 @@ from __future__ import annotations
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import header
+from .foldrow import FoldingRow
 from .icons import icon
 from .notebook_runner import run_time
 from .palette import native_text
@@ -78,7 +79,7 @@ def fill_kernel_menu(menu, current, choose, parent=None):
     menu.addAction("Other Python…", other)
 
 
-class NotebookToolbar(QtWidgets.QWidget):
+class NotebookToolbar(FoldingRow):
     """The buttons over the cells; ``kernel()`` gives the notebook's kernel for the menu."""
 
     runAllRequested = QtCore.Signal()
@@ -148,6 +149,8 @@ class NotebookToolbar(QtWidgets.QWidget):
         self.status = _ElidedLabel(objectName="muted")
         bar.addWidget(self.status, 1)
         bar.addWidget(self.py_button)
+        # narrow side bar: both are also in the Notebook menu
+        self.set_foldable([self.py_button, self.kernel_button])
         self.show_kernel()
 
     def fill_kernel_menu(self, menu):

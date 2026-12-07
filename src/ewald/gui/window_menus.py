@@ -42,7 +42,7 @@ class MenusMixin:
         bar.setIconSize(QtCore.QSize(22, 22))
         self.addToolBar(QtCore.Qt.LeftToolBarArea, bar)
         self.activity_buttons = {}
-        for name, icon_name, dock, tip in (("Notebook", "notebook", self.notebook_dock, "Notebook"),
+        for name, icon_name, dock, tip in (("Notebook", "notebook", self.notebook_dock, "Notebook (Ctrl+B)"),
                                            ("AI chat", "ai", self.ask_dock, "AI chat (Ctrl+J)"),
                                            ("Remotes", "remote", self.remotes_dock,
                                             "Remotes: saved SSH computers (Ctrl+Alt+R)"),
@@ -60,7 +60,7 @@ class MenusMixin:
                 continue
             # not dock.toggleViewAction(): Qt disables it for docks without DockWidgetClosable
             act = QtGui.QAction(icon(icon_name), name, bar, checkable=True)
-            act.triggered.connect(lambda on, d=dock: self._show_side_bar(d) if on else d.hide())
+            act.triggered.connect(lambda on, d=dock: self._show_side_bar(d) if on else self._hide_side_bar(d))
             dock.visibilityChanged.connect(lambda _shown, a=act, d=dock: a.setChecked(not d.isHidden()))
             act.setProperty("ewald_icon", icon_name)
             act.setProperty("ewald_tip", native_text(tip))
@@ -187,6 +187,18 @@ class MenusMixin:
         if placed and self.dockWidgetArea(dock) != QtCore.Qt.NoDockWidgetArea and not dock.isFloating():
             width = dock.property("ewald_width") or (380 if dock is self.ask_dock else 320)
             self.resizeDocks([dock], [int(width)], QtCore.Qt.Horizontal)
+
+    def _hide_side_bar(self, dock):
+        """Close a side bar: it opens at this width again, and the room it leaves goes to the
+        structure view, not to the notebook (Qt would hand it to the neighbouring dock)."""
+        docked = dock.isVisible() and not dock.isFloating()
+        nb = self.notebook_dock
+        keep = nb.width() if docked and dock is not nb and nb.isVisible() and not nb.isFloating() else None
+        if docked:
+            dock.setProperty("ewald_width", dock.width())
+        dock.hide()
+        if keep:
+            self.resizeDocks([nb], [keep], QtCore.Qt.Horizontal)
 
     def _side_bar_left_of_notebook(self, dock):
         """The open dock next to the notebook on its left, in the notebook's row, if any. Splitting
@@ -544,15 +556,23 @@ class MenusMixin:
         def side_bar(label, dock, shortcut=None, show=None):
             act = w.addAction(label)
             act.setCheckable(True)
-            act.triggered.connect(lambda on: (show or (lambda: self._show_side_bar(dock)))() if on else dock.hide())
-            if shortcut:
-                act.setShortcut(shortcut)
+
+            def toggle():   # by what the window shows: the tick is only refreshed when the menu opens
+                if dock.isHidden():
+                    (show or (lambda: self._show_side_bar(dock)))()
+                else:
+                    self._hide_side_bar(dock)
+                act.setChecked(not dock.isHidden())
+
+            act.triggered.connect(lambda on: toggle())
+            if shortcut:   # several: the first is the one the menu shows
+                act.setShortcuts([shortcut] if isinstance(shortcut, str) else list(shortcut))
             act.setData(dock)
             self.side_bar_actions.append(act)
             return act
 
-        side_bar("Note&book", self.notebook_dock, show=lambda: (self.notebook_dock.show(), self.notebook_dock.raise_()))
-        side_bar("&AI chat", self.ask_dock, "Ctrl+J", self.ask_claude).setToolTip(
+        side_bar("Note&book", self.notebook_dock, "Ctrl+B", show=lambda: (self.notebook_dock.show(), self.notebook_dock.raise_()))
+        side_bar("&AI chat", self.ask_dock, ("Ctrl+J", "Ctrl+Alt+B"), self.ask_claude).setToolTip(
             "Chat with AI about the notebook, the structure or the picked atoms")
         self.remotes_action = side_bar("Re&motes", self.remotes_dock, "Ctrl+Alt+R", self.show_remotes)
         side_bar("Pl&ugins", self.plugins_dock, "Ctrl+Shift+X")
