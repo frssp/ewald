@@ -18,8 +18,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   are verbs the notebook's imports leave out (NameError), `hide(...)` passed to `pipe.add`,
   `ParticleType` for "Particle Type" in Python, `ParticleIndex` in an expression. Left: the
   research tasks and Opus with a live model; plots of a cell's numbers are fixed pictures in the
-  GUI, not live plots (no zoom write-back or linking); a failed tool's chip is plain text (no
-  color of its own yet: a visual choice for the owner).
+  GUI, not live plots (no zoom write-back or linking).
 
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread

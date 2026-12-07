@@ -14,8 +14,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   bars from a `"<name> err"`/`std`/`sem` column, one bar per named row, filled contours with a
   color bar for a 2D column (free energy surfaces, density maps) and `histogram=` of a column;
   `title=` for `show` and a title text for `figure`. Ask AI is told to use it instead of
-  matplotlib of its own, and its chat marks a tool that failed ("✗ insert_cell failed", the
-  error in the tooltip). A tool name that is one of ewald's Python functions (`show`, `rdf`)
+  matplotlib of its own, and its chat marks a tool that failed ("✗ insert_cell failed" in the
+  theme's error color, D115; the error in the tooltip). A tool name that is one of ewald's Python functions (`show`, `rdf`)
   tells the model to write it in a cell.
 - `ewald eval --category hard` (D114): eight studies that separate models, with traps check_run
   does not flag (a run too short to hold enough hops, a heating ramp), several traps at once, an

@@ -444,6 +444,7 @@ QLabel#chatNote {{ color: {muted}; background: transparent; font-size: 11px; }}
 QLabel#chatThinking {{ color: {muted}; background: transparent; font-style: italic; }}
 QLabel#chatStep {{ background: {panel}; color: {secondary}; border: 1px solid {border}; border-radius: 10px;
     padding: 2px 9px; font-size: 11px; }}
+QLabel#chatStep[failed="true"] {{ color: {error}; }}
 QToolButton#chatCellLink {{ background: {accent_soft}; color: {accent}; border: 1px solid transparent;
     border-radius: 10px; padding: 1px 8px 1px 6px; font-size: 11px; font-weight: 600; }}
 QToolButton#chatCellLink:hover {{ border-color: {accent}; }}

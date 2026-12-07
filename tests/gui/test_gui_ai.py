@@ -977,6 +977,10 @@ def test_ask_panel_marks_failed_tools(app, pipe):
     failed, ran = answer._chips
     assert failed.text() == "✗ insert_cell failed" and failed.toolTip() == "KeyError: 'msd'"
     assert not failed.isHidden() and ran.isHidden()      # the failed chip stays beside its cell's link
+    assert failed.property("failed") is True and not ran.property("failed")   # red text in the theme (D115)
+    from ewald.gui import theme
+
+    assert 'QLabel#chatStep[failed="true"]' in theme.stylesheet()
     assert [link.text() for link in answer.cell_links] == ["Inserted and ran cell 3", "Ran cell 3"]
     assert answer.failed_tools == [{"tool": "insert_cell", "error": "KeyError: 'msd'"}]
     assert tool_error_summary("unknown tool 'show'; available: a") == "unknown tool 'show'; available: a"

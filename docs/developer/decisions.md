@@ -1549,6 +1549,16 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** the cross-platform audit (item 4, not picked); leaving the suite as it is.
 - **Landed:** public PR #174.
 
+### D115. A failed AI tool's chip in red text (2026-12-07)
+
+- **Decision:** in the AI chat, a tool that failed keeps the normal chip shape and shows
+  "✗ name failed" in the theme's error color (option B). The owner picked it from three
+  options rendered from the real widget in Graphite and Paper.
+- **Alternatives:** A, text only in the normal chip color (what public PR #181 shipped); C, a
+  red-tinted fill with a red border and bold text. The recommendation for B: a failed tool is
+  usually fixed by the model at once, so C would read as an alarm on an answer that succeeded.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
