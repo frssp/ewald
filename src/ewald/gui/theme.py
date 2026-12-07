@@ -395,6 +395,13 @@ QFrame#cellDropLine {{ background: {accent}; border-radius: 1px; }}
 QFrame#cell[current="true"] QLabel#cellCounter {{ color: {accent}; }}
 QPlainTextEdit#cellEditor {{ background: {panel}; border: none; border-radius: 6px; padding: 4px 6px; }}
 QFrame#cell[state="stale"] QPlainTextEdit#cellEditor {{ background: {raised}; }}
+QFrame#runStopped {{ border: 1px solid {error}; border-radius: 6px; background: {error_soft}; }}
+QLabel#runStoppedText {{ color: {text}; }}
+QFrame#cellErrorBox {{ border: none; border-left: 3px solid {error}; }}
+QPlainTextEdit#cellErrorCause {{ color: {error}; font-weight: 600; background: transparent; border: none; }}
+QPlainTextEdit#cellErrorLine {{ color: {secondary}; background: transparent; border: none; }}
+QToolButton#cellErrorButton {{ padding: 3px 10px; border: 1px solid {border}; border-radius: 6px; background: {raised}; }}
+QToolButton#cellErrorButton:hover {{ border-color: {accent}; }}
 QLabel#cellError {{ color: {error}; border-left: 3px solid {error}; padding: 2px 8px; }}
 QLabel#cellValue, QLabel#cellText {{ color: {secondary}; }}
 QPlainTextEdit#cellText, QPlainTextEdit#cellValue, QPlainTextEdit#cellError {{ background: transparent; border: none;

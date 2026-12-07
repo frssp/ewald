@@ -170,6 +170,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- A failed cell says the cause first (D117): the exception and the cell's line, with the
+  traceback folded behind "Traceback (N lines)", Copy and "Ask AI to fix". Run all that stops
+  at an error says so under the cell ("Run stopped at cell 3. 4 cells below did not run.")
+  with "Run from here", and a `show()` that failed no longer leaves an empty plot card.
 - Narrow windows (D116): with the AI chat, the notebook and the structure view open the window
   now fits a 1280 px wide screen (it needed 1459 px). The timeline, the bar over the cells, the
   plot bar and the Render page's view bar fold their least needed controls when narrow (the

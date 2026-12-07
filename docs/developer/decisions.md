@@ -1572,6 +1572,18 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   (b) the AI chat floating over the structure view in a narrow window.
 - **Landed:** public PR #189.
 
+### D117. A failed cell says the cause first (2026-12-07)
+
+- **Decision:** under a failed cell the exception line and the cell's own line come first, the
+  traceback is folded behind "Traceback (N lines)" with Copy and "Ask AI to fix" beside it, a
+  run that stops says "Run stopped at cell N. M cells below did not run." with "Run from here",
+  and a `show()` that failed leaves no plot card or Plots tab. The owner picked "Mockup대로"
+  from a comparison of the real capture with the mockup in Graphite and Paper (item P2 of the
+  2026-12-07 UI/UX review: the whole traceback was red with the cause on its last line, and
+  nothing said that Run all had stopped).
+- **Alternatives:** only the "Run stopped" note with the traceback as it was; leaving it.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

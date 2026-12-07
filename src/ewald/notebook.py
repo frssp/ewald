@@ -1236,6 +1236,27 @@ def _format_error(exc: BaseException, filename: str) -> str:
         "".join(traceback.format_exception_only(type(exc), exc))
 
 
+_ANSI = re.compile(r"\x1b\[[0-9;]*m")
+_CELL_LINE = re.compile(r"""<cell[^>]*>["']?(?::|, line )\s*(\d+)|Cell In\[\d+\], line (\d+)""")
+_RULE = re.compile(r"^[-=_]{5,}$")
+
+
+def error_summary(text: str, source: str = "") -> dict:
+    """What a reader needs first from an error output: ``cause`` (the exception line, which a
+    traceback puts last), ``line`` (the line of the cell's own code nearest to it, 1-based; None
+    when the traceback names none), ``code`` (that line of ``source``) and ``lines`` (how long
+    the whole text is). The GUI shows these and folds the traceback (D117)."""
+    rows = [_ANSI.sub("", r).rstrip() for r in str(text).splitlines()]
+    body = [r for r in rows if r.strip() and not _RULE.match(r.strip())]
+    cause = body[-1].strip() if body else ""
+    line = None
+    for m in _CELL_LINE.finditer("\n".join(rows)):
+        line = int(m.group(1) or m.group(2))
+    src = source.splitlines()
+    code = src[line - 1].strip() if line is not None and 0 < line <= len(src) else ""
+    return {"cause": cause, "line": line, "code": code, "lines": len(rows)}
+
+
 def _frame_step(tree, cell: Cell, pipeline_name: str):
     """The code of a ``[each frame]`` / ``[all frames]`` cell: its body as the step function
     ``f(frame, data)`` / ``f(frames, data)``, added to the pipeline (line numbers kept). The step

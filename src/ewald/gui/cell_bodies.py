@@ -204,6 +204,8 @@ class CodeBody(CellBody):
         row.addWidget(self.editor(), 1)
         w.body.addLayout(row)
         w.outputs = OutputArea()
+        w.outputs.source = lambda: w.cell.source
+        w.outputs.fixRequested.connect(lambda _text: w.actionRequested.emit(w.cell, "askfix"))
         w.outputs.key = cell.id
         w.outputs.plotCreated.connect(w.plotCreated.emit)
         w.outputs.placeRequested.connect(self.place_output)
@@ -362,6 +364,8 @@ class StepBody(CellBody):
         res.addWidget(self.plot, 0, QtCore.Qt.AlignRight)
         w.body.addLayout(res)
         w.outputs = OutputArea()  # errors of the step's own code
+        w.outputs.source = lambda: w.cell.source
+        w.outputs.fixRequested.connect(lambda _text: w.actionRequested.emit(w.cell, "askfix"))
         w.body.addWidget(w.outputs)
         w.outputs.set_outputs([o for o in cell.outputs if o.kind == "error"])
         if mod is None and cell.state in ("new", "stale"):
@@ -446,6 +450,8 @@ class ViewBody(CellBody):
         self.plot_panel.viewChanged.connect(self.view_changed)
         w.body.addWidget(self.plot_slot)
         w.outputs = OutputArea(live=False)  # errors (and a saved image until run): the plot replaces it
+        w.outputs.source = lambda: w.cell.source
+        w.outputs.fixRequested.connect(lambda _text: w.actionRequested.emit(w.cell, "askfix"))
         w.body.addWidget(w.outputs)
         self._applying = False
         self._applied_view = None
@@ -456,10 +462,21 @@ class ViewBody(CellBody):
         c = self.cell
         # the plot replaces show()'s image, except for results saved in the file
         self.plot_slot.card.set_png(next((o.data for o in c.outputs if o.kind == "image" and o.view is not None), None))
+        # a show() that failed drew nothing: no empty plot card under the cell and no tab in the
+        # Plots panel, only the error (D117)
+        failed = c.state == "error"
+        if failed and not getattr(self, "_failed", False):
+            if self.plot_slot.docked:
+                self.plot_slot.place(False, show=False)   # out of the Plots panel
+            self.plot_slot.docked = None   # placed again when the cell runs
+        self._failed = failed
+        self.plot_slot.setVisible(not failed)
         self.w.outputs.set_outputs(c.outputs if c.state == "new" else [o for o in c.outputs if o.kind == "error"])
 
     def set_view_data(self, data, pipeline=None):
         """Give the plot the current frame and select what its ``show(...)`` names."""
+        if self.cell.state == "error":
+            return
         args = dict(self.cell.view or {})
         if args.get("panel") != self.plot_slot.args.get("panel"):   # panel= edited in the code
             self.plot_slot.args = args

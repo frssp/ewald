@@ -15,6 +15,21 @@ import time
 RUNNING, QUEUED = "running", "queued"
 
 
+def stopped_at(cells):
+    """Where a run of ``cells`` (in order) stopped at an error: ``(failed cell, the cells after
+    it that did not run)``, or None when it ran to its end or nothing was left to run."""
+    code = [c for c in cells if getattr(c, "kind", "code") != "markdown"]
+    for k, cell in enumerate(code):
+        if getattr(cell, "state", None) == "error":
+            count = getattr(cell, "count", None) or 0
+            left = code[k + 1:]
+            if left and all((getattr(c, "count", None) or 0) < count or getattr(c, "state", None) in ("new", "stale")
+                            for c in left):
+                return cell, left
+            return None
+    return None
+
+
 class RunState:
     """The cells of the current run: ``queued`` (still waiting, in order), ``now`` (the cell
     running now, or None between two cells) and ``started`` (``time.monotonic()`` when ``now``
@@ -26,10 +41,14 @@ class RunState:
         self.queued: list = []
         self.now = None
         self.started: float | None = None
+        self.cells: list = []
+        self.stopped = None   # (failed cell, cells left) when the last run stopped at an error
 
     def begin(self, cells=()):
         """A run of ``cells`` starts: all of them wait (text cells never run, so never wait)."""
         self.active = True
+        self.cells = list(cells)
+        self.stopped = None
         self.queued = [c for c in cells if getattr(c, "kind", "code") != "markdown"]
         self.now, self.started = None, None
 
@@ -44,8 +63,10 @@ class RunState:
             self.now, self.started = None, None
 
     def end(self):
-        """The run is over: nothing waits or runs."""
+        """The run is over: nothing waits or runs; ``stopped`` says whether an error ended it
+        with cells left."""
         self.active = False
+        self.stopped = stopped_at(self.cells) if len(self.cells) > 1 else None
         self.queued, self.now, self.started = [], None, None
 
     def phase(self, cell) -> str | None:

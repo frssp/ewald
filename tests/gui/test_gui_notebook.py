@@ -1271,6 +1271,10 @@ def test_long_cell_output_scrolls_and_the_rule_folds_it(app, monkeypatch):
     click(short.rule)
     assert not short.hidden
 
+    box = cells[3].outputs._widgets[-1]             # an error: its traceback is folded until asked for (D117)
+    assert cells[3].outputs.texts() == [] and box.trace.isHidden()
+    box.set_expanded(True)
+    pump()
     err = cells[3].outputs.texts()[0]
     bar = err.verticalScrollBar()
     if err.is_scrolled():
@@ -1329,7 +1333,11 @@ def test_cell_code_and_output_never_overlap(app):
         w.resize(420, 400)
         w.show()
         pump()
-        outs = w.outputs._widgets
+        box = w.outputs._widgets[1]   # the error: cause first, the traceback opened here (D117)
+        assert box.cause.toPlainText() == "ZeroDivisionError: division by zero"
+        box.set_expanded(True)
+        pump()
+        outs = [w.outputs._widgets[0], box.trace]
         assert [o.objectName() for o in outs] == ["cellText", "cellError"]
         assert all(isinstance(o, OutputText) for o in outs)
         assert all(QtGui.QFontInfo(t.font()).fixedPitch() for t in (w.editor, *outs))   # not the UI font
