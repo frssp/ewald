@@ -1606,6 +1606,16 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** (b) only the short names and "+N", the look unchanged; (c) leaving it.
 - **Landed:** public PR #PRNUM.
 
+### D120. Start screen: same layout, examples listed (2026-12-07)
+
+- **Decision:** the window before a file is open keeps its layout; the notebook side's welcome
+  text lists example files to open at once (with Recent above them once there are any), and the
+  empty structure view's chips are drawn dimmed. The owner picked "(b) 지금 배치 + 내용만 보강"
+  over the recommended single start page (item P5 of the 2026-12-07 UI/UX review).
+- **Alternatives:** (a) one start page that hides the empty structure view, chips, timeline
+  and console until a file is open (recommended, not picked); (c) leaving it.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

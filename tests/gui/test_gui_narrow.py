@@ -191,3 +191,24 @@ def test_panel_tabs_tell_tools_from_plots_and_fold_into_a_menu(app, pipe):
     assert bar.tabText(0) == "Python console" and group.overflow.isHidden()
     pix = group.head.grab()                                   # the custom painting runs
     assert not pix.isNull()
+
+
+def test_welcome_page_lists_examples_and_the_empty_view_is_dimmed(app):
+    """D120: something to open at once on a first start, and controls that do nothing yet look it."""
+    from ewald import examples
+    from ewald.gui.app import MainWindow
+    from ewald.gui.welcome import SHOWN_EXAMPLES
+
+    w = MainWindow()
+    w.show()
+    app.processEvents()
+    page = w.panel.welcome
+    links = [b for b in page.findChildren(QtWidgets.QToolButton, "welcomeRecent")]
+    names = [b.text() for b in links]
+    assert names[-SHOWN_EXAMPLES:] == [ex.file for ex in examples.EXAMPLES[:SHOWN_EXAMPLES]]
+    assert not w.viewport._viewbar.isEnabled() and not w.viewport._displaybar.isEnabled()
+    assert "QFrame#hudChip QToolButton:checked:disabled" in app.styleSheet()
+    opened = []
+    page.exampleRequested.connect(opened.append)
+    links[-1].click()                                         # opens it in this window
+    assert opened == [examples.EXAMPLES[SHOWN_EXAMPLES - 1].file] and w.viewport._viewbar.isEnabled()

@@ -10,6 +10,7 @@ from PySide6 import QtCore, QtWidgets
 from .palette import native_keys, native_text
 
 MAX_RECENT = 10
+SHOWN_EXAMPLES = 4   # listed on the page; "Open example" has all of them
 
 
 def recent_path():
@@ -90,6 +91,13 @@ class WelcomePage(QtWidgets.QWidget):
         self.recent_box.setSpacing(0)
         col.addLayout(self.recent_box)
         col.addSpacing(10)
+        # something to open at once on a first start, when there is nothing recent (D120)
+        col.addWidget(QtWidgets.QLabel("Examples", objectName="section"))
+        self.example_box = QtWidgets.QVBoxLayout()
+        self.example_box.setSpacing(0)
+        col.addLayout(self.example_box)
+        self._fill_example_rows()
+        col.addSpacing(10)
         col.addWidget(QtWidgets.QLabel(f"Drop files here to open them  ·  {native_keys('Ctrl+K')} for every command",
                                        objectName="muted", wordWrap=True))
         self.refresh()
@@ -103,6 +111,28 @@ class WelcomePage(QtWidgets.QWidget):
             act.setToolTip(ex.description)
             act.triggered.connect(lambda _=False, f=ex.file: self.exampleRequested.emit(f))
 
+    def _link_row(self, text: str, tip: str, note: str, clicked):
+        """One line of a list: a link and a muted note that clips when the page is narrow."""
+        row = QtWidgets.QWidget()
+        lay = QtWidgets.QHBoxLayout(row)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+        b = QtWidgets.QToolButton(text=text, objectName="welcomeRecent", toolTip=tip, autoRaise=True)
+        b.setCursor(QtCore.Qt.PointingHandCursor)
+        b.clicked.connect(clicked)
+        where = QtWidgets.QLabel(note, objectName="muted", toolTip=note)
+        where.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)   # long text clips
+        lay.addWidget(b)
+        lay.addWidget(where, 1)
+        return row
+
+    def _fill_example_rows(self):
+        from .. import examples
+
+        for ex in examples.EXAMPLES[:SHOWN_EXAMPLES]:
+            self.example_box.addWidget(self._link_row(ex.file, f"{ex.file} ({ex.format})", ex.description,
+                                                      lambda _=False, f=ex.file: self.exampleRequested.emit(f)))
+
     def refresh(self):
         """Re-read the recent files (shown each time the page appears)."""
         while self.recent_box.count():
@@ -113,21 +143,10 @@ class WelcomePage(QtWidgets.QWidget):
         self.recent_title.setVisible(bool(recent))
         home = os.path.expanduser("~")
         for path in recent:
-            row = QtWidgets.QWidget()
-            lay = QtWidgets.QHBoxLayout(row)
-            lay.setContentsMargins(0, 0, 0, 0)
-            lay.setSpacing(10)
-            b = QtWidgets.QToolButton(text=os.path.basename(path.rstrip("/")) or path, objectName="welcomeRecent",
-                                      toolTip=path, autoRaise=True)
-            b.setCursor(QtCore.Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, p=path: self.recentRequested.emit(p))
             folder = os.path.dirname(path)
             folder = "~" + folder[len(home):] if folder.startswith(home) else folder
-            where = QtWidgets.QLabel(folder, objectName="muted")
-            where.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)   # long paths clip
-            lay.addWidget(b)
-            lay.addWidget(where, 1)
-            self.recent_box.addWidget(row)
+            self.recent_box.addWidget(self._link_row(os.path.basename(path.rstrip("/")) or path, path, folder,
+                                                     lambda _=False, p=path: self.recentRequested.emit(p)))
 
     def showEvent(self, event):
         self.refresh()

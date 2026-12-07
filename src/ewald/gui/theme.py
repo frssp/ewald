@@ -275,7 +275,8 @@ QFrame#viewbar {{ background: {bg}; border-bottom: 1px solid {border}; }}
 QFrame#viewbar QToolButton {{ padding: 4px 6px; }}
 /* the view chips floating over the 3D view (D62) */
 QFrame#hudChip {{ background: {hud}; border: 1px solid {border}; border-radius: 8px; }}
-QFrame#hudChip:disabled {{ background: {hud}; }}
+QFrame#hudChip:disabled {{ background: {hud}; border-color: transparent; }}
+QFrame#hudChip QToolButton:disabled, QFrame#hudChip QComboBox:disabled {{ color: {muted}; background: transparent; }}
 QFrame#hudDivider {{ background: {border}; border: none; }}
 QFrame#hudChip QToolButton {{ padding: 3px 6px; border-radius: 6px; }}
 QToolButton#hudAxis {{ padding: 3px 5px; min-width: 12px; }}
@@ -286,6 +287,7 @@ QToolButton#hudAxisMenu {{ padding: 3px 6px; font-weight: 600; }}
 QToolButton#hudAxisMenu::menu-indicator {{ image: none; width: 0; }}
 QComboBox#hudCombo {{ min-height: 20px; padding: 1px 6px; }}
 QFrame#hudChip QToolButton:checked {{ color: {accent}; background: {accent_soft}; }}
+QFrame#hudChip QToolButton:checked:disabled {{ color: {muted}; background: transparent; }}
 QCheckBox {{ color: {text}; spacing: 6px; }}
 QCheckBox::indicator, QGroupBox::indicator, QTreeView::indicator, QTableView::indicator, QListView::indicator {{ width: 14px; height: 14px;
     border: 1.5px solid {muted}; border-radius: 4px; background: {bg}; }}
