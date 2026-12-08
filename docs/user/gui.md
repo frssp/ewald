@@ -550,8 +550,9 @@ on screen; a plot range linked to the viewport keeps following it either way.
 
 *Viewport renderer* picks the viewport itself. Auto uses VTK, except on an SSH-forwarded display
 (`ssh -X`), where it uses Legacy GL: OpenGL 1.x display lists drawn like VESTA, with the frame text
-above the view instead of on it, mesh spheres (points above 400,000 atoms) and no smooth edges or
-color bar. See [Troubleshooting the GUI](install.md#troubleshooting-the-gui). It takes effect at
+above the view instead of on it, mesh spheres (points above 400,000 atoms) and no smooth edges. Its
+legends and color bar cards are the same pictures as in the VTK view, and a click folds the cards
+there too. See [Troubleshooting the GUI](install.md#troubleshooting-the-gui). It takes effect at
 the next start; `EWALD_VIEWPORT=vtk|legacy-gl` overrides it.
 
 *Device* is where analysis runs, for the window and for the notebook's `pipe` alike. It is the

@@ -223,7 +223,7 @@ def items_bounds(items) -> tuple[float, float, float, float]:
             xs += list(p[:, 0])
             ys += list(p[:, 1])
         elif isinstance(it, Text):
-            w, h = _text_width(it.text, it.size or 10), 1.3 * (it.size or 10)
+            w, h = _text_width(it.text, it.size or 10, it.bold), 1.3 * (it.size or 10)
             x0 = it.x - {"l": 0, "m": w / 2, "r": w}[it.anchor[0]]
             y0 = it.y - {"t": 0, "m": h / 2, "b": h}[it.anchor[1]]
             xs += [x0, x0 + w]
