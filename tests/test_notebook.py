@@ -664,6 +664,24 @@ def test_interrupt_stops_a_cell_running_on_another_thread():
 
 
 # ---------------------------------------------------------------- IPython cells (ewald.shell)
+def test_closed_notebook_frees_its_shell_and_namespace():
+    """IPython's atexit registration kept every shell (and the notebook's data) alive until the
+    process ended, then cleared and gc-collected each one at exit; a dropped notebook frees both."""
+    import gc
+    import weakref
+
+    class Big:
+        pass
+
+    nb = Notebook([Cell("x = 6 * 7\nx")])
+    nb.run_all()
+    nb.namespace["big"] = Big()
+    data, shell = weakref.ref(nb.namespace["big"]), weakref.ref(nb.shell)
+    del nb
+    gc.collect()
+    assert data() is None and shell() is None
+
+
 def test_cells_run_in_ipython(capsys):
     """Cells are IPython cells: magics, display(), rich reprs, _ / Out[n], ';' and IPython's
     tracebacks, without touching __main__, the builtins or sys.stdout of this process."""

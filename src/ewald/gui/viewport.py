@@ -516,7 +516,8 @@ class Viewport(HudMixin, QtWidgets.QWidget):
 
     playing = False
     _play_coarse = None
-    _scene_actors: set = frozenset()   # the actors the last redraw's scene added (removed by the next one)
+    _redraw_actors: set = frozenset()  # every actor the last redraw added (removed by the next one)
+    _axes_actors: set = frozenset()    # the orientation axes: kept until the background flips
 
     def set_playing(self, playing: bool):
         """The timeline plays: frames keep the level of detail the first one got and are not
@@ -670,15 +671,14 @@ class Viewport(HudMixin, QtWidgets.QWidget):
         p = self.plotter
         self._refine_timer.stop()
         self._lod_cloud = None
-        stale = [n for n in p.actors if n.startswith(("surface:", "surface-edges:", "vectors:", "visual:", "bonds:", "_legend"))]
-        # every actor the last scene added, also the parts a layer splits into (a tube's round caps
-        # "trajectories:caps", one actor per radius, flat outlines): left behind, they stayed on screen
-        # under the new scene, as dots, until the window closed
-        stale += [n for n in self._scene_actors if n in p.actors]
-        for name in ("atoms", "atoms:glass", "atoms_lod", "bonds", "cell", "trajectories", "_legend", "_type_legend",
-                     "_overlay", "_labels-labels", "measurements", "_measurements-labels", *stale):
+        # every actor the last redraw added: the scene with the parts a layer splits into (a tube's round
+        # caps "trajectories:caps", one actor per radius, flat outlines; left behind, they stayed on screen
+        # under the new scene, as dots, until the window closed) and the overlays (legends, caption,
+        # labels, measurement values). No list of names to keep in step; the level-of-detail cloud of a
+        # rotation is the one actor added between redraws.
+        for name in ["atoms_lod", *(n for n in self._redraw_actors if n in p.actors)]:
             p.remove_actor(name, render=False)
-        self._scene_actors = set()
+        self._redraw_actors = set()
         for title in list(p.scalar_bars.keys()):
             p.remove_scalar_bar(title, render=False)
         self._show_empty(self.data is None)
@@ -714,7 +714,6 @@ class Viewport(HudMixin, QtWidgets.QWidget):
                     scene.bonds, scene.vectors = None, {}
         before = set(p.actors)
         drawn = build_scene(p, scene, mesh_limit=self.mesh_limit, scene=built, **kw)
-        self._scene_actors = set(p.actors) - before
         self._limit_bonds(p)
         # boundary and replicated images are hovered through the drawn spheres (each knows its real atom)
         atoms = drawn["atoms"].primitive if ("boundary" in kw or "replicate" in kw) and not coarse and "atoms" in drawn else None
@@ -736,12 +735,15 @@ class Viewport(HudMixin, QtWidgets.QWidget):
             setup_camera(p, self.data, self.initial_view, self.ortho)
             self._first = False
         if self.show_axes and getattr(self, "_axes", None) != dark:  # new, or the background flipped
+            axes_before = set(p.actors)
             p.add_axes(color="#E7E9EC" if dark else "black", line_width=2)
             self._axes = dark
+            self._axes_actors = set(p.actors) - axes_before
         if labels and not coarse:
             self._draw_labels(labels, dark)
         if kw.get("measurements") and not coarse:
             self._draw_measurements(kw["measurements"])
+        self._redraw_actors = set(p.actors) - before - self._axes_actors
         self._draw_picks()
         self.coarse = coarse
         if coarse:
@@ -762,7 +764,7 @@ class Viewport(HudMixin, QtWidgets.QWidget):
         View › Redraw from scratch, for a view that keeps showing something stale."""
         self._prebuilt = collections.deque(maxlen=2)
         self._lod_cloud = None
-        self._scene_actors = frozenset()
+        self._redraw_actors = frozenset()
         if self._plotter is None:
             return
         p = self.plotter

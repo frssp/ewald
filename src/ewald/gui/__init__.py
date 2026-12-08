@@ -265,10 +265,15 @@ def use_software_gl_if_needed(backend: str) -> str | None:
     from PySide6 import QtCore
 
     QtCore.QCoreApplication.setAttribute(QtCore.Qt.AA_UseSoftwareOpenGL)
+    # VTK's offscreen pictures (the OpenGL renderer, snapshots, notebook frame pictures) don't go
+    # through Qt and would still meet the system's OpenGL 1.1: they are ray traced instead, here
+    # and in kernels started from this process (render.opengl_available)
+    os.environ.setdefault("EWALD_OPENGL", "0")
     version, renderer = windows_opengl()
     found = f"OpenGL {version[0]}.{version[1]} ({renderer})" if version else f"no OpenGL ({renderer})"
     note = (f"ewald-gui: the display driver offers {found}, and the 3D view needs OpenGL "
-            f"{VTK_MIN_GL[0]}.{VTK_MIN_GL[1]}; using the OpenGL 1.x viewport with software rendering. "
+            f"{VTK_MIN_GL[0]}.{VTK_MIN_GL[1]}; using the OpenGL 1.x viewport with software rendering, "
+            "and pictures are ray traced. "
             "A GPU driver from the vendor (or Remote Desktop with GPU acceleration) gives the full view.")
     print(note, file=sys.stderr)
     return note

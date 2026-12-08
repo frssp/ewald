@@ -1059,7 +1059,8 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   console sharing the notebook's namespace; in the frozen Windows app and EWALD.app too, where
   `!pip` has no Python at `sys.executable`.
 - Windows checks of 2026-10-23: the OpenGL check in a VM and a Remote Desktop session without
-  GPU (the Legacy GL viewport with `opengl32sw.dll` should come up, with the note on stderr);
+  GPU (the Legacy GL viewport with `opengl32sw.dll` should come up, with the note on stderr, and
+  pictures should be ray traced);
   saving a notebook open in Notepad++ or synced by OneDrive (the message names the program), and
   opening one PowerShell holds without sharing (the Open failed message should name PowerShell; it
   showed a bare "[Errno 13] Permission denied" on 2026-11-03); the
@@ -1156,18 +1157,16 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   `gui/remote_dialog.py` (80%). macOS-only `gui/macos.py` is tested on a Mac only.
 Portability ([Windows, macOS and Linux](developer/portability.md), audit of 2026-10-21):
 
-- Windows without OpenGL 3.2 gets the Legacy GL viewport with Qt's software OpenGL, but VTK's
-  offscreen pictures (OpenGL renderer, `snapshot`, the notebook's frame pictures when they use
-  OpenGL) still go to the system OpenGL 1.1 there; fall back to the ray tracer in that case.
+- Windows without OpenGL 3.2: a view cell or session that names `renderer="opengl"` explicitly
+  raises there (with the reason) rather than falling back to the ray tracer.
 
 Left from the 2026-10-19 review (minimum image, element masses, color parsing and the
 dark-background test are shared now; `gui/app.py` and `gui/preferences.py` are split into
 mixins and helper modules):
 
 - Implicit state machines left from the 2026-11-10 audit (the bugs found were fixed in #147;
-  `Cell.state` is the `CellState` enum and the AI's `list_cells` sees the run phase): overlay actors (caption, labels,
-  measurements, `atoms_lod`) are still removed by a hard-coded name list in `Viewport.redraw`,
-  unlike the scene's own actors; the Legacy GL viewport keeps its own copy of the level-of-detail
+  `Cell.state` is the `CellState` enum and the AI's `list_cells` sees the run phase; a redraw removes
+  every actor the last one added, overlays included, without a name list): the Legacy GL viewport keeps its own copy of the level-of-detail
   state; depth peeling stays on for the session once a transparent surface was drawn. Candidates
   for explicit enums with transition tests: notebook run, chat turn, pip job.
 - Names left from the Ask AI rename: `MainWindow.ask_claude` (and the tests calling it) and the
