@@ -10,6 +10,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- The Legacy GL viewport (`ssh -X`) draws atom labels, the values of kept measurements and a
+  profile's see-through plane and slab, as the VTK view does.
 - The Legacy GL viewport (`ssh -X`) shows the particle type legend (D127), the color bar cards
   (a click folds them) and the structure type swatches, the same pictures the VTK view draws,
   sent once as `glDrawPixels` display lists.

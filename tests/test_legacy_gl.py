@@ -68,6 +68,10 @@ def test_camera_fit_and_pick_ray_through_screen_center(parallel):
     clip = corners @ (proj.T @ view.T).T
     ndc = clip[:, :3] / clip[:, 3:]
     assert np.abs(ndc).max() <= 1
+    # labels are placed where the same matrices put a point: the focal point at the window's center
+    xy, ok = legacy_gl.LegacyRenderer.project([cam.focal_point, cam.position], proj, view, 200, 150)
+    np.testing.assert_allclose(xy[0], [100, 75], atol=1e-6)
+    assert ok.tolist() == [True, False]   # the camera's own position is not in front of it
     state = camera_state(p)  # sessions and the render page see a PyVista-like plotter
     q = CameraPlotter()
     apply_camera_state(q, state)

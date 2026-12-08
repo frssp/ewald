@@ -256,6 +256,9 @@ class LegacyRenderer:
         self._glass: list[int] = []      # transparent display lists, drawn last
         self._overlay: list[int] = []    # picks / measurements, drawn without depth test
         self._images: list[tuple] = []   # 2D cards (legends, color bars): (list, w, h, corner, dx, dy)
+        self._labels = None              # pictures at 3D points: (points, picture per point, sizes)
+        self._label_lists: list[int] = []
+        self._marks: list[int] = []      # see-through plane and slab of a profile, drawn with the glass
         self._line_width: dict = {}      # line lists: ("pixels", Lines.width) or ("world", Angstrom), set per draw
         self._unit: dict = {}
         self.centers = np.zeros((0, 3))  # for picking: sphere centers, radii and particle indices
@@ -592,13 +595,79 @@ class LegacyRenderer:
             gl.glEndList()
             self._images.append((n, w, h, corner, float(dx), float(dy)))
 
+    def set_labels(self, points=None, keys=None, pictures=None):
+        """Pictures centered at 3D ``points`` (atom labels, measurement values), drawn over everything:
+        ``keys`` names each point's picture in ``pictures`` ({key: (H, W, 4) uint8}), so a label shared
+        by many atoms ("O") is one display list."""
+        gl = self.gl
+        for n in self._label_lists:
+            gl.glDeleteLists(n, 1)
+        self._label_lists, self._labels = [], None
+        if points is None or not len(points):
+            return
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        lists, sizes = {}, {}
+        for key, rgba in pictures.items():
+            img = np.ascontiguousarray(np.asarray(rgba, np.uint8)[::-1])
+            n = gl.glGenLists(1)
+            gl.glNewList(n, GL_COMPILE)
+            gl.glDrawPixels(img.shape[1], img.shape[0], GL_RGBA, GL_UNSIGNED_BYTE, _ptr(img))
+            gl.glEndList()
+            self._label_lists.append(n)
+            lists[key], sizes[key] = n, (img.shape[1], img.shape[0])
+        self._labels = (np.asarray(points, float).reshape(-1, 3), [lists[k] for k in keys],
+                        np.array([sizes[k] for k in keys], float).reshape(-1, 2))
+
+    @staticmethod
+    def project(points, proj, view, width, height):
+        """Window positions (origin bottom left) of world ``points`` and which are in front of the
+        camera, inside the clipping range; ``proj``/``view`` as :meth:`CameraPlotter.matrices` gives them."""
+        m = np.asarray(proj, float).reshape(4, 4).T @ np.asarray(view, float).reshape(4, 4).T
+        p = np.asarray(points, float).reshape(-1, 3)
+        clip = np.hstack([p, np.ones((len(p), 1))]) @ m.T
+        w = clip[:, 3]
+        ok = w > 1e-12
+        ndc = clip[:, :3] / np.where(ok, w, 1.0)[:, None]
+        ok &= (np.abs(ndc[:, 2]) <= 1.0)
+        xy = np.column_stack([(ndc[:, 0] + 1) * 0.5 * width, (ndc[:, 1] + 1) * 0.5 * height])
+        return xy, ok
+
+    def set_marks(self, plane=None, slab=None, rgb=(1.0, 0.75, 0.2)):
+        """The see-through plane at a profile position (4 x 3 corners) and the slab of its selected
+        range (8 x 3 corners: bottom face, then top face), as the VTK view draws them."""
+        gl = self.gl
+        self._free(self._marks)
+        self._marks = []
+        if plane is None and slab is None:
+            return
+        self._new_list(self._marks)
+        gl.glDisable(GL_LIGHTING)
+        for corners, alpha, faces, edges in (
+                (plane, 0.25, [[0, 1, 2], [0, 2, 3]], [0, 1, 1, 2, 2, 3, 3, 0]),
+                (slab, 0.15, [[a, b, c] for f in ([0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5],
+                                                  [2, 3, 7, 6], [3, 0, 4, 7]) for a, b, c in ((f[0], f[1], f[2]),
+                                                                                         (f[0], f[2], f[3]))],
+                 [0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7])):
+            if corners is None:
+                continue
+            c = np.asarray(corners, float).reshape(-1, 3)
+            gl.glColor4d(rgb[0], rgb[1], rgb[2], alpha)
+            self._draw_arrays(c, faces)
+            gl.glColor4d(rgb[0], rgb[1], rgb[2], 1.0)
+            gl.glLineWidth(1.5)
+            self._draw_arrays(c, edges, mode=GL_LINES)
+        gl.glEnable(GL_LIGHTING)
+        gl.glEndList()
+
     @staticmethod
     def image_origin(corner, dx, dy, h, width, height) -> tuple[float, float]:
         """Window position (origin bottom left, as OpenGL counts) of an image's bottom-left pixel."""
         left = width + dx if corner == "tr" else dx
         return float(round(left)), float(round(height - dy - h))
 
-    def _draw_images(self, width, height):
+    def _draw_images(self, width, height, labels=None):
+        """The 2D cards, and the label pictures at their window positions ``labels`` ((N, 2), origin
+        bottom left, None for those behind the camera)."""
         gl = self.gl
         gl.glDisable(GL_DEPTH_TEST)
         gl.glDisable(GL_LIGHTING)
@@ -607,12 +676,19 @@ class LegacyRenderer:
         gl.glLoadIdentity()
         gl.glMatrixMode(GL_MODELVIEW)
         gl.glLoadIdentity()
+        places = []
+        if labels is not None:
+            pts, ns, sizes = self._labels
+            xy, ok = labels
+            for i in np.flatnonzero(ok):
+                places.append((ns[i], round(xy[i, 0] - sizes[i, 0] / 2), round(xy[i, 1] - sizes[i, 1] / 2)))
         for n, w, h, corner, dx, dy in self._images:
-            x, y = self.image_origin(corner, dx, dy, h, width, height)
+            places.append((n, *self.image_origin(corner, dx, dy, h, width, height)))
+        for n, x, y in places:
             # a raster position outside the view would be invalid and draw nothing: start at the
             # bottom-left corner, which always is inside, and move by an empty bitmap (OpenGL 1.0)
             gl.glRasterPos2d(-1.0, -1.0)
-            gl.glBitmap(0, 0, 0.0, 0.0, x, y, None)
+            gl.glBitmap(0, 0, 0.0, 0.0, float(x), float(y), None)
             gl.glCallList(n)
         gl.glDisable(GL_BLEND)
         gl.glEnable(GL_LIGHTING)
@@ -684,10 +760,10 @@ class LegacyRenderer:
                 gl.glDisable(GL_BLEND)
                 continue
             gl.glCallList(n)
-        if self._glass:
+        if self._glass or self._marks:
             gl.glEnable(GL_BLEND)
             gl.glDepthMask(0)
-            for n in self._glass:
+            for n in self._glass + self._marks:
                 gl.glCallList(n)
             gl.glDepthMask(1)
             gl.glDisable(GL_BLEND)
@@ -698,8 +774,9 @@ class LegacyRenderer:
             gl.glEnable(GL_DEPTH_TEST)
         if axes:
             self._draw_axes(view, width, height)
-        if self._images:
-            self._draw_images(width, height)
+        labels = None if self._labels is None else self.project(self._labels[0], proj, view, width, height)
+        if self._images or labels is not None:
+            self._draw_images(width, height, labels)
 
     def _draw_axes(self, view, width, height):
         """x/y/z triad (red/green/blue) in the lower-left corner, rotated with the view."""
