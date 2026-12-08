@@ -43,6 +43,127 @@ def fuzzy_score(query: str, text: str):
     return score
 
 
+def match_positions(query: str, text: str) -> list[int]:
+    """The characters of ``text`` that :func:`fuzzy_score` matched to ``query``, to draw them
+    highlighted: the contiguous run, the initials of the words, or the subsequence."""
+    q, t = query.lower(), text.lower()
+    if not q:
+        return []
+    if q in t:
+        start = t.index(q)
+        return list(range(start, start + len(q)))
+    starts = [m.start() for m in re.finditer(r"[a-z0-9]+", t)]
+    initials = "".join(t[i] for i in starts)
+    if len(q) > 1 and q in initials:
+        k = initials.index(q)
+        return starts[k:k + len(q)]
+    out, pos = [], 0
+    for ch in q:
+        found = t.find(ch, pos)
+        if found < 0:
+            return []
+        out.append(found)
+        pos = found + 1
+    return out
+
+
+STEP_PATHS = ("Insert › Step", "Insert › Quick analysis")   # what the palette lists under "Steps"
+ROW_HEIGHT = 30
+LABEL, WHERE, KEYS, HEADER = (QtCore.Qt.UserRole + k for k in range(1, 5))
+
+
+def split_where(where: str) -> tuple[str, str]:
+    """``'View   F5'`` (a menu path and the shortcut :func:`menu_entries` put after it) as
+    ``('View', 'F5')``."""
+    path, _, keys = where.partition("   ")
+    return path.strip(), keys.strip()
+
+
+class PaletteDelegate(QtWidgets.QStyledItemDelegate):
+    """One palette row: the name with the typed letters in the accent color, the menu path in
+    muted text at the right, the shortcut as a key cap; group headers in small capitals."""
+
+    def __init__(self, palette, parent=None):
+        super().__init__(parent)
+        self.palette = palette
+
+    def sizeHint(self, option, index):
+        h = 26 if index.data(HEADER) else ROW_HEIGHT
+        return QtCore.QSize(option.rect.width(), h)
+
+    def paint(self, p, option, index):
+        from .theme import TOKENS
+
+        p.save()
+        p.setRenderHint(QtGui.QPainter.Antialiasing)
+        r = option.rect
+        font = QtGui.QFont(option.font)
+        if index.data(HEADER):
+            if font.pointSizeF() > 0:
+                font.setPointSizeF(font.pointSizeF() * 0.85)
+            else:
+                font.setPixelSize(max(8, int(font.pixelSize() * 0.85)))
+            font.setLetterSpacing(QtGui.QFont.PercentageSpacing, 108)
+            p.setFont(font)
+            p.setPen(QtGui.QColor(TOKENS["muted"]))
+            p.drawText(r.adjusted(10, 6, -10, 0), QtCore.Qt.AlignLeft | QtCore.Qt.AlignVCenter,
+                       index.data(QtCore.Qt.DisplayRole).upper())
+            p.restore()
+            return
+        if option.state & QtWidgets.QStyle.State_Selected:
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(QtGui.QColor(TOKENS["accent_soft"]))
+            p.drawRoundedRect(QtCore.QRectF(r).adjusted(2, 1, -2, -1), 5, 5)
+        elif option.state & QtWidgets.QStyle.State_MouseOver:
+            p.setPen(QtCore.Qt.NoPen)
+            p.setBrush(QtGui.QColor(TOKENS["hover"]))
+            p.drawRoundedRect(QtCore.QRectF(r).adjusted(2, 1, -2, -1), 5, 5)
+        fm = QtGui.QFontMetrics(font)
+        right = r.right() - 10
+        keys = index.data(KEYS) or ""
+        if keys:   # the shortcut in a key cap
+            w = fm.horizontalAdvance(keys) + 12
+            cap = QtCore.QRectF(right - w, r.center().y() - fm.height() / 2 - 2, w, fm.height() + 4)
+            p.setPen(QtGui.QPen(QtGui.QColor(TOKENS["border"]), 1))
+            p.setBrush(QtCore.Qt.NoBrush)
+            p.drawRoundedRect(cap, 4, 4)
+            p.setFont(font)
+            p.setPen(QtGui.QColor(TOKENS["muted"]))
+            p.drawText(cap, QtCore.Qt.AlignCenter, keys)
+            right = int(cap.left()) - 8
+        label = index.data(LABEL) or ""
+        hits = set(match_positions(self.palette.edit.text(), label))
+        bold = QtGui.QFont(font)
+        bold.setWeight(QtGui.QFont.DemiBold)
+        fmb = QtGui.QFontMetrics(bold)
+        widths = [(fmb if i in hits else fm).horizontalAdvance(ch) for i, ch in enumerate(label)]
+        label_w = min(sum(widths), int((right - r.left() - 20) * 0.7))
+        where = index.data(WHERE) or ""
+        if where:
+            p.setFont(font)
+            p.setPen(QtGui.QColor(TOKENS["muted"]))
+            room = right - (r.left() + 10 + label_w + 24)
+            text = fm.elidedText(where, QtCore.Qt.ElideLeft, max(0, room))
+            p.drawText(QtCore.QRect(right - fm.horizontalAdvance(text), r.top(), fm.horizontalAdvance(text), r.height()),
+                       QtCore.Qt.AlignVCenter, text)
+        x, limit = r.left() + 10, r.left() + 10 + label_w
+        text_color, accent = QtGui.QColor(TOKENS["text"]), QtGui.QColor(TOKENS["accent"])
+        fits = sum(widths) <= label_w
+        ell = fm.horizontalAdvance("…")
+        for i, ch in enumerate(label):
+            if not fits and x + widths[i] > limit - ell:   # no room left: an ellipsis ends the name
+                p.setFont(font)
+                p.setPen(text_color)
+                p.drawText(QtCore.QRect(x, r.top(), ell + 2, r.height()), QtCore.Qt.AlignVCenter, "…")
+                break
+            hit = i in hits
+            p.setFont(bold if hit else font)
+            p.setPen(accent if hit else text_color)
+            p.drawText(QtCore.QRect(x, r.top(), widths[i] + 2, r.height()), QtCore.Qt.AlignVCenter, ch)
+            x += widths[i]
+        p.restore()
+
+
 RECENT: list[str] = []   # labels run from the palette, newest first (kept for the session)
 MAX_RECENT = 8
 
@@ -53,12 +174,18 @@ class CommandPalette(QtWidgets.QDialog):
     def __init__(self, entries, parent=None, placeholder="Search commands and steps…"):
         """``entries``: list of (label, kind, callable)."""
         super().__init__(parent, QtCore.Qt.Popup | QtCore.Qt.FramelessWindowHint)
+        self.setObjectName("commandPalette")
         self.entries = entries
         self.setMinimumWidth(self.WIDTH)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(6)
         self.edit = QtWidgets.QLineEdit(placeholderText=placeholder)
-        self.list = QtWidgets.QListWidget()
+        self.list = QtWidgets.QListWidget(objectName="paletteList")
+        self.list.setItemDelegate(PaletteDelegate(self, self.list))
+        self.list.setMouseTracking(True)
+        self.list.setUniformItemSizes(False)
+        self.list.setMinimumHeight(10 * ROW_HEIGHT)
         lay.addWidget(self.edit)
         lay.addWidget(self.list)
         self.edit.textChanged.connect(self._filter)
@@ -80,8 +207,12 @@ class CommandPalette(QtWidgets.QDialog):
 
     def eventFilter(self, obj, event):
         if event.type() == QtCore.QEvent.KeyPress and event.key() in (QtCore.Qt.Key_Down, QtCore.Qt.Key_Up):
-            row = self.list.currentRow() + (1 if event.key() == QtCore.Qt.Key_Down else -1)
-            self.list.setCurrentRow(max(0, min(self.list.count() - 1, row)))
+            step = 1 if event.key() == QtCore.Qt.Key_Down else -1
+            row = self.list.currentRow() + step
+            while 0 <= row < self.list.count() and self.list.item(row).data(HEADER):   # headers are skipped
+                row += step
+            if 0 <= row < self.list.count():
+                self.list.setCurrentRow(row)
             return True
         return super().eventFilter(obj, event)
 
@@ -94,16 +225,33 @@ class CommandPalette(QtWidgets.QDialog):
             order = sorted(range(len(self.entries)), key=lambda i: rank.get(self.entries[i][0], len(rank)))
             scored = [(0, i) for i in order]
         self.list.clear()
-        for _, i in scored[:40]:
-            label, kind, _fn = self.entries[i]
-            it = QtWidgets.QListWidgetItem(f"{label}    ·  {kind}")
-            it.setData(QtCore.Qt.UserRole, i)
-            self.list.addItem(it)
-        self.list.setCurrentRow(0)
+        shown = [i for _, i in scored[:40]]
+        steps = [i for i in shown if split_where(self.entries[i][1])[0].startswith(STEP_PATHS)]
+        groups = [("Steps", steps), ("Commands", [i for i in shown if i not in steps])]
+        if not text or not all(g for _, g in groups):   # one kind, or nothing typed: one plain list
+            groups = [("", shown)]
+        for title, members in groups:
+            if title:
+                head = QtWidgets.QListWidgetItem(title)
+                head.setData(HEADER, True)
+                head.setFlags(QtCore.Qt.NoItemFlags)
+                self.list.addItem(head)
+            for i in members:
+                label, kind, _fn = self.entries[i]
+                where, keys = split_where(kind)
+                it = QtWidgets.QListWidgetItem(label)
+                it.setToolTip(f"{label}  ·  {kind}")
+                it.setData(QtCore.Qt.UserRole, i)
+                it.setData(LABEL, label)
+                it.setData(WHERE, where)
+                it.setData(KEYS, keys)
+                self.list.addItem(it)
+        first = next((k for k in range(self.list.count()) if not self.list.item(k).data(HEADER)), -1)
+        self.list.setCurrentRow(first)
 
     def _run(self):
         it = self.list.currentItem()
-        if it is None:
+        if it is None or it.data(HEADER):
             return
         self.accept()
         label, _kind, fn = self.entries[it.data(QtCore.Qt.UserRole)]
