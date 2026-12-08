@@ -1604,7 +1604,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   "(a) Mockup대로" from a comparison of the real capture with the mockup (item P4 of the
   2026-12-07 UI/UX review: tools and plots looked the same, and a narrow group cut the names).
 - **Alternatives:** (b) only the short names and "+N", the look unchanged; (c) leaving it.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #190.
 
 ### D120. Start screen: same layout, examples listed (2026-12-07)
 
@@ -1614,7 +1614,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   over the recommended single start page (item P5 of the 2026-12-07 UI/UX review).
 - **Alternatives:** (a) one start page that hides the empty structure view, chips, timeline
   and console until a file is open (recommended, not picked); (c) leaving it.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #190.
 
 ## Adding an entry
 
