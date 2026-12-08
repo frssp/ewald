@@ -1559,6 +1559,42 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   usually fixed by the model at once, so C would read as an alarm on an answer that succeeded.
 - **Landed:** public PR #187.
 
+### D116. Narrow windows: keep the three columns, the center gives way first (2026-12-07)
+
+- **Decision:** the window keeps its three columns (AI chat, notebook, structure view) and
+  their minimum widths shrink so that the window fits a 1280 px wide screen with all three
+  open (it needed 1459 px, more than a 2560 px screen at 200 % scaling): tool rows fold their
+  least needed controls (the timeline's speed, stride and loop go behind a "more" button), the
+  structure view gives way first, and the side bars close with VS Code's keys (Ctrl+B the
+  notebook, Ctrl+Alt+B or Ctrl+J the AI chat). The owner asked how other applications handle
+  it ("보통 다른데선 어떻게해? 예를 들면 vscode?") and, shown VS Code's way, answered "그렇게해".
+- **Alternatives:** (a) the AI chat as a tab of the notebook side bar below a window width;
+  (b) the AI chat floating over the structure view in a narrow window.
+- **Landed:** public PR #189.
+
+### D117. A failed cell says the cause first (2026-12-07)
+
+- **Decision:** under a failed cell the exception line and the cell's own line come first, the
+  traceback is folded behind "Traceback (N lines)" with Copy and "Ask AI to fix" beside it, a
+  run that stops says "Run stopped at cell N. M cells below did not run." with "Run from here",
+  and a `show()` that failed leaves no plot card or Plots tab. The owner picked "Mockup대로"
+  from a comparison of the real capture with the mockup in Graphite and Paper (item P2 of the
+  2026-12-07 UI/UX review: the whole traceback was red with the cause on its last line, and
+  nothing said that Run all had stopped).
+- **Alternatives:** only the "Run stopped" note with the traceback as it was; leaving it.
+- **Landed:** public PR #189.
+
+### D118. A step cell shows only the arguments you wrote (2026-12-07)
+
+- **Decision:** a run step cell lists the arguments that differ from the modifier's defaults
+  and counts the rest ("time_per_frame=0.01 · 10 defaults", all of them in the tooltip), and
+  shows what the step did as chips that wrap, with the small plot under them. The owner picked
+  "(a) 쓴 인자만 + 결과 chip" from a comparison of the real capture with the mockup (item P3 of
+  the 2026-12-07 UI/UX review: every default was listed, and the result text was cut off).
+  Steps stay Python only (D83): arguments are still edited in the cell's code.
+- **Alternatives:** (b) the cell's code line with the chips; (c) only fixing the cut-off text.
+- **Landed:** public PR #189.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

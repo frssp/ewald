@@ -823,7 +823,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 
 - Notebook workspace (`Ctrl+1`)
 - Render workspace (`Ctrl+2`)
-- Notebook
+- Notebook (`Ctrl+B`)
 - AI chat (`Ctrl+J`)
 - Workflows
 - OPTIMADE

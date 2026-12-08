@@ -146,6 +146,7 @@ QMainWindow::separator:horizontal:hover, QSplitter::handle:vertical:hover {{
 QMenuBar {{ background: {bg}; color: {secondary}; }}
 QMenuBar::item:selected, QMenu::item:selected {{ background: {raised}; color: {text}; }}
 QMenu {{ background: {raised}; border: 1px solid {border}; padding: 4px; }}
+QFrame#foldPopup {{ background: {raised}; border: 1px solid {border}; border-radius: 6px; }}
 QMenu::separator {{ height: 1px; background: {border}; margin: 4px 8px; }}
 QMenu::item:disabled {{ color: {muted}; }}
 QToolBar {{ background: {bg}; border: none; border-bottom: 1px solid {border}; spacing: 4px; padding: 4px 6px; }}
@@ -394,6 +395,13 @@ QFrame#cellDropLine {{ background: {accent}; border-radius: 1px; }}
 QFrame#cell[current="true"] QLabel#cellCounter {{ color: {accent}; }}
 QPlainTextEdit#cellEditor {{ background: {panel}; border: none; border-radius: 6px; padding: 4px 6px; }}
 QFrame#cell[state="stale"] QPlainTextEdit#cellEditor {{ background: {raised}; }}
+QFrame#runStopped {{ border: 1px solid {error}; border-radius: 6px; background: {error_soft}; }}
+QLabel#runStoppedText {{ color: {text}; }}
+QFrame#cellErrorBox {{ border: none; border-left: 3px solid {error}; }}
+QPlainTextEdit#cellErrorCause {{ color: {error}; font-weight: 600; background: transparent; border: none; }}
+QPlainTextEdit#cellErrorLine {{ color: {secondary}; background: transparent; border: none; }}
+QToolButton#cellErrorButton {{ padding: 3px 10px; border: 1px solid {border}; border-radius: 6px; background: {raised}; }}
+QToolButton#cellErrorButton:hover {{ border-color: {accent}; }}
 QLabel#cellError {{ color: {error}; border-left: 3px solid {error}; padding: 2px 8px; }}
 QLabel#cellValue, QLabel#cellText {{ color: {secondary}; }}
 QPlainTextEdit#cellText, QPlainTextEdit#cellValue, QPlainTextEdit#cellError {{ background: transparent; border: none;
@@ -409,7 +417,9 @@ QFrame#cell[selected="true"] {{ background: {accent_soft}; }}
 QFrame#cell[flash="true"] {{ background: {accent_soft}; border-color: {accent}; }}
 QLabel#cellTitle, QLabel#stepTitle {{ font-weight: 600; font-size: 14px; }}
 QLabel#stepBadge {{ background: {data_soft}; color: {data}; border-radius: 4px; padding: 1px 6px; font-size: 11px; }}
-QLabel#stepSummary {{ color: {secondary}; }}
+QPlainTextEdit#stepSummary {{ color: {secondary}; background: transparent; border: none; padding: 0; }}
+QPlainTextEdit#stepError {{ color: {error}; background: transparent; border: none; padding: 0; }}
+QLabel#stepChip {{ color: {text}; background: {raised}; border: 1px solid {border}; border-radius: 9px; padding: 1px 8px; }}
 QLabel#stepResult {{ color: {text}; }}
 QLabel#stepError {{ color: {error}; }}
 QToolButton#segment {{ background: {panel}; color: {muted}; border: none; border-radius: 5px; padding: 3px 10px;

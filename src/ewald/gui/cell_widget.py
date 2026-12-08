@@ -153,6 +153,24 @@ class CellWidget(QtWidgets.QFrame):
         self.folded_label.setToolTip("Collapsed: click the chevron or double-click to expand")
         right.addWidget(self.content)
         right.addWidget(self.folded_label)
+        # "Run stopped at cell 3. 3 cells below did not run." under the cell a run stopped at (D117)
+        self.stop_strip = QtWidgets.QFrame(objectName="runStopped")
+        strip = QtWidgets.QHBoxLayout(self.stop_strip)
+        strip.setContentsMargins(8, 4, 4, 4)
+        mark = QtWidgets.QLabel(objectName="runStoppedMark")
+        mark.setPixmap(icon("stop", TOKENS["error"]).pixmap(12, 12))
+        # no word wrap: a wrapping label makes the whole card's height follow its width, and the
+        # card then ignored outputs that grew (an opened traceback)
+        self.stop_label = QtWidgets.QLabel(objectName="runStoppedText")
+        self.stop_label.setMinimumWidth(0)
+        self.stop_label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
+        self.stop_button = QtWidgets.QPushButton("Run from here", toolTip="Run this cell and the cells below it")
+        self.stop_button.clicked.connect(lambda: self.actionRequested.emit(self.cell, "below"))
+        strip.addWidget(mark)
+        strip.addWidget(self.stop_label, 1)
+        strip.addWidget(self.stop_button)
+        self.stop_strip.hide()
+        right.addWidget(self.stop_strip)
         outer.addLayout(right, 1)
         self.tools = QtWidgets.QWidget(objectName="cellTools")
         tools = QtWidgets.QHBoxLayout(self.tools)
@@ -407,6 +425,16 @@ class CellWidget(QtWidgets.QFrame):
         view cell what it printed, its errors and progress bars (its header or plot is the rest)."""
         self.outputs.set_outputs(self.part.live_outputs())
 
+    def set_run_stopped(self, number: int | None, left: int = 0):
+        """Say under this cell that a run stopped here with ``left`` cells not run (``number``:
+        the cell's place in the notebook); None takes the note away."""
+        if number is None:
+            self.stop_strip.hide()
+            return
+        self.stop_label.setText(f"Run stopped at cell {number}. {left} cell{'s' if left != 1 else ''} below did not run.")
+        self.stop_label.setToolTip(self.stop_label.text())
+        self.stop_strip.show()
+
     def set_running(self, phase: str = "running", started: float | None = None):
         """Show that this cell runs now (``running``: a tinted card with a 2 px accent border, the
         run button turns into Interrupt with a turning ring, the counter counts the time) or waits
@@ -586,6 +614,9 @@ class PendingCell(QtWidgets.QWidget):
         pass
 
     def set_running(self, phase: str = "running", started: float | None = None):
+        pass
+
+    def set_run_stopped(self, number, left: int = 0):
         pass
 
     def set_current(self, on: bool):

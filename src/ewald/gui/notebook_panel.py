@@ -665,6 +665,12 @@ class NotebookView(QtWidgets.QWidget):
             lang = "python" if cell.kind == "code" else "markdown"
             self.askAboutRequested.emit(f"About cell {i + 1}:\n```{lang}\n{cell.source.rstrip()}\n```\n")
             return
+        elif action == "askfix":   # Ask AI to fix under a failed cell: its code and its error
+            error = next((str(o.data) for o in reversed(cell.outputs) if o.kind == "error"), "")
+            tail = "\n".join(error.rstrip().splitlines()[-40:])   # the cause is at the end
+            self.askAboutRequested.emit(f"Cell {i + 1} failed:\n```python\n{cell.source.rstrip()}\n```\n"
+                                        f"```\n{tail}\n```\nFix it.\n")
+            return
         elif action == "clear":
             self.clear_outputs(cell)
             return
@@ -876,7 +882,22 @@ class NotebookView(QtWidgets.QWidget):
             self._update_banner()
         return self.runner.execute(fn, before, then, marked)
 
+    def _show_stopped(self):
+        """The note under the cell a run stopped at (it goes when the next run starts)."""
+        nb, stopped = self.notebook, self.run_state.stopped
+        for w in self.widgets:
+            w.set_run_stopped(None)
+        if stopped is None or stopped[0] not in nb.cells:
+            return
+        cell, left = stopped
+        w = self.widget_for(cell)
+        if w is not None:
+            w.set_run_stopped(nb.cells.index(cell) + 1, sum(1 for c in left if c in nb.cells))
+            QtCore.QTimer.singleShot(0, self, lambda: workers.alive(w) and self.scroll.ensureWidgetVisible(w, 0, 24))
+
     def _run_begun(self):
+        for w in self.widgets:
+            w.set_run_stopped(None)
         self._run_following = True
         self._mark_running()
 
@@ -961,6 +982,7 @@ class NotebookView(QtWidgets.QWidget):
         with self.session.edit("Run cell", redraw=reshaped, recompute=True, before=before):
             pass
         self.update_results()
+        self._show_stopped()
 
     def undo(self) -> str | None:
         return self._step_history(self.history.undo)

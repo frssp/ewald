@@ -5,7 +5,9 @@ import os
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from . import header
 from .busy import BusyLabel
+from .foldrow import FoldingRow
 
 SIZE_PRESETS = {
     # label: (width inches, height inches) or (px, px) when 'px'
@@ -27,6 +29,19 @@ OUTPUT_FILTER = ("Images (*.png *.jpg *.tif);;Vector (*.svg *.pdf *.eps);;"
                  "Movies (*.mp4 *.gif *.avi *.mov);;All files (*)")
 
 
+class _FormScroll(QtWidgets.QScrollArea):
+    """Scrolls its form up and down only, so it is never narrower than the form's rows."""
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        form = self.widget()
+        if form is None:
+            return hint
+        bar = self.style().pixelMetric(QtWidgets.QStyle.PM_ScrollBarExtent)
+        width = form.minimumSizeHint().width() + bar + 2 * self.frameWidth()
+        return QtCore.QSize(min(max(hint.width(), width), self.maximumWidth()), hint.height())
+
+
 class RenderPage(QtWidgets.QWidget):
     renderRequested = QtCore.Signal()
     cancelRequested = QtCore.Signal()  # the Render button while a cancellable render runs
@@ -44,8 +59,13 @@ class RenderPage(QtWidgets.QWidget):
         lv.setContentsMargins(0, 0, 0, 0)
         lv.setSpacing(0)
         bar = QtWidgets.QFrame(objectName="viewbar")
-        hb = QtWidgets.QHBoxLayout(bar)
-        hb.setContentsMargins(6, 2, 6, 2)
+        row = FoldingRow()
+        row.popup_below = True
+        # a narrow picture: the size, then Reset frame and Fit go behind "more"
+        QtWidgets.QHBoxLayout(bar).addWidget(row)
+        bar.layout().setContentsMargins(6, 2, 6, 2)
+        hb = QtWidgets.QHBoxLayout(row)
+        hb.setContentsMargins(0, 0, 0, 0)
         hb.setSpacing(4)
         self.live_button = QtWidgets.QToolButton(text="3D view", checkable=True, checked=True, autoRaise=True)
         self.live_button.setToolTip("The 3D view with the picture's frame: zoom and turn the view, drag the "
@@ -73,13 +93,16 @@ class RenderPage(QtWidgets.QWidget):
         hb.addSpacing(8)
         self.frame_label = QtWidgets.QLabel(objectName="muted")
         hb.addWidget(self.frame_label)
+        self.more_button = header.button("more", "Fit to structure, Reset frame")
+        hb.addWidget(self.more_button)
+        row.set_foldable([self.frame_label, self.reset_frame_button, self.fit_button], overflow=self.more_button)
         lv.addWidget(bar)
         self.left_stack = QtWidgets.QStackedWidget()
         self.live_slot = QtWidgets.QWidget(objectName="nativeSlot")
-        self.live_slot.setMinimumSize(400, 300)
+        self.live_slot.setMinimumSize(240, 180)
         self.preview = QtWidgets.QLabel("Press Render to preview the final image", alignment=QtCore.Qt.AlignCenter,
                                       objectName="renderPreview")
-        self.preview.setMinimumSize(400, 300)
+        self.preview.setMinimumSize(240, 180)
         self.left_stack.addWidget(self.live_slot)
         self.left_stack.addWidget(self.preview)
         lv.addWidget(self.left_stack, 1)
@@ -203,12 +226,14 @@ class RenderPage(QtWidgets.QWidget):
         for combo in side.findChildren(QtWidgets.QComboBox):
             combo.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
             combo.setMinimumContentsLength(10)
-        scroll = QtWidgets.QScrollArea()
+        scroll = _FormScroll()
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
         scroll.setWidget(side)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         scroll.setMaximumWidth(480)
+        # the settings keep the width their rows need (they were cut off on the right in a narrow
+        # window); the picture on the left gives way first
         outer.addWidget(scroll, 2)
 
         for w in (self.width, self.height):

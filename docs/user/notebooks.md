@@ -37,14 +37,18 @@ viewport shows it. Run a cell with ▶ or Ctrl+Enter, or with Shift+Enter to run
 the next one. Notebook › Run all (Ctrl+Shift+Enter) restarts the namespace and runs every cell
 from the top; results of built-in steps that read the same files with the same settings as in
 the last run are taken from then instead of computed again, so Run all after editing one cell
-costs about what that cell and the ones below it compute ([Scripting](scripting.md)). If a cell fails, its traceback appears under it, and Run all stops there and
-marks the cells below as stale. Notebook › Restart (or the Restart button) clears the namespace
+costs about what that cell and the ones below it compute ([Scripting](scripting.md)). If a cell fails, the error appears under it with what went wrong first: the exception
+("KeyError: 'msd'") and the line of the cell it came from. The traceback is folded under
+**Traceback (N lines)**; **Copy** copies the whole text and **Ask AI to fix** opens the AI chat
+with the cell's code and the error. Run all stops there, marks the cells below as stale and
+says so under the cell ("Run stopped at cell 3. 4 cells below did not run."), with **Run from
+here** to go on once the cell is fixed. A `show(...)` that failed leaves no empty plot. Notebook › Restart (or the Restart button) clears the namespace
 but keeps every cell's output, as in Jupyter; the cells are marked stale (`·`) until they run
 again. Restart & clear outputs (the Restart button's arrow, or the Notebook menu) also removes them.
 
 The number beside a cell's run button is its run count, as in Jupyter. It shows `*` while the cell runs,
 `·` when an earlier cell changed and the cell is out of date (its card turns flat), and the cell gets a red
-border with the traceback in a red-barred box when it fails.
+border with the error in a red-barred box when it fails.
 
 The chevron under a cell's counter (shown when you hover over a cell or select it) folds the cell to one line (its title, step name or first line of
 code); clicking it again or a double-click unfolds it. Folded cells stay folded in `.ipynb` and `.ewd` files,
@@ -57,10 +61,11 @@ edit a cell and re-run it without stacking duplicates. A cell that assigns `pipe
 There are six kinds of cell.
 
 **Step cells** are a single `pipe.add(Modifier(...))`, optionally preceded by imports
-(`pipe.modifiers.append(...)` works too; `load` is another name for `import_file`). The notebook shows them as a step: the modifier's name, its parameters, a checkbox to
-switch it off, the time it took and what it produced (new properties, selected atoms, tables,
-removed atoms). A small histogram or curve of the new property or table sits next to the
-results. *Python* shows the code: edit the arguments there and run the cell again (Ctrl+Enter). **+ Step** next to Run all opens the list of steps to search (type `coord`
+(`pipe.modifiers.append(...)` works too; `load` is another name for `import_file`). The notebook shows them as a step: the modifier's name, the arguments that differ from
+its defaults (`time_per_frame=0.01 · 10 defaults`; hover for all of them), a checkbox to
+switch it off, the time it took and what it produced as a row of chips (new properties, selected
+atoms, values, tables, removed atoms). A small histogram or curve of the new property or table
+sits under the chips. *Python* shows the code: edit the arguments there and run the cell again (Ctrl+Enter). **+ Step** next to Run all opens the list of steps to search (type `coord`
 or `msd`), and Insert › Step or **+ Step** under the cells opens the same steps as a menu; each adds
 a step with default parameters after the current cell and shows its code. Steps that cannot work on the current frame are
 greyed out, and their tooltip says what is missing (a volumetric grid, a vector property, a

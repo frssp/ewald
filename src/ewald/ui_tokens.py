@@ -60,12 +60,17 @@ DESCRIPTIONS = {"paper": "light", "graphite": "dark (default)", "midnight": "dar
 # Interaction shades: (token, from, toward, amount). Built-in palettes pick them by hand;
 # ``@ui_theme`` plugins that leave them out get them mixed from their own colors (:func:`derive`).
 DERIVED = (("hover", "raised", "text", 0.07), ("pressed", "raised", "text", 0.12),
-           ("accent_hover", "accent", "text", 0.15), ("accent_pressed", "accent", "text", 0.28))
+           ("accent_hover", "accent", "text", 0.15), ("accent_pressed", "accent", "text", 0.28),
+           ("error_soft", "panel", "error", 0.14))
 
 
 def _mix(a: str, b: str, t: float) -> str:
     ca, cb = (tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in (a, b))
     return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(ca, cb))
+
+
+for _palette in PALETTES.values():   # the tint behind an error note, the same recipe for every palette
+    _palette.setdefault("error_soft", _mix(_palette["panel"], _palette["error"], 0.14))
 
 
 # What a UI theme can set besides colors (``@ui_theme`` returns them in the same dict as its

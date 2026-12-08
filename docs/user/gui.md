@@ -17,6 +17,15 @@ linked plots, saved as an `.ewd`, `.ipynb` or `.py` file, with one tab per open 
 below the viewport holds the Python console, the View tab (display settings), the data inspector, plots and the log. Tabs in the
 middle can be rearranged as in VS Code (see [Panel layout](#panel-layout)).
 
+**Narrow windows.** With the AI chat, the notebook and the structure view open the window fits
+a 1280 px wide screen (a 2560 px laptop screen at 200 % scaling). When there is less room the
+structure view gives way first and rows fold what they need least: the timeline keeps play, the
+slider and the frame number and puts speed, stride and Loop behind its … button, the bar over
+the cells drops "Python file" and the kernel button (both are in the Notebook menu), and the
+Render page puts Fit to structure and Reset frame behind …. Ctrl+B shows or hides the notebook
+side bar and Ctrl+Alt+B (or Ctrl+J) the AI chat; a closed side bar gives its room to the
+structure view and comes back at the width it had.
+
 ![The notebook layout](../images/notebook.png)
 
 The notebook is the pipeline: each step cell is one `pipe.add(...)`, so there is no separate

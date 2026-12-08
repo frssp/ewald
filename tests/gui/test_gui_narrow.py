@@ -1,0 +1,180 @@
+"""Narrow windows (D-entry "narrow screens" in decisions.md): rows fold their least needed
+controls, side bars close without widening the notebook, and the window fits a 1280 px screen."""
+import pytest
+
+pytest.importorskip("PySide6")
+pytest.importorskip("pyvistaqt")
+from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
+
+
+def _row(app, widths=(60, 60, 60, 60), overflow=False):
+    from ewald.gui.foldrow import FoldingRow
+
+    host = QtWidgets.QWidget()   # a row in a window: a top-level row could not go below its layout
+    host.resize(600, 40)
+    row = FoldingRow(host)
+    row._host = host
+    lay = QtWidgets.QHBoxLayout(row)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.setSpacing(0)
+    boxes = []
+    for w in widths:
+        box = QtWidgets.QFrame()
+        box.setFixedSize(w, 20)
+        lay.addWidget(box)
+        boxes.append(box)
+    more = None
+    if overflow:
+        more = QtWidgets.QToolButton()
+        more.setFixedSize(20, 20)
+        lay.addWidget(more)
+    row.set_foldable(boxes[2:][::-1], overflow=more)   # the last box goes first
+    row.resize(sum(widths) + 40, 20)
+    host.show()
+    app.processEvents()
+    return row, boxes, more
+
+
+def test_folding_row_hides_the_least_needed_controls_first_and_shows_them_again(app):
+    row, boxes, _ = _row(app)
+    assert row.folded() == [] and row.minimumSizeHint().width() == 120
+    row.resize(200, 20)
+    app.processEvents()
+    assert row.folded() == [boxes[3]] and not boxes[2].isHidden()
+    row.resize(130, 20)
+    app.processEvents()
+    assert row.folded() == [boxes[3], boxes[2]]
+    assert row.minimumSizeHint().width() == 120          # the row never asks for the folded ones
+    row.resize(190, 20)
+    app.processEvents()
+    assert row.folded() == [boxes[3]]                    # the last one hidden came back first
+    row.resize(400, 20)
+    app.processEvents()
+    assert row.folded() == []
+
+
+def test_folding_row_leaves_controls_its_owner_hid_alone(app):
+    row, boxes, _ = _row(app)
+    boxes[3].hide()                                      # the owner's own choice (no data for it)
+    row.resize(130, 20)
+    app.processEvents()
+    row.resize(400, 20)
+    app.processEvents()
+    assert boxes[3].isHidden() and not boxes[2].isHidden()
+
+
+def test_folding_row_overflow_button_opens_the_folded_controls(app):
+    row, boxes, more = _row(app, overflow=True)
+    assert more.isHidden()
+    row.resize(150, 20)
+    app.processEvents()
+    assert row.folded() == [boxes[3], boxes[2]] and not more.isHidden()
+    more.click()
+    app.processEvents()
+    popup = row._popup
+    assert popup is not None and boxes[2].parent() is popup and boxes[2].isVisible()
+    popup.hide()
+    app.processEvents()
+    assert row._popup is None and boxes[2].parent() is row and boxes[2].isHidden()
+    assert [row.layout().indexOf(b) for b in boxes] == [0, 1, 2, 3]   # back in their places
+    row.resize(400, 20)
+    app.processEvents()
+    assert row.folded() == [] and more.isHidden()
+
+
+def test_timeline_folds_speed_stride_and_loop_behind_more(app):
+    from ewald.gui.timeline import Timeline
+
+    host = QtWidgets.QWidget()
+    host.resize(1000, 40)
+    t = Timeline(host)
+    t.set_num_frames(10)
+    t.resize(900, 30)
+    host.show()
+    app.processEvents()
+    assert t.folded() == [] and t.more.isHidden()
+    assert t.minimumSizeHint().width() < 400             # was 686: the widest part of the center
+    t.resize(360, 30)
+    app.processEvents()
+    assert {t.loop, t.stride, t.fps} <= set(t.folded()) and not t.more.isHidden()
+    assert not t.play.isHidden() and not t.slider.isHidden() and not t.spin.isHidden()
+
+
+def test_window_with_ai_chat_fits_a_1280_px_screen(app, pipe):
+    """Owner's screen: 2560 px at 200 % is 1280 logical px. With the AI chat, the notebook and the
+    structure view open the window needed 1459 px."""
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow(pipe)
+    w.show()
+    w.ask_claude()
+    app.processEvents()
+    assert w.minimumSizeHint().width() <= 1280
+    w.set_workspace(1)                                   # Render: the settings column keeps its rows
+    app.processEvents()
+    assert w.minimumSizeHint().width() <= 1280
+    scroll = w.render_page.findChild(QtWidgets.QScrollArea)
+    assert scroll.minimumSizeHint().width() >= scroll.widget().minimumSizeHint().width()
+
+
+def test_closing_a_side_bar_keeps_the_notebook_width_and_reopens_at_its_own(app, pipe):
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow(pipe)
+    w.resize(1500, 800)
+    w.show()
+    app.processEvents()
+    w.ask_claude()
+    app.processEvents()
+    w.resizeDocks([w.ask_dock], [300], QtCore.Qt.Horizontal)
+    app.processEvents()
+    notebook, chat = w.notebook_dock.width(), w.ask_dock.width()
+    w.activity_buttons["AI chat"].trigger()              # close
+    app.processEvents()
+    assert w.ask_dock.isHidden() and abs(w.notebook_dock.width() - notebook) <= 2
+    w.activity_buttons["AI chat"].trigger()
+    app.processEvents()
+    assert abs(w.ask_dock.width() - chat) <= 2 and abs(w.notebook_dock.width() - notebook) <= 2
+
+
+def test_side_bar_shortcuts(app, pipe):
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow(pipe)
+    w.show()
+    app.processEvents()
+    keys = {a.data(): [s.toString(QtGui.QKeySequence.PortableText) for s in a.shortcuts()]
+            for a in w.side_bar_actions if a.data() is not None}
+    assert keys[w.notebook_dock] == ["Ctrl+B"]
+    assert keys[w.ask_dock] == ["Ctrl+J", "Ctrl+Alt+B"]
+    nb = next(a for a in w.side_bar_actions if a.data() is w.notebook_dock)
+    nb.trigger()
+    app.processEvents()
+    assert w.notebook_dock.isHidden()
+    nb.trigger()
+    app.processEvents()
+    assert w.notebook_dock.isVisible()
+
+
+def test_folding_row_is_quiet_when_nothing_changes(app):
+    """Refolding asks Qt for a layout pass; answering that request with another refold kept one
+    CPU core busy for as long as a folded row was on screen."""
+    from ewald.gui.foldrow import FoldingRow
+
+    row, boxes, more = _row(app, overflow=True)
+    row.resize(150, 20)
+    app.processEvents()
+    assert row.folded()
+    calls = []
+    refold = FoldingRow.refold
+    try:
+        FoldingRow.refold = lambda self: calls.append(1) or refold(self)
+        for _ in range(50):
+            app.processEvents()
+        assert calls == []
+        boxes[0].setFixedWidth(80)        # a real change (a label got longer) is still followed
+        for _ in range(5):
+            app.processEvents()
+        assert 1 <= len(calls) <= 3
+    finally:
+        FoldingRow.refold = refold

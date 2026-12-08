@@ -844,3 +844,48 @@ def test_run_state_follows_on_cell_through_a_run(nb):
     assert all(s[2] == RUNNING for s in seen if s[1]) and all(s[2] is None for s in seen if not s[1])
     assert seen[-1][3] == 0
     rs.end()
+
+
+def test_error_summary_puts_the_cause_and_the_cells_line_first():
+    """D117: the GUI shows the exception line and the cell's own line; the traceback is folded."""
+    from ewald.notebook import error_summary
+
+    nb = Notebook([Cell("import numpy as np\ndef f():\n    return np.linalg.inv(np.zeros((2, 2)))\nf()"),
+                   Cell("x = {}\nx['a']"), Cell("x = (\n1")])
+    nb.run_all(stop_on_error=False)
+    deep, key, syntax = (error_summary(c.outputs[-1].data, c.source) for c in nb.cells)
+    assert deep["cause"] == "LinAlgError: Singular matrix"
+    assert deep["line"] == 3 and deep["code"] == "return np.linalg.inv(np.zeros((2, 2)))"   # the nearest cell line
+    assert deep["lines"] > 10
+    assert key["cause"] == "KeyError: 'a'" and (key["line"], key["code"]) == (2, "x['a']")
+    assert "incomplete input" in syntax["cause"] and syntax["line"] == 2
+    plain = error_summary('Traceback (most recent call last):\n  File "<cell 4>", line 7, in <module>\nValueError: no\n')
+    assert plain == {"cause": "ValueError: no", "line": 7, "code": "", "lines": 3}
+    colored = error_summary("\x1b[0;31mKeyError\x1b[0m: 'msd'\r\n")   # ANSI colors, CRLF
+    assert colored["cause"] == "KeyError: 'msd'" and colored["line"] is None
+    assert error_summary("")["cause"] == ""
+
+
+def test_run_state_says_where_a_run_stopped():
+    from ewald.notebook_run import RunState, stopped_at
+
+    nb = Notebook([Cell("a = 1"), Cell("# note", kind="markdown"), Cell("1/0"), Cell("b = 2"), Cell("c = 3")])
+    state = RunState()
+    state.begin(nb.cells)
+    nb.run_all()
+    state.end()
+    failed, left = state.stopped
+    assert failed is nb.cells[2] and left == nb.cells[3:]
+    state.begin(nb.cells)                         # the next run starts clean
+    assert state.stopped is None
+    nb.run_all(stop_on_error=False)               # the cells after the error ran: nothing was left
+    state.end()
+    assert state.stopped is None and stopped_at(nb.cells) is None
+    nb.cells[2].source = "ok = 1"
+    state.begin(nb.cells)
+    nb.run_all()
+    state.end()
+    assert state.stopped is None
+    state.begin([nb.cells[0]])                    # one cell: no "cells below" to report
+    state.end()
+    assert state.stopped is None

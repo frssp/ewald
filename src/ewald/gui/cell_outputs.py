@@ -20,6 +20,7 @@ class OutputArea(QtWidgets.QWidget):
 
     MAX_IMAGE_HEIGHT = 360   # a figure or snapshot never takes the whole panel
     plotCreated = QtCore.Signal(object)   # a live PlotsPanel: the main window links it
+    fixRequested = QtCore.Signal(str)     # Ask AI to fix: the error's text
     placeRequested = QtCore.Signal(int, bool)   # the k-th live plot moved: True = Plots panel
 
     def __init__(self, parent=None, live: bool = True):
@@ -50,6 +51,7 @@ class OutputArea(QtWidgets.QWidget):
         self.hidden = False     # every output folded away (Jupyter's collapsed output)
         self.live = live
         self.key = ""        # the cell's id: names the Plots panel tabs of its plots
+        self.source = lambda: ""   # the cell's code, for the line an error names
         self._images = []    # (label, full-size pixmap): rescaled when the cell's width changes
         self.panels = []     # (PlotsPanel, show() arguments) of the live plots
         self.slots = []      # PlotSlot of each live plot
@@ -100,6 +102,12 @@ class OutputArea(QtWidgets.QWidget):
             w = self._picture(out.data)
         elif out.kind == "rich":
             w = self._rich(out)
+        elif out.kind == "error":
+            w = ErrorOutput(str(out.data), self.source())
+            w.fixRequested.connect(self.fixRequested.emit)
+            w.trace.set_scrolled(self.scrolled)
+            w.trace.fitted.connect(self._update_rule)
+            w.toggled.connect(self._update_rule)
         else:
             w = _text_label(out)
         if isinstance(w, OutputText):
@@ -148,7 +156,8 @@ class OutputArea(QtWidgets.QWidget):
         return _text_label(out)
 
     def texts(self) -> list:
-        return [w for w in self._widgets if isinstance(w, OutputText)]
+        shown = [w.trace if isinstance(w, ErrorOutput) and w.expanded else w for w in self._widgets]
+        return [w for w in shown if isinstance(w, OutputText)]
 
     def can_scroll(self) -> bool:
         """A text output is taller than the scrolled box (so the rule can scroll or expand it)."""
@@ -291,6 +300,80 @@ def _rich_label(text: str, fmt):
     area.setFixedHeight(w.sizeHint().height() + area.horizontalScrollBar().sizeHint().height())
     area.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
     return area
+
+
+class ErrorOutput(QtWidgets.QFrame):
+    """An error under a cell (D117): what went wrong first (the exception, which a traceback
+    puts last) and the cell's line it came from; the traceback is folded under a button, with
+    Copy and Ask AI to fix beside it."""
+
+    fixRequested = QtCore.Signal(str)
+    toggled = QtCore.Signal()
+
+    def __init__(self, text: str, source: str = "", parent=None):
+        super().__init__(parent)
+        self.setObjectName("cellErrorBox")
+        self.source = source
+        self.expanded = False
+        lay = QtWidgets.QVBoxLayout(self)
+        lay.setContentsMargins(10, 4, 0, 4)
+        lay.setSpacing(4)
+        # fitted text, not labels: a wrapped label's height came out several lines too tall here
+        self.cause = OutputText("", "error")
+        self.cause.setObjectName("cellErrorCause")
+        self.where = OutputText("", "text")
+        self.where.setObjectName("cellErrorLine")
+        for w in (self.cause, self.where):
+            w.scroll_after = 0   # never a scrolled box: a few lines at most
+        self.trace_button = QtWidgets.QToolButton(objectName="cellErrorButton", checkable=True)
+        self.trace_button.setToolButtonStyle(QtCore.Qt.ToolButtonTextBesideIcon)
+        self.trace_button.setArrowType(QtCore.Qt.RightArrow)
+        self.trace_button.toggled.connect(self.set_expanded)
+        self.copy_button = QtWidgets.QToolButton(text="Copy", objectName="cellErrorButton",
+                                                 toolTip="Copy the whole error text")
+        self.copy_button.clicked.connect(self.copy)
+        self.fix_button = QtWidgets.QToolButton(text="Ask AI to fix", objectName="cellErrorButton",
+                                                toolTip="Open the AI chat with this cell and its error")
+        self.fix_button.clicked.connect(lambda: self.fixRequested.emit(self.text()))
+        row = QtWidgets.QHBoxLayout()
+        row.setSpacing(6)
+        for b in (self.trace_button, self.copy_button, self.fix_button):
+            row.addWidget(b)
+        row.addStretch(1)
+        self.trace = OutputText("", "error")
+        self.trace.hide()
+        lay.addWidget(self.cause)
+        lay.addWidget(self.where)
+        lay.addLayout(row)
+        lay.addWidget(self.trace)
+        self.setText(text)
+
+    def text(self) -> str:
+        return self._text
+
+    def setText(self, text: str):
+        from ..notebook import error_summary
+
+        self._text = str(text).rstrip("\n")
+        s = error_summary(self._text, self.source)
+        self.cause.setPlainText(s["cause"] or "Error")
+        self.where.setPlainText(f"line {s['line']}    {s['code']}".rstrip() if s["line"] else "")
+        self.where.setVisible(bool(s["line"]))
+        self.trace.setPlainText(self._text)
+        self.trace_button.setText(f"Traceback ({s['lines']} line{'s' if s['lines'] != 1 else ''})")
+        self.trace_button.setVisible(s["lines"] > 1)   # one line: the cause is all of it
+
+    def set_expanded(self, on: bool):
+        self.expanded = bool(on)
+        self.trace_button.setChecked(self.expanded)
+        self.trace_button.setArrowType(QtCore.Qt.DownArrow if on else QtCore.Qt.RightArrow)
+        self.trace.setVisible(self.expanded)
+        self.toggled.emit()
+
+    def copy(self):
+        QtWidgets.QApplication.clipboard().setText(self._text)
+        self.copy_button.setText("Copied")
+        QtCore.QTimer.singleShot(1500, self.copy_button, lambda: self.copy_button.setText("Copy"))
 
 
 def _same_widget(a, b) -> bool:

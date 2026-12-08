@@ -893,6 +893,12 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 ## Verify outside the cloud container
 
+- Narrow windows (D116): measured under xvfb only (1280x800 at 100 % and 2560x1600 at 200 %).
+  Check on the real Windows laptop at 200 % that the window with the AI chat open fits the
+  screen, that the timeline's … popup opens above the row, and that Ctrl+Alt+B is not taken by
+  the keyboard layout (AltGr) or the graphics driver's hot keys; on macOS that Cmd+B and
+  Cmd+Option+B work.
+
 - numba threading layer (`ewald.numba_guard`): run `python -c "import numba; print(numba.threading_layer())"`
   after any parallel kernel has run (e.g. `numba -s | findstr /i threading` on Windows, `numba -s | grep -i
   threading` on macOS) in the pip install and in the frozen apps. With `workqueue` the parallel kernels now

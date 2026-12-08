@@ -41,6 +41,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import linking, plotstyle, units, views
 from ..linking import grid_map
+from .foldrow import FoldingRow
 from .theme import TOKENS
 
 
@@ -85,13 +86,18 @@ class PlotsPanel(QtWidgets.QWidget):
         self.data = None
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(4, 4, 4, 4)
-        bar = QtWidgets.QHBoxLayout()
+        self.top_bar = FoldingRow()   # its labels go first in a narrow panel
+        bar = QtWidgets.QHBoxLayout(self.top_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
         self.table = QtWidgets.QComboBox()
         self.table.currentTextChanged.connect(self.redraw)
         self.column = QtWidgets.QComboBox(toolTip="Column to plot (all columns share one axis)")
         self.column.currentTextChanged.connect(self.redraw)
         self.hist = QtWidgets.QComboBox()
         self.hist.currentTextChanged.connect(self.redraw)
+        for box in (self.table, self.column, self.hist):   # long table names must not set the panel's width
+            box.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(6)
         self.save_button = QtWidgets.QPushButton("Save plot…")
         self.save_button.clicked.connect(self._save)
         self.table_label = QtWidgets.QLabel("Table", objectName="muted")
@@ -103,7 +109,8 @@ class PlotsPanel(QtWidgets.QWidget):
         bar.addWidget(self.hist_label)
         bar.addWidget(self.hist, 1)
         bar.addWidget(self.save_button)
-        lay.addLayout(bar)
+        self.top_bar.set_foldable([self.hist_label, self.table_label])
+        lay.addWidget(self.top_bar)
         sel = QtWidgets.QHBoxLayout()
         self.energy_label = QtWidgets.QLabel("E", objectName="muted")
         self.e_min, self.e_max = (QtWidgets.QDoubleSpinBox(minimum=-1000, maximum=1000, singleStep=0.5, decimals=2,
@@ -116,6 +123,8 @@ class PlotsPanel(QtWidgets.QWidget):
             box.valueChanged.connect(self._energy_typed)
             sel.addWidget(box)
         self.link_label = QtWidgets.QLabel(objectName="muted")
+        self.link_label.setMinimumWidth(0)   # the hint gives way to the buttons in a narrow panel
+        self.link_label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         self.keep = QtWidgets.QPushButton("Keep as selection", toolTip="Add an Expression selection "
                                           "modifier for this range, re-evaluated on every frame")
         self.keep.clicked.connect(self._keep)
