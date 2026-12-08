@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("PySide6")
 # the main-window test needs a real X server (OpenGL widgets); everything else runs offscreen
 os.environ.setdefault("QT_QPA_PLATFORM", "xcb" if os.environ.get("DISPLAY") else "offscreen")
-from PySide6 import QtCore  # noqa: E402
+from PySide6 import QtCore, QtGui  # noqa: E402
 
 from ewald import modifiers as mods  # noqa: E402
 
@@ -975,7 +975,7 @@ def test_ask_panel_marks_failed_tools(app, pipe):
     _wait(app, panel)
     answer = panel.messages[-1]
     failed, ran = answer._chips
-    assert failed.text() == "✗ insert_cell failed" and failed.toolTip() == "KeyError: 'msd'"
+    assert failed.text() == "✗ Cell 3 failed: KeyError" and failed.toolTip() == "KeyError: 'msd'"   # the reader's words
     assert not failed.isHidden() and ran.isHidden()      # the failed chip stays beside its cell's link
     assert failed.property("failed") is True and not ran.property("failed")   # red text in the theme (D115)
     from ewald.gui import theme
@@ -985,3 +985,33 @@ def test_ask_panel_marks_failed_tools(app, pipe):
     assert answer.failed_tools == [{"tool": "insert_cell", "error": "KeyError: 'msd'"}]
     assert tool_error_summary("unknown tool 'show'; available: a") == "unknown tool 'show'; available: a"
     assert tool_error_summary("x" * 400).endswith("…") and len(tool_error_summary("x" * 400)) == 300
+    from ewald.gui.ask_panel import failed_chip_text
+
+    assert failed_chip_text("show", "unknown tool 'show'", []) == "✗ show failed"       # no cell: the tool's name
+    assert failed_chip_text("run_cell", "something odd", [{"index": 0}]) == "✗ Cell 1 failed"
+    assert failed_chip_text("run_cell", "numpy.linalg.LinAlgError: Singular", [{"index": 4}]) == "✗ Cell 5 failed: LinAlgError"
+
+
+def test_ask_panel_chips_wrap_and_lists_are_indented_16_px(app, pipe):
+    """In a narrow chat the chips of one tool go onto further lines instead of being cut off, and
+    a list in an answer is indented by 16 px, not Qt's 40."""
+    from ewald.gui import ask_panel
+    from ewald.gui.ask_panel import AskPanel
+
+    panel = AskPanel(lambda: (pipe, 0, []), agent_factory=lambda p, ev: _FailingAgent(p, ev))
+    panel.resize(260, 600)
+    panel.show()
+    panel.ask("Plot the MSD")
+    _wait(app, panel)
+    for _ in range(5):
+        app.processEvents()
+    answer = panel.messages[-1]
+    failed, link = answer._chips[0], answer.cell_links[0]
+    row = answer._rows[0]
+    assert failed.parentWidget() is row and link.parentWidget() is row
+    assert failed.width() >= failed.sizeHint().width() or failed.width() >= row.width() - 1     # not cut
+    assert link.geometry().top() >= failed.geometry().bottom()                                  # wrapped below
+    label = ask_panel._markdown_label("- one\n- two")
+    docs = label.findChildren(QtGui.QTextDocument)
+    assert docs and all(d.indentWidth() == ask_panel.LIST_INDENT == 16 for d in docs)
+    panel.close()

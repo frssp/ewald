@@ -248,8 +248,14 @@ def describe_file(path) -> Entry:
                  source=str(path), description=doc)
 
 
+# Words a plugin's file name spells in lower case that are written in capitals.
+ACRONYMS = {w.lower(): w for w in ("AI", "CIF", "DFT", "DOS", "GPU", "LAMMPS", "MD", "MSD", "NEB", "PDB", "QE",
+                                   "RDF", "UI", "VASP", "XRD", "XYZ")}
+
+
 def _title(stem: str) -> str:
-    return stem.replace("_", " ").replace("-", " ").strip().capitalize()
+    words = stem.replace("_", " ").replace("-", " ").split()
+    return " ".join(ACRONYMS.get(w.lower(), w.capitalize() if i == 0 else w) for i, w in enumerate(words))
 
 
 def default_catalog() -> str:

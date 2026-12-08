@@ -236,3 +236,70 @@ def test_folding_row_is_quiet_when_nothing_changes(app):
         assert 1 <= len(calls) <= 3
     finally:
         FoldingRow.refold = refold
+
+
+def test_keyboard_focus_ring_only_for_focus_from_the_keyboard(app):
+    """A button shows the ring after Tab, not after a click (WCAG 2.4.7 without a ring on every click)."""
+    from ewald.gui import focus_ring, theme
+
+    theme.apply(app, "graphite")
+    assert focus_ring.install(app) is focus_ring.install(app)             # installed once
+    host = QtWidgets.QWidget()
+    lay = QtWidgets.QHBoxLayout(host)
+    a, b = QtWidgets.QPushButton("a"), QtWidgets.QToolButton(text="b")
+    lay.addWidget(a)
+    lay.addWidget(b)
+    host.show()
+    host.activateWindow()
+    app.processEvents()
+    a.clearFocus()                                  # showing the window may have focused it already
+    a.setFocus(QtCore.Qt.TabFocusReason)
+    app.processEvents()
+    if not a.hasFocus():
+        pytest.skip("this display gives the window no focus")
+    assert a.property("keyfocus") is True
+    b.setFocus(QtCore.Qt.MouseFocusReason)
+    app.processEvents()
+    assert a.property("keyfocus") is False and not b.property("keyfocus")
+    b.clearFocus()
+    b.setFocus(QtCore.Qt.BacktabFocusReason)
+    app.processEvents()
+    assert b.property("keyfocus") is True
+    assert 'QToolButton[keyfocus="true"]' in app.styleSheet()
+
+
+def test_activity_bar_is_in_the_tab_order_and_close_buttons_are_24_px(app, pipe):
+    from ewald.gui import theme
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow()
+    w.show()
+    app.processEvents()
+    buttons = [b for b in w.activity_bar.findChildren(QtWidgets.QToolButton) if b.isVisible()]
+    assert buttons and all(b.focusPolicy() & QtCore.Qt.TabFocus for b in buttons)
+    bar = QtWidgets.QTabBar()
+    bar.setTabsClosable(True)
+    bar.addTab("a")
+    bar.show()
+    app.processEvents()
+    size = bar.tabButton(0, QtWidgets.QTabBar.RightSide).size()
+    assert min(size.width(), size.height()) >= theme.CLOSE_TARGET == 24
+
+
+def test_links_use_the_theme_accent_and_paper_hover_is_visible(app):
+    from ewald import ui_tokens
+    from ewald.gui import theme
+
+    for name in ("graphite", "paper"):
+        theme.apply(app, name)
+        assert app.palette().color(QtGui.QPalette.Link).name().lower() == ui_tokens.PALETTES[name]["accent"].lower()
+
+    def luminance(color):
+        v = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+    p = ui_tokens.PALETTES["paper"]
+    hi, lo = sorted((luminance(p["hover"]), luminance(p["panel"])), reverse=True)
+    assert (hi + 0.05) / (lo + 0.05) >= 1.15
+    theme.apply(app, "graphite")

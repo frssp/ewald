@@ -118,6 +118,8 @@ class MenusMixin:
         for a in top:
             a.setVisible(a in keep)
         self.activity_more.setVisible(bool(self._activity_overflow))
+        for button in bar.findChildren(QtWidgets.QToolButton):   # Qt keeps tool bar buttons out of the Tab order
+            button.setFocusPolicy(QtCore.Qt.TabFocus)
 
     def _activity_overflow_menu(self):
         """The side bars that did not fit the activity bar, beside its "More side bars" button."""
@@ -331,7 +333,7 @@ class MenusMixin:
             return b
 
         button("Open", "open", self.open_dialog, native_text("Open a data file, notebook (.py) or session (Ctrl+O)"))
-        button("Save", "save", lambda: self.save_notebook(), native_text("Save the notebook (Ctrl+S)"), False)
+        button("Save", "save", lambda: self.save_notebook(), native_text("Save the notebook (Ctrl+S)"))
         # Run all, Restart and Interrupt live in the notebook's own bar (and Notebook › Run all, Ctrl+Shift+Enter)
         tb.addSeparator()
         self.ws_buttons = []
