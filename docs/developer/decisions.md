@@ -1659,6 +1659,43 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** leaving the chat as it was.
 - **Landed:** public PR #191.
 
+### D125. Ctrl+K rows: matched letters, path apart, steps and commands grouped (2026-12-08)
+
+- **Decision:** a palette row shows the name with the typed letters in the accent color, the
+  menu path in muted text at the right and the shortcut as a key cap; while typing, steps and
+  commands are listed under their own headers (the arrow keys skip them). The owner picked
+  "(a) Mockup대로" from a comparison of the real capture with the mockup (item P7 of the
+  2026-12-07 UI/UX review: name, path and key ran together on one line and nothing showed why
+  a row matched).
+- **Alternatives:** leaving the rows as they were.
+- **Landed:** public PR #192.
+
+### D126. A low Plots panel keeps one row of controls and a smaller screen font (2026-12-08)
+
+- **Decision:** below 300 px the Plots panel keeps the table and column choosers with the hint
+  on one row and puts Save plot…, Clear, Keep as selection, Align 3D view and the histogram
+  chooser under a ⋯ menu (a chosen histogram keeps its chooser in view); the screen font
+  shrinks with a low canvas to 78 % so axis titles are not cut. A saved plot keeps the style's
+  size. The owner picked "(a) Mockup대로" (item P8 of the 2026-12-07 UI/UX review: two rows
+  of controls took a third of a low panel and the y label was cut to "Energy (e").
+- **Alternatives:** (b) only the smaller font, two rows kept; (c) leaving it.
+- **Landed:** public PR #192.
+
+### D127. The type legend: bold names in their colors on a quiet panel, in the 3D view too (2026-12-08)
+
+- **Decision:** `type_legend` draws each particle type's name in bold in its color, without the
+  round swatch, on a rounded panel close to the background (5 % toward the ink); a color that
+  would read worse than 3:1 on it (a white H on white, grey Ti or C) is moved toward black or
+  white until it reads. The 3D view draws the same legend under its view chips, so the view and
+  a saved picture match. The owner's words while choosing (item P11 of the 2026-12-07 UI/UX
+  review): "원형으로 만들 필요가 있을까 싶은데. 글자를 볼드로 하고 글에 색을 지정하면?", then
+  "뒤에 배경 패널을 넣으면?", and of a dark panel "너무 어두운데? 확 튀네"; picked
+  "3. 연한 panel + 색 보정".
+- **Alternatives:** swatch and black name as before (also drawn in the 3D view); a dark panel
+  behind the colored names; a translucent dark panel; a quiet panel with an outline on faint
+  colors; the legend in pictures only.
+- **Landed:** public PR #192.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

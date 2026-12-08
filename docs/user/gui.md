@@ -371,8 +371,10 @@ The same mapping is available without the GUI in `ewald.linking` (`link_for`,
 
 **Command palette.** The search box in the middle of the toolbar, or Tools › Command palette (Ctrl+K),
 opens the palette right below the box. It searches every menu action and every modifier by name
-(initials work too: `msd` finds Mean squared displacement) and shows each one's shortcut; with
-nothing typed, the commands you ran from it last come first.
+(initials work too: `msd` finds Mean squared displacement); the letters that matched are
+highlighted, and each row shows its menu path and shortcut at the right. While you type, steps
+and other commands are listed under their own headers. With nothing typed, the commands you ran
+from it last come first.
 
 **Menu bar.** Each menu has one job. File opens (Open recent, Open example, Open from › Remote file,
 Location, NEB folder, Workflow folder), saves and exports (Export › Image, Data, Movie, Session).

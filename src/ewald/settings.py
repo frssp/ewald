@@ -200,7 +200,7 @@ OPTIONS = (
     Option("render.dpi", 600, "Resolution", "Print resolution used by the size presets.", minimum=72, maximum=2400),
     Option("render.background", "white", "Background", choices=("white", "transparent", "black", "viewport")),
     Option("render.output_dir", "", "Output folder", "Empty = current folder.", kind="dir"),
-    Option("render.type_legend", False, "Particle type legend", "One color swatch per type in the corner."),
+    Option("render.type_legend", False, "Particle type legend", "The types' names in their colors in the corner."),
     Option("render.scale_bar", False, "Scale bar", "Round length in Å or nm; exact in orthographic views."),
     Option("plots.size", "1-column (3.5 in)", "Saved plot size",
            "Journal column width of plots saved from the Plots tab and view cells (PDF, SVG, PNG); "

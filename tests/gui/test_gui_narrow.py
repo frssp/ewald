@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pyvistaqt")
-from PySide6 import QtCore, QtGui, QtWidgets  # noqa: E402
+from PySide6 import QtCore, QtGui, QtTest, QtWidgets  # noqa: E402
 
 
 def _row(app, widths=(60, 60, 60, 60), overflow=False):
@@ -303,3 +303,70 @@ def test_links_use_the_theme_accent_and_paper_hover_is_visible(app):
     hi, lo = sorted((luminance(p["hover"]), luminance(p["panel"])), reverse=True)
     assert (hi + 0.05) / (lo + 0.05) >= 1.15
     theme.apply(app, "graphite")
+
+
+def test_low_plots_panel_keeps_one_row_and_smaller_screen_fonts(app, lammps_dir, monkeypatch):
+    """A low Plots panel (D-entry "short Plots panel") keeps the table and column choosers and the
+    hint on one row, moves Save plot, Clear and the histogram chooser under ⋯, and draws the screen
+    font smaller so the data keeps its room; a saved plot keeps the style's size."""
+    from ewald import import_file
+    from ewald.gui import plots
+    from ewald.gui.plots import PlotsPanel
+
+    pipe = import_file(lammps_dir / "thermo" / "dump.lammpstrj")
+    host = QtWidgets.QWidget()
+    lay = QtWidgets.QVBoxLayout(host)
+    panel = PlotsPanel()
+    lay.addWidget(panel)
+    host.resize(700, 600)
+    host.show()
+    panel.set_data(pipe.compute(0))
+    for _ in range(5):
+        app.processEvents()
+    assert not panel.short and not panel.more_button.isVisible() and panel.save_button.isVisible()
+    tall_font = panel._font_size
+    host.resize(700, 220)
+    for _ in range(10):
+        app.processEvents()
+    QtTest.QTest.qWait(120)        # the font change redraws after a short pause
+    assert panel.short and panel.more_button.isVisible()
+    assert not panel.save_button.isVisible() and not panel.clear.isVisible() and not panel.hist.isVisible()
+    assert panel.link_label.parentWidget() is panel.top_bar and panel.sel_row.isHidden()
+    assert panel._font_size < tall_font and panel._font_size >= plots.SCREEN_FONT * plots.MIN_FONT_SCALE
+    panel._fill_more_menu()
+    texts = [a.text() for a in panel.more_menu.actions()]
+    assert texts[0] == "Save plot…"
+    host.resize(700, 600)
+    for _ in range(10):
+        app.processEvents()
+    assert not panel.short and panel.save_button.isVisible() and panel.link_label.parentWidget() is panel.sel_row
+    host.close()
+
+
+def test_view_cell_plots_never_go_short(app):
+    from ewald.gui.plots import PlotsPanel
+
+    panel = PlotsPanel()
+    panel.compact()
+    panel.resize(400, 150)
+    panel.show()
+    app.processEvents()
+    assert not panel.short and not panel.more_button.isVisible()
+    panel.close()
+
+
+def test_type_legend_shows_in_the_3d_view(app, pipe):
+    """view(type_legend=True) draws the legend in the 3D view too, not only in a saved picture."""
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow(pipe)
+    w.show()
+    app.processEvents()
+    assert "_type_legend" not in w.viewport.plotter.actors
+    w.render_page.type_legend.setChecked(True)
+    app.processEvents()
+    assert w.viewport.show_type_legend and "_type_legend" in w.viewport.plotter.actors
+    w.render_page.type_legend.setChecked(False)
+    app.processEvents()
+    assert "_type_legend" not in w.viewport.plotter.actors
+    w.close()

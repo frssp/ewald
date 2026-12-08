@@ -285,6 +285,7 @@ class Viewport(HudMixin, QtWidgets.QWidget):
         self.arrow_resolution = 6
         self.show_overlay = True
         self.show_legend = True           # the atoms' color bar or category swatches
+        self.show_type_legend = False     # the view's type_legend: names in their colors, top left
         self._has_colorbar = False
         self._colorbar_box = None         # (x0, y0, x1, y1) of the color bar cards, Qt px from the top right corner
         self.show_axes = True
@@ -674,8 +675,8 @@ class Viewport(HudMixin, QtWidgets.QWidget):
         # "trajectories:caps", one actor per radius, flat outlines): left behind, they stayed on screen
         # under the new scene, as dots, until the window closed
         stale += [n for n in self._scene_actors if n in p.actors]
-        for name in ("atoms", "atoms:glass", "atoms_lod", "bonds", "cell", "trajectories", "_legend", "_overlay",
-                     "_labels-labels", "measurements", "_measurements-labels", *stale):
+        for name in ("atoms", "atoms:glass", "atoms_lod", "bonds", "cell", "trajectories", "_legend", "_type_legend",
+                     "_overlay", "_labels-labels", "measurements", "_measurements-labels", *stale):
             p.remove_actor(name, render=False)
         self._scene_actors = set()
         for title in list(p.scalar_bars.keys()):
@@ -727,6 +728,8 @@ class Viewport(HudMixin, QtWidgets.QWidget):
         if self.show_legend:
             self._draw_colorbars(shown, drawn.legends)
             self._draw_color_legend(shown, dark)
+        if self.show_type_legend:
+            self._draw_type_legend(shown)
         if self.overlay_text and self.show_overlay:
             self._draw_caption(self.overlay_text, dark)
         if self._first:
@@ -1376,6 +1379,20 @@ class Viewport(HudMixin, QtWidgets.QWidget):
         self.plotter.add_actor(_image_actor(rgba, x0 - W, -y0 - rgba.shape[0], (1.0, 1.0)), name="_legend",
                                reset_camera=False, render=False)
         self._has_colorbar = True
+
+    def _draw_type_legend(self, data):
+        """The particle type legend (``type_legend``) under the view chips at the top left, drawn by
+        :func:`ewald.overlays.type_legend_rgba` so the view and a saved picture look the same."""
+        from ..overlays import type_legend_rgba
+
+        ratio = self._vtk_ratio()
+        rgba = type_legend_rgba(data, int(round(self.COLORBAR_FONT * ratio)), self.style.background,
+                                getattr(self.style, "type_colors", None) or None)
+        if rgba is None:
+            return
+        left, top = self._inset_px()
+        self.plotter.add_actor(_image_actor(rgba, left + 4 * ratio, -top - 4 * ratio - rgba.shape[0], (0.0, 1.0)),
+                               name="_type_legend", reset_camera=False, render=False)
 
     def _inset_px(self) -> tuple[float, float]:
         """:meth:`hud_insets` in VTK display pixels."""

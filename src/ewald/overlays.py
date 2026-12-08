@@ -473,6 +473,60 @@ def type_entries(data, type_colors: dict | None = None) -> list[tuple[str, np.nd
     return out
 
 
+TYPE_LEGEND_CONTRAST = 3.0   # a type name against its panel at least (WCAG 1.4.11 for graphics)
+
+
+def _luminance(rgb) -> float:
+    v = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in (float(x) for x in rgb[:3])]
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+
+def contrast(a, b) -> float:
+    """WCAG contrast ratio of two RGB colors (0-1)."""
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def readable(rgb, panel, minimum: float = TYPE_LEGEND_CONTRAST) -> tuple:
+    """``rgb`` as it is when it reads on ``panel``, else moved toward black (light panel) or white
+    (dark panel) until it does: the element color stays recognizable, a white H turns grey."""
+    rgb = tuple(float(c) for c in rgb[:3])
+    if contrast(rgb, panel) >= minimum:
+        return rgb
+    toward = 0.0 if _luminance(panel) > 0.18 else 1.0
+    for k in range(1, 51):
+        t = k / 50
+        out = tuple(c + (toward - c) * t for c in rgb)
+        if contrast(out, panel) >= minimum:
+            return out
+    return out
+
+
+def type_legend_style(background, transparent: bool = False) -> dict:
+    """The panel behind the type legend (D-entry "type legend"): close to the background (5 % toward
+    the ink), a rounded edge a little stronger; names in their element colors made readable on it."""
+    from .colormaps import to_rgb
+
+    bg = (1.0, 1.0, 1.0) if transparent else tuple(to_rgb(background))
+    ink = ink_color(background, transparent)
+    mix = lambda t: tuple(b + (i - b) * t for b, i in zip(bg, ink))   # noqa: E731
+    return {"fill": mix(0.05), "edge": mix(0.18), "alpha": 0.92 if transparent else 1.0}
+
+
+def type_legend_rgba(data, font_px: int, background, type_colors=None):
+    """The type legend alone as an RGBA image (transparent around its panel), for the 3D view;
+    the same panel, colors and layout as a picture's. None when ``data`` has no types."""
+    side = int(np.ceil(max(10, font_px) / 0.03)) + 1    # overlay_layout's font is 3 % of the height
+    lay = overlay_layout(data, (side, side), legend=False, type_legend=True, type_colors=type_colors,
+                         background=background)
+    b = lay.get("types_box")
+    if b is None:
+        return None
+    rgba = draw_overlays(np.zeros((side, side, 4), np.uint8), data, legend=False, type_legend=True,
+                         type_colors=type_colors, background=background)
+    return np.ascontiguousarray(rgba[b["y"]:b["y"] + b["h"] + 2, b["x"]:b["x"] + b["w"] + 2])
+
+
 def is_dark(background, transparent: bool = False) -> bool:
     """Whether lines and text on ``background`` should be light (never on a transparent one)."""
     from .colormaps import to_rgb
@@ -558,12 +612,22 @@ def overlay_layout(data, size, *, text=None, legend=True, type_legend=False, sca
         out["text"] = {"x": int(0.02 * w), "y": y, "text": str(text)}
         y += int(1.6 * fs)
     if type_legend:
-        rows = []
-        for name, rgb in type_entries(data, type_colors):
-            rows.append({"x": int(0.02 * w), "y": y, "d": fs, "name": name, "rgb": rgb})
-            y += int(1.35 * fs)
-        if rows:
+        # bold names in their colors on a quiet panel (D-entry "type legend"; no swatches)
+        entries = type_entries(data, type_colors)
+        if entries:
+            style = type_legend_style(background, transparent)
+            pad, line = int(0.55 * fs), int(1.35 * fs)
+            x0 = int(0.02 * w)
+            width = 2 * pad + int(0.72 * fs * max(len(n) for n, _ in entries))
+            rows = []
+            for k, (name, rgb) in enumerate(entries):
+                rows.append({"x": x0 + pad, "y": y + pad // 2 + k * line, "d": fs, "name": name, "rgb": rgb,
+                             "text_rgb": readable(rgb, style["fill"])})
+            height = pad + len(entries) * line
             out["types"] = rows
+            out["types_box"] = {"x": x0, "y": y, "w": width, "h": height, "radius": max(3, int(0.4 * fs)),
+                                "fill": style["fill"], "edge": style["edge"], "alpha": style["alpha"]}
+            y += height + int(0.4 * fs)
     if legend:
         from .colorbars import colorbar_items
 
@@ -616,11 +680,19 @@ def draw_overlays(rgba: np.ndarray, data, *, text=None, legend=True, type_legend
     if "text" in lay:
         t = lay["text"]
         draw.text((t["x"], t["y"]), t["text"], fill=ink, font=font)
-    for row in lay.get("types", []):
-        x, y, d = row["x"], row["y"], row["d"]
-        fill = tuple(int(255 * v) for v in row["rgb"]) + (255,)
-        draw.ellipse([x, y, x + d, y + d], fill=fill, outline=ink, width=max(1, d // 14))
-        draw.text((x + int(1.5 * d), y + d // 2), row["name"], fill=ink, font=font, anchor="lm")
+    if "types_box" in lay:
+        b = lay["types_box"]
+        to255 = lambda c, a=1.0: tuple(int(round(255 * v)) for v in c[:3]) + (int(round(255 * a)),)   # noqa: E731
+        box = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ImageDraw.Draw(box).rounded_rectangle([b["x"], b["y"], b["x"] + b["w"], b["y"] + b["h"]], radius=b["radius"],
+                                              fill=to255(b["fill"], b["alpha"]), outline=to255(b["edge"]),
+                                              width=max(1, fs // 14))
+        im.alpha_composite(box)
+        draw = ImageDraw.Draw(im)
+        bold = ImageFont.truetype(font_manager.findfont("DejaVu Sans:bold"), fs)
+        for row in lay["types"]:
+            draw.text((row["x"], row["y"] + int(0.675 * fs)), row["name"], fill=to255(row["text_rgb"]), font=bold,
+                      anchor="lm")
     if "scale_bar" in lay:
         sb = lay["scale_bar"]
         th = sb["thickness"]
