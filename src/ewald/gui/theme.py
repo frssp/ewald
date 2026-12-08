@@ -269,8 +269,8 @@ QLabel#muted {{ color: {muted}; }}
 QLabel#section {{ color: {muted}; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }}
 QToolButton#pluginSort {{ color: {muted}; font-size: 11px; padding: 0 2px; }}
 QLabel#welcomeTitle {{ font-size: 20px; font-weight: 600; }}
-QToolButton#welcomeRecent {{ color: {accent}; border: none; padding: 3px 0px; text-align: left; }}
-QToolButton#welcomeRecent:hover {{ color: {accent_hover}; text-decoration: underline; }}
+QToolButton#welcomeRecent, QToolButton#welcomeExample {{ color: {accent}; border: none; padding: 3px 0px; text-align: left; }}
+QToolButton#welcomeRecent:hover, QToolButton#welcomeExample:hover {{ color: {accent_hover}; text-decoration: underline; }}
 QFrame#viewbar {{ background: {bg}; border-bottom: 1px solid {border}; }}
 QFrame#viewbar QToolButton {{ padding: 4px 6px; }}
 /* the view chips floating over the 3D view (D62) */

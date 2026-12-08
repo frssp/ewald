@@ -203,7 +203,7 @@ def test_welcome_page_lists_examples_and_the_empty_view_is_dimmed(app):
     w.show()
     app.processEvents()
     page = w.panel.welcome
-    links = [b for b in page.findChildren(QtWidgets.QToolButton, "welcomeRecent")]
+    links = [b for b in page.findChildren(QtWidgets.QToolButton, "welcomeExample")]
     names = [b.text() for b in links]
     assert names[-SHOWN_EXAMPLES:] == [ex.file for ex in examples.EXAMPLES[:SHOWN_EXAMPLES]]
     assert not w.viewport._viewbar.isEnabled() and not w.viewport._displaybar.isEnabled()

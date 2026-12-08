@@ -111,13 +111,13 @@ class WelcomePage(QtWidgets.QWidget):
             act.setToolTip(ex.description)
             act.triggered.connect(lambda _=False, f=ex.file: self.exampleRequested.emit(f))
 
-    def _link_row(self, text: str, tip: str, note: str, clicked):
+    def _link_row(self, text: str, tip: str, note: str, clicked, name: str = "welcomeRecent"):
         """One line of a list: a link and a muted note that clips when the page is narrow."""
         row = QtWidgets.QWidget()
         lay = QtWidgets.QHBoxLayout(row)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(10)
-        b = QtWidgets.QToolButton(text=text, objectName="welcomeRecent", toolTip=tip, autoRaise=True)
+        b = QtWidgets.QToolButton(text=text, objectName=name, toolTip=tip, autoRaise=True)
         b.setCursor(QtCore.Qt.PointingHandCursor)
         b.clicked.connect(clicked)
         where = QtWidgets.QLabel(note, objectName="muted", toolTip=note)
@@ -131,7 +131,8 @@ class WelcomePage(QtWidgets.QWidget):
 
         for ex in examples.EXAMPLES[:SHOWN_EXAMPLES]:
             self.example_box.addWidget(self._link_row(ex.file, f"{ex.file} ({ex.format})", ex.description,
-                                                      lambda _=False, f=ex.file: self.exampleRequested.emit(f)))
+                                                      lambda _=False, f=ex.file: self.exampleRequested.emit(f),
+                                                      name="welcomeExample"))
 
     def refresh(self):
         """Re-read the recent files (shown each time the page appears)."""
