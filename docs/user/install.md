@@ -205,8 +205,8 @@ connection down with it (`The X11 connection broke`, `XIO: fatal IO error`, `mal
 core dump). On a forwarded display `ewald gui` therefore uses the **Legacy GL** viewport, which
 draws like VESTA: OpenGL 1.x display lists, so the structure crosses the network once, your own
 computer's GPU draws it, and rotating only sends a new camera matrix. Picking, measuring, the view
-buttons, styles, legends and color bar cards work as usual (the cards are sent once as pictures);
-impostor spheres, smooth edges and 3D text don't (spheres are meshes, and above 400,000 atoms points), and Render still uses the full
+buttons, styles, legends, color bar cards, atom labels and measurement values work as usual (they
+are sent once as pictures); impostor spheres and smooth edges don't (spheres are meshes, and above 400,000 atoms points), and Render still uses the full
 renderers offscreen. Preferences › 3D view › Viewport renderer (`auto`, `vtk`, `legacy-gl`) or
 `EWALD_VIEWPORT=vtk|legacy-gl` choose it by hand; the setting takes effect at the next start.
 

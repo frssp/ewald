@@ -1247,6 +1247,59 @@ def test_legacy_viewport_draws_the_legends_and_color_bar_cards(app, cu_fcc):
     v.close()
     _dispose(host)
 
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GL window needs an X display (xvfb-run)")
+def test_legacy_viewport_draws_atom_labels_measurements_and_profile_marks(app, cu_fcc):
+    """Atom labels, measurement values (pictures at 3D points, one display list per distinct text)
+    and a profile's see-through plane and slab show in the OpenGL 1.x viewport too."""
+    from ewald.gui.legacy_viewport import LegacyViewport, text_picture
+
+    host, v = _hud_host(app, LegacyViewport, cu_fcc)
+    v.setGeometry(0, 0, 700, 500)
+    app.processEvents()
+
+    def frame():
+        for _ in range(5):
+            app.processEvents()
+        v.view.makeCurrent()   # paint now: a queued update may not have painted yet
+        v.view.paintGL()
+        v.view.doneCurrent()
+        return v.view.grabFramebuffer()
+
+    v.redraw()
+    bare = frame()
+    assert v.view.renderer._labels is None
+    v.style.labels = True
+    v.style.measurements = [[0, 1]]
+    v.redraw()
+    frame()
+    points, lists, sizes = v.view.renderer._labels
+    assert len(points) == cu_fcc.count + 1
+    assert len(set(lists)) == 2 == len(v.view.renderer._label_lists)   # "Cu" once, plus the distance
+    pic = text_picture("Cu", 12, "white", shadow=True)
+    assert pic.shape[2] == 4 and pic[..., 3].max() == 255 and pic.shape[1] > pic.shape[0]
+    v.style.labels, v.style.measurements = None, []
+    v.redraw()
+    frame()
+    assert v.view.renderer._labels is None and v.view.renderer._label_lists == []
+
+    a = float(cu_fcc.cell.matrix[0, 0])
+    quad = np.array([[0, 0, a / 2], [a, 0, a / 2], [a, a, a / 2], [0, a, a / 2]])
+    v.set_axis_plane(quad)
+    marked = frame()
+    assert len(v.view.renderer._marks) == 1
+    W, H = v.view.width(), v.view.height()
+    changed = sum(marked.pixelColor(x, y) != bare.pixelColor(x, y) for x in range(0, W, 9) for y in range(0, H, 9))
+    assert changed > 20
+    v.set_axis_slab(np.vstack([quad, quad + [0, 0, 1.0]]))
+    frame()
+    v.set_axis_plane(None)
+    v.set_axis_slab(None)
+    frame()
+    assert v.view.renderer._marks == []
+    v.close()
+    _dispose(host)
+
 def test_view_waits_for_its_modules_imported_on_a_thread(app, monkeypatch):
     # a cold Windows start spent 9 s importing pyvistaqt/VTK on the GUI thread (freezes.log,
     # 2026-11-05): the window could not be resized meanwhile. Now a thread imports them and the

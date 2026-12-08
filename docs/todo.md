@@ -159,8 +159,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   context menus have no mnemonics; Edit has no Find in notebook; the Keyboard shortcuts window lists
   shortcuts but cannot change them; the palette's recent commands are kept for the session only.
 - Profiles along the cell and the 3D view (`linking` "space" links, Align 3D view): the plot's
-  range fills the 3D view's width in Angstrom, not pixel for pixel with the plot's axes; the
-  OpenGL 1.x viewport draws no hover plane or slab box; picks on replicated copies (`replicate=`) only ring
+  range fills the 3D view's width in Angstrom, not pixel for pixel with the plot's axes; picks on replicated copies (`replicate=`) only ring
   the atoms of the first copy; a profile along a tilted cell vector keeps no `Keep as selection`
   (expressions have no fractional coordinates).
 - Search box and + Step (D57): the step list of the notebook bar's + Step and the Ctrl+K palette leave
@@ -445,7 +444,7 @@ GUI
   layout forgets where a structure tab was (it opens next to the Structure tab again); a tab's
   camera reaches its cell only through its right click › Write view to notebook; tabs follow the
   one timeline (a tab's `frame` setting only affects `pipe.render(tab=...)` and snapshots).
-- Atom labels (`view(pipe, labels=...)`): not drawn on the OpenGL 1.x viewport (`ssh -X`), not on
+- Atom labels (`view(pipe, labels=...)`): not drawn on
   boundary or replicated images, and not hidden behind nearer atoms (they always show, as in VESTA).
 - Render frame (the picture's region on the 3D view, `view(pipe, region=...)`): not drawn on
   the OpenGL 1.x viewport (`ssh -X`); in perspective, a frame off the view center moves the
@@ -1142,7 +1141,7 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   lists are over the network. The container's X servers crash on indirect GLX, so it is tested on
   direct Mesa only. If Qt's context fails where plain GLX works, draw into a raw GLX child window
   instead of `QOpenGLWindow`. Same for the VTK probe and Mesa fallback, and whether `glDrawPixels` of the
-  legend and color bar pictures inside display lists is fast enough there.
+  legend, color bar and label pictures inside display lists is fast enough there.
 - GUI startup checks on a Wayland desktop and on Fedora (the xcb library check is skipped when
   `WAYLAND_DISPLAY` is set; the Fedora package names in its message are untested).
 - The ewald-plumed plugin with PLUMED from conda-forge on macOS and Windows, and with a 2.10

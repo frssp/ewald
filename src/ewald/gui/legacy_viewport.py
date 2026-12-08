@@ -2,8 +2,8 @@
 
 Same toolbar, tools, picking and camera API as :class:`~ewald.gui.viewport.Viewport`; the 3D view
 is a ``QOpenGLWindow`` drawing display lists instead of a VTK render window. It has no impostors,
-FXAA, depth peeling or 3D text, which forwarded GLX could not do anyway. The legends and color bar
-cards are the same RGBA pictures the VTK view shows, drawn with ``glDrawPixels``.
+FXAA or depth peeling, which forwarded GLX could not do anyway. The legends, color bar cards, atom
+labels and measurement values are RGBA pictures drawn with ``glDrawPixels``, as the VTK view shows them.
 """
 from __future__ import annotations
 
@@ -18,6 +18,31 @@ from ..render import default_radii
 from .legacy_gl import FLAT_SPHERE_RESOLUTION, CameraPlotter, LegacyRenderer, pick_ray
 from .theme import TOKENS
 from .viewport import EMPTY_HINT, Viewport, _is_dark, control_click
+
+
+def text_picture(text: str, size: float, color, *, shadow: bool = False, box=None) -> np.ndarray:
+    """``text`` in bold DejaVu Sans of ``size`` px as an (H, W, 4) uint8 picture: with a dark drop
+    shadow (VTK's point labels) or on a rounded ``box`` ``(rgb, alpha)`` (its measurement values)."""
+    from PIL import Image, ImageDraw
+
+    from ..colorbars import _font
+    from ..colors import to_rgb
+
+    font = _font(size, True)
+    x0, y0, x1, y1 = font.getbbox(text)
+    pad = max(2, round(size * 0.3)) if box is not None else 1
+    w, h = int(x1 - x0) + 2 * pad + 1, int(y1 - y0) + 2 * pad + 1
+    rgb = tuple(round(255 * c) for c in to_rgb(color))
+    im = Image.new("RGBA", (w, h), rgb + (0,))
+    d = ImageDraw.Draw(im)
+    if box is not None:
+        fill, alpha = box
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=pad,
+                            fill=tuple(round(255 * c) for c in to_rgb(fill)) + (round(255 * alpha),))
+    if shadow:
+        d.text((pad - x0 + 1, pad - y0 + 1), text, font=font, fill=(0, 0, 0, 160))
+    d.text((pad - x0, pad - y0), text, font=font, fill=rgb + (255,))
+    return np.asarray(im)
 
 
 class GLView(QOpenGLWindow):
@@ -35,6 +60,8 @@ class GLView(QOpenGLWindow):
         self.pending = None         # (scene, kwargs) waiting for the context
         self.pending_overlay = None
         self.pending_images = None   # [(rgba, corner, dx, dy)] for LegacyRenderer.set_images
+        self.pending_labels = None   # (points, keys, pictures) for LegacyRenderer.set_labels
+        self.pending_marks = None    # (plane, slab, rgb) for LegacyRenderer.set_marks
         self.info = {"version": "", "renderer": "", "vendor": ""}
 
     def initializeGL(self):
@@ -58,6 +85,12 @@ class GLView(QOpenGLWindow):
         if self.pending_images is not None:
             r.set_images(self.pending_images)
             self.pending_images = None
+        if self.pending_labels is not None:
+            r.set_labels(*self.pending_labels)
+            self.pending_labels = None
+        if self.pending_marks is not None:
+            r.set_marks(*self.pending_marks)
+            self.pending_marks = None
         t = time.perf_counter()
         ratio = self.devicePixelRatio()
         r.draw(vp.plotter, round(self.width() * ratio), round(self.height() * ratio), axes=vp.show_axes)
@@ -202,6 +235,9 @@ class LegacyViewport(Viewport):
         self.caption.setText(EMPTY_HINT if self.data is None else self.overlay_text if self.show_overlay else "")
         self.caption.setVisible(bool(self.caption.text()))
         self.view.pending_images = self._cards(None if self.data is None else shown, scene.legends)
+        self.view.pending_labels = self._label_pictures(kw.get("labels") if self.data is not None else None,
+                                                        kw.get("measurements") if self.data is not None else None,
+                                                        dark)
         self._draw_picks()
         self.coarse = False
         self.view.update()
@@ -247,6 +283,48 @@ class LegacyViewport(Viewport):
                 rgba, x0, y0 = items_rgba(items, ink)
                 cards.append((rgba, "tr", x0 - W, y0) if right else (rgba, "tl", 12 * ratio, below))
         return cards
+
+    def _label_pictures(self, labels, measurements, dark: bool):
+        """Atom labels and the values of the view's ``measurements`` as pictures at 3D points, like the
+        VTK view's ``_draw_labels`` and ``_draw_measurements``: (points, keys, pictures)."""
+        from .. import measure
+        from ..overlays import atom_label_mask, atom_label_texts, label_params
+        from ..scene import MEASUREMENT_COLOR
+
+        ratio = self.view.devicePixelRatio()
+        points, keys, pictures = [], [], {}
+        if labels:
+            try:
+                params = label_params(labels)
+                idx = np.flatnonzero(atom_label_mask(self.data, params.get("types")))[
+                    : int(params.get("max_labels", 2000))]
+                texts = atom_label_texts(self.data, idx, params.get("text", "{type}"))
+            except (KeyError, TypeError, ValueError) as exc:
+                self.picked.emit(f"Labels: {exc}")
+                idx, texts, params = [], [], {}
+            color = params.get("color") or ("#E7E9EC" if dark else "black")
+            size = int(params.get("size") or 12) * ratio
+            pos = np.asarray(self.data.positions, float)
+            for i, text in zip(idx, texts):
+                key = ("label", text)
+                if key not in pictures:
+                    pictures[key] = text_picture(str(text), size, color, shadow=True)
+                points.append(pos[i])
+                keys.append(key)
+        if measurements:
+            try:
+                items = [m for m in measure.check(measurements) if max(m) < self.data.count]
+            except (TypeError, ValueError, IndexError) as exc:
+                self.picked.emit(f"Measurements: {exc}")
+                items = []
+            for m in items:
+                text = measure.text(self.data, m)
+                key = ("measure", text)
+                if key not in pictures:
+                    pictures[key] = text_picture(text, 14 * ratio, MEASUREMENT_COLOR, box=("#14161A", 0.6))
+                points.append(measure.anchor(self.data, m))
+                keys.append(key)
+        return (np.array(points, float), keys, pictures) if points else (None,)
 
     def on_colorbar(self, x, y) -> bool:
         """Window position (x, y from the top left, Qt px) is on the color bar cards."""
@@ -309,10 +387,22 @@ class LegacyViewport(Viewport):
         super().view_along(axis)
 
     def set_axis_plane(self, corners):
-        pass   # no see-through plane on OpenGL 1.x yet (docs/todo.md); alignment and slabs work
+        """A see-through plane at a profile position (4 x 3 ``corners``), None to remove it."""
+        self._marks = (corners, getattr(self, "_marks", (None, None))[1])
+        self._send_marks()
 
     def set_axis_slab(self, corners):
-        pass   # nor the slab's box; the atoms it selects are still marked
+        """A see-through slab of a profile's selected range (8 x 3 ``corners``), None to remove it."""
+        self._marks = (getattr(self, "_marks", (None, None))[0], corners)
+        self._send_marks()
+
+    def _send_marks(self):
+        from ..colors import to_rgb
+
+        plane, slab = self._marks
+        self.view.pending_marks = (None if plane is None else np.asarray(plane, float),
+                                   None if slab is None else np.asarray(slab, float), to_rgb(TOKENS["pick"]))
+        self.view.update()
 
     # ------------------------------------------------------------------ picking
     def click(self, x, y, width, height, extend=False):
