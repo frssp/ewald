@@ -41,6 +41,7 @@ GL_VERTEX_ARRAY, GL_NORMAL_ARRAY, GL_COLOR_ARRAY = 0x8074, 0x8075, 0x8076
 GL_VERSION, GL_RENDERER, GL_VENDOR = 0x1F02, 0x1F01, 0x1F00
 GL_FILL = 0x1B02
 GL_FRONT = 0x0404
+GL_RGBA, GL_UNSIGNED_BYTE, GL_UNPACK_ALIGNMENT = 0x1908, 0x1401, 0x0CF5
 
 _SIGNATURES = {
     "glClearColor": [ctypes.c_float] * 4, "glClear": [ctypes.c_uint], "glEnable": [ctypes.c_uint],
@@ -64,6 +65,10 @@ _SIGNATURES = {
     "glColorPointer": [ctypes.c_int, ctypes.c_uint, ctypes.c_int, ctypes.c_void_p],
     "glDrawElements": [ctypes.c_uint, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p],
     "glDrawArrays": [ctypes.c_uint, ctypes.c_int, ctypes.c_int],
+    "glRasterPos2d": [ctypes.c_double] * 2,
+    "glBitmap": [ctypes.c_int, ctypes.c_int] + [ctypes.c_float] * 4 + [ctypes.c_void_p],
+    "glDrawPixels": [ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p],
+    "glPixelStorei": [ctypes.c_uint, ctypes.c_int],
     "glGetString": [ctypes.c_uint], "glFinish": [], "glGetError": [], "glCullFace": [ctypes.c_uint],
 }
 
@@ -250,6 +255,7 @@ class LegacyRenderer:
         self._lists: list[int] = []      # opaque display lists
         self._glass: list[int] = []      # transparent display lists, drawn last
         self._overlay: list[int] = []    # picks / measurements, drawn without depth test
+        self._images: list[tuple] = []   # 2D cards (legends, color bars): (list, w, h, corner, dx, dy)
         self._line_width: dict = {}      # line lists: ("pixels", Lines.width) or ("world", Angstrom), set per draw
         self._unit: dict = {}
         self.centers = np.zeros((0, 3))  # for picking: sphere centers, radii and particle indices
@@ -565,6 +571,53 @@ class LegacyRenderer:
         gl.glEnable(GL_LIGHTING)
         gl.glEndList()
 
+    def set_images(self, images=()):
+        """2D pictures over the view, such as the legends and color bar cards the VTK viewport shows:
+        ``(rgba, corner, dx, dy)`` each, an (H, W, 4) uint8 image (top row first) placed ``dx``, ``dy``
+        device pixels from the ``"tl"`` or ``"tr"`` corner to its top-left pixel (``dx`` < 0 from the right).
+        Each image goes into a display list, so it crosses the network once, like the geometry."""
+        gl = self.gl
+        for entry in self._images:
+            gl.glDeleteLists(entry[0], 1)
+        self._images = []
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
+        for rgba, corner, dx, dy in images:
+            img = np.ascontiguousarray(np.asarray(rgba, np.uint8)[::-1])   # glDrawPixels starts at the bottom row
+            if img.ndim != 3 or img.shape[2] != 4 or not img.size:
+                continue
+            h, w = img.shape[:2]
+            n = gl.glGenLists(1)
+            gl.glNewList(n, GL_COMPILE)
+            gl.glDrawPixels(w, h, GL_RGBA, GL_UNSIGNED_BYTE, _ptr(img))
+            gl.glEndList()
+            self._images.append((n, w, h, corner, float(dx), float(dy)))
+
+    @staticmethod
+    def image_origin(corner, dx, dy, h, width, height) -> tuple[float, float]:
+        """Window position (origin bottom left, as OpenGL counts) of an image's bottom-left pixel."""
+        left = width + dx if corner == "tr" else dx
+        return float(round(left)), float(round(height - dy - h))
+
+    def _draw_images(self, width, height):
+        gl = self.gl
+        gl.glDisable(GL_DEPTH_TEST)
+        gl.glDisable(GL_LIGHTING)
+        gl.glEnable(GL_BLEND)
+        gl.glMatrixMode(GL_PROJECTION)
+        gl.glLoadIdentity()
+        gl.glMatrixMode(GL_MODELVIEW)
+        gl.glLoadIdentity()
+        for n, w, h, corner, dx, dy in self._images:
+            x, y = self.image_origin(corner, dx, dy, h, width, height)
+            # a raster position outside the view would be invalid and draw nothing: start at the
+            # bottom-left corner, which always is inside, and move by an empty bitmap (OpenGL 1.0)
+            gl.glRasterPos2d(-1.0, -1.0)
+            gl.glBitmap(0, 0, 0.0, 0.0, x, y, None)
+            gl.glCallList(n)
+        gl.glDisable(GL_BLEND)
+        gl.glEnable(GL_LIGHTING)
+        gl.glEnable(GL_DEPTH_TEST)
+
     # ---------------------------------------------------------------- draw
     def setup_state(self):
         """Lights and material state, once per context."""
@@ -645,6 +698,8 @@ class LegacyRenderer:
             gl.glEnable(GL_DEPTH_TEST)
         if axes:
             self._draw_axes(view, width, height)
+        if self._images:
+            self._draw_images(width, height)
 
     def _draw_axes(self, view, width, height):
         """x/y/z triad (red/green/blue) in the lower-left corner, rotated with the view."""

@@ -2,7 +2,8 @@
 
 Same toolbar, tools, picking and camera API as :class:`~ewald.gui.viewport.Viewport`; the 3D view
 is a ``QOpenGLWindow`` drawing display lists instead of a VTK render window. It has no impostors,
-FXAA, depth peeling, color bar or 3D text, which forwarded GLX could not do anyway.
+FXAA, depth peeling or 3D text, which forwarded GLX could not do anyway. The legends and color bar
+cards are the same RGBA pictures the VTK view shows, drawn with ``glDrawPixels``.
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ class GLView(QOpenGLWindow):
         self.renderer: LegacyRenderer | None = None
         self.pending = None         # (scene, kwargs) waiting for the context
         self.pending_overlay = None
+        self.pending_images = None   # [(rgba, corner, dx, dy)] for LegacyRenderer.set_images
         self.info = {"version": "", "renderer": "", "vendor": ""}
 
     def initializeGL(self):
@@ -53,6 +55,9 @@ class GLView(QOpenGLWindow):
         if self.pending_overlay is not None:
             r.set_overlay(*self.pending_overlay)
             self.pending_overlay = None
+        if self.pending_images is not None:
+            r.set_images(self.pending_images)
+            self.pending_images = None
         t = time.perf_counter()
         ratio = self.devicePixelRatio()
         r.draw(vp.plotter, round(self.width() * ratio), round(self.height() * ratio), axes=vp.show_axes)
@@ -69,6 +74,11 @@ class GLView(QOpenGLWindow):
 
     def mouseMoveEvent(self, e):
         if getattr(self, "_press", None) is None:  # no button down: the hover readout
+            if self.viewport.on_colorbar(e.position().x(), e.position().y()):
+                self.setCursor(QtCore.Qt.PointingHandCursor)   # a click folds the color bar cards
+                self.viewport.hover_leave()
+                return
+            self.unsetCursor()
             self.viewport.hover_move(e.position().x(), e.position().y(), self.width(), self.height())
             return
         pos = e.position()
@@ -174,7 +184,8 @@ class LegacyViewport(Viewport):
             light = kw.pop("light", None)
             flat = kw.get("atom_style") == "flat"
             explicit = kw.pop("sphere_resolution", None)
-            scene = build(take(self.data, kw), ctx=SceneContext(), visuals=kw.pop("visuals", None), **kw)
+            shown = take(self.data, kw)   # the view's color_by (display only)
+            scene = build(shown, ctx=SceneContext(), visuals=kw.pop("visuals", None), **kw)
         dark = _is_dark(self.style.background)
         from ..colors import to_rgb
 
@@ -190,10 +201,60 @@ class LegacyViewport(Viewport):
         self._set_controls(self.data is not None)
         self.caption.setText(EMPTY_HINT if self.data is None else self.overlay_text if self.show_overlay else "")
         self.caption.setVisible(bool(self.caption.text()))
+        self.view.pending_images = self._cards(None if self.data is None else shown, scene.legends)
         self._draw_picks()
         self.coarse = False
         self.view.update()
         self._build_time = time.perf_counter() - t0
+
+    def _cards(self, data, legends) -> list:
+        """The color bar cards (top right), the color rule swatches and the type legend (top left) as
+        pictures for :meth:`LegacyRenderer.set_images`: the same images and places as the VTK view's
+        ``_draw_colorbars``, ``_draw_color_legend`` and ``_draw_type_legend``."""
+        self._has_colorbar = False
+        self._colorbar_box = None
+        if data is None:
+            return []
+        from ..colorbars import colorbar_items, items_rgba
+        from ..overlays import color_legends, color_rule_items, ink_color, type_legend_rgba
+
+        ratio = self.view.devicePixelRatio()
+        W, H = max(1, round(self.view.width() * ratio)), max(1, round(self.view.height() * ratio))
+        ink = ink_color(self.style.background, False)
+        unit = self.COLORBAR_FONT * ratio
+        cards, below = [], 4 * ratio
+        if self.show_legend:
+            bars = color_legends(data, legends)
+            if bars:
+                items = colorbar_items(bars, (W, H), unit=unit, ink=ink, background=self.style.background,
+                                       collapsed=bool(getattr(self.style, "colorbar_collapsed", False)), chevrons=True)
+                rgba, x0, y0 = items_rgba(items, ink)
+                cards.append((rgba, "tr", x0 - W, y0))
+                self._colorbar_box = ((x0 - W) / ratio, y0 / ratio, (x0 + rgba.shape[1] - W) / ratio,
+                                      (y0 + rgba.shape[0]) / ratio)
+                self._has_colorbar = True
+        if self.show_type_legend:
+            rgba = type_legend_rgba(data, int(round(unit)), self.style.background,
+                                    getattr(self.style, "type_colors", None) or None)
+            if rgba is not None:
+                cards.append((rgba, "tl", 4 * ratio, 4 * ratio))
+                below = 4 * ratio + rgba.shape[0] + 8 * ratio
+        if self.show_legend:
+            right = not self._has_colorbar
+            items = color_rule_items(data, self.style.type_colors, {"small": int(round(unit))}, (W, H),
+                                     right=right, y=0)
+            if items:
+                rgba, x0, y0 = items_rgba(items, ink)
+                cards.append((rgba, "tr", x0 - W, y0) if right else (rgba, "tl", 12 * ratio, below))
+        return cards
+
+    def on_colorbar(self, x, y) -> bool:
+        """Window position (x, y from the top left, Qt px) is on the color bar cards."""
+        box = self._colorbar_box
+        if box is None:
+            return False
+        dx = x - self.view.width()
+        return box[0] <= dx <= box[2] and box[1] <= y <= box[3]
 
     def _reset_camera_now(self):
         from ..render import setup_camera
@@ -255,6 +316,9 @@ class LegacyViewport(Viewport):
 
     # ------------------------------------------------------------------ picking
     def click(self, x, y, width, height, extend=False):
+        if self.on_colorbar(x, y):
+            self.toggle_colorbars()   # a click on a color bar card folds or unfolds them, never picks behind
+            return
         if self.data is not None:
             self._click(x, y, extend, lambda x, y: self.pick_at(x, y, width, height))
 

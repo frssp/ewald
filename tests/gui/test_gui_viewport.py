@@ -1199,6 +1199,54 @@ def test_legacy_viewport_puts_the_chips_around_the_view(app, cu_fcc):
     v.close()
     _dispose(host)
 
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GL window needs an X display (xvfb-run)")
+def test_legacy_viewport_draws_the_legends_and_color_bar_cards(app, cu_fcc):
+    """The OpenGL 1.x viewport shows the type legend (D127), the color bar cards and the color rule
+    swatches as the VTK view's own pictures, drawn with glDrawPixels; a click on a card folds it."""
+    from ewald.gui.legacy_viewport import LegacyViewport
+    from ewald.overlays import type_legend_rgba
+
+    host, v = _hud_host(app, LegacyViewport, cu_fcc)
+    v.setGeometry(0, 0, 700, 500)
+    app.processEvents()
+
+    def frame():
+        v.redraw()
+        for _ in range(5):
+            app.processEvents()
+        v.view.makeCurrent()   # paint now: a queued update may not have painted yet
+        v.view.paintGL()
+        v.view.doneCurrent()
+        return v.view.grabFramebuffer()
+
+    v.show_type_legend = False
+    bare = frame()
+    assert v.view.renderer._images == [] and v._colorbar_box is None
+    v.show_type_legend = True
+    img = frame()
+    (_, w, h, corner, dx, dy), = v.view.renderer._images
+    ratio = v.view.devicePixelRatio()
+    expect = type_legend_rgba(cu_fcc, round(v.COLORBAR_FONT * ratio), v.style.background)
+    assert (h, w) == expect.shape[:2] and corner == "tl"
+    inside = [(x, y) for x in range(int(dx), int(dx + w)) for y in range(int(dy), int(dy + h))]
+    assert any(img.pixelColor(x, y) != bare.pixelColor(x, y) for x, y in inside[::7])   # drawn in the GL frame
+
+    pipe = Pipeline(StaticSource(cu_fcc))
+    pipe.add(mods.ColorCoding("Position.Z"))
+    v.set_data(pipe.compute(0))
+    frame()
+    corners = sorted(c for _, _, _, c, _, _ in v.view.renderer._images)
+    assert corners == ["tl", "tr"] and v._colorbar_box is not None
+    box = v._colorbar_box
+    x, y = v.view.width() + (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    assert v.on_colorbar(x, y) and not v.on_colorbar(5, v.view.height() - 5)
+    folded = v.style.colorbar_collapsed
+    v.click(x, y, v.view.width(), v.view.height())
+    assert v.style.colorbar_collapsed != folded and v.picks == []
+    v.close()
+    _dispose(host)
+
 def test_view_waits_for_its_modules_imported_on_a_thread(app, monkeypatch):
     # a cold Windows start spent 9 s importing pyvistaqt/VTK on the GUI thread (freezes.log,
     # 2026-11-05): the window could not be resized meanwhile. Now a thread imports them and the

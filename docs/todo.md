@@ -187,8 +187,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Atom color rules (`ewald.color_rule`): a step's category colors (structure types) can only be changed
   through the step (`color_by_type=False` plus `paint`), not per category in the Colors card as OVITO's
   type list does; `color_by` an integer property uses a continuous color map, not one color per value;
-  the legacy OpenGL (ssh -X) viewport draws no category legend and no type legend (D127), and the GUI viewport's legend has no
-  on/off switch (`Viewport.show_legend`). Plugin modifiers that write "Color" show as "custom" until
+  the GUI viewport's legend has no on/off switch (`Viewport.show_legend`). Plugin modifiers that write "Color" show as "custom" until
   they call `color_rule.record` (not yet in `plugin_api`).
 
 - Workflows (`ewald.workflow`): opening one step's input next to its output (INCAR/KPOINTS as
@@ -722,9 +721,9 @@ Visualization plugins (later phases of the Scene IR plan)
   see-through isosurface comes out washed white; the material tone still differs (ray-traced
   atoms lighter, vector highlights as rings); the ray tracer's flat style also flattens surfaces
   and arrows; the OpenGL 1.x viewport blends see-through surfaces unsorted, so they look lighter.
-- Color bars: the legacy OpenGL 1.x viewport (ssh -X) draws the color maps but no color bar card
-  (`gui/viewport.py` `_draw_colorbars` has the image to draw), so it cannot fold them either; the card can cover an `Attributes`
-  overlay placed top right.
+- Color bars: the card can cover an `Attributes` overlay placed top right. In the legacy OpenGL 1.x
+  viewport (ssh -X) hovering a card shows no tooltip, and its cards and legends were checked under
+  xvfb only, not over a real `ssh -X` (see "Verify outside the cloud container").
 - Trajectory lines:
   a trail ends at the last traced frame before the current one, not at the atom's current
   position between traced frames (step > 1); color by a per-frame particle property along the
@@ -1142,7 +1141,8 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   under VTK): whether Qt's GLX integration gets an indirect context there, and how fast display
   lists are over the network. The container's X servers crash on indirect GLX, so it is tested on
   direct Mesa only. If Qt's context fails where plain GLX works, draw into a raw GLX child window
-  instead of `QOpenGLWindow`. Same for the VTK probe and Mesa fallback.
+  instead of `QOpenGLWindow`. Same for the VTK probe and Mesa fallback, and whether `glDrawPixels` of the
+  legend and color bar pictures inside display lists is fast enough there.
 - GUI startup checks on a Wayland desktop and on Fedora (the xcb library check is skipped when
   `WAYLAND_DISPLAY` is set; the Fedora package names in its message are untested).
 - The ewald-plumed plugin with PLUMED from conda-forge on macOS and Windows, and with a 2.10
