@@ -1668,7 +1668,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   2026-12-07 UI/UX review: name, path and key ran together on one line and nothing showed why
   a row matched).
 - **Alternatives:** leaving the rows as they were.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #192.
 
 ### D126. A low Plots panel keeps one row of controls and a smaller screen font (2026-12-08)
 
@@ -1679,7 +1679,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   size. The owner picked "(a) Mockup대로" (item P8 of the 2026-12-07 UI/UX review: two rows
   of controls took a third of a low panel and the y label was cut to "Energy (e").
 - **Alternatives:** (b) only the smaller font, two rows kept; (c) leaving it.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #192.
 
 ### D127. The type legend: bold names in their colors on a quiet panel, in the 3D view too (2026-12-08)
 
@@ -1694,7 +1694,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** swatch and black name as before (also drawn in the 3D view); a dark panel
   behind the colored names; a translucent dark panel; a quiet panel with an outline on faint
   colors; the legend in pictures only.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #192.
 
 ## Adding an entry
 
