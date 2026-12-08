@@ -446,8 +446,7 @@ GUI
   one timeline (a tab's `frame` setting only affects `pipe.render(tab=...)` and snapshots).
 - Atom labels (`view(pipe, labels=...)`): not drawn on
   boundary or replicated images, and not hidden behind nearer atoms (they always show, as in VESTA).
-- Render frame (the picture's region on the 3D view, `view(pipe, region=...)`): not drawn on
-  the OpenGL 1.x viewport (`ssh -X`); in perspective, a frame off the view center moves the
+- Render frame (the picture's region on the 3D view, `view(pipe, region=...)`): in perspective, a frame off the view center moves the
   camera sideways instead of an off-axis projection (exact at the focal distance only); the
   Overlay elements and text label are not previewed inside the frame; Claude's `set_view` can set
   `region` but no tool tells it the frame on screen.

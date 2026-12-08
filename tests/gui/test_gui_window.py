@@ -960,6 +960,63 @@ def test_layout_moves_grey_out_when_they_do_nothing(app, pipe):
     assert len(wb.layout.groups()) == groups
     w.close()
 
+def test_render_frame_on_the_legacy_gl_view(app, pipe, monkeypatch):
+    """The OpenGL 1.x viewport (ssh -X) shows the Render frame too: the dimmed outside, the outline and
+    the handles drawn by its own paint, dragged through the same event filter on its GL window."""
+    from ewald.gui.app import MainWindow
+    from ewald.gui.legacy_gl import LegacyRenderer
+    from ewald.gui.legacy_viewport import LegacyViewport
+
+    monkeypatch.setenv("EWALD_VIEWPORT", "legacy-gl")
+    w = MainWindow(pipe)
+    w.resize(1200, 800)
+    w.show()
+    app.processEvents()
+    vp, frame = w.viewport, w.render_frame
+    assert isinstance(vp, LegacyViewport) and frame is not None and frame.widget is vp.view
+    assert vp.frame_overlay is frame and frame.geometry() is None   # hidden off the Render page
+    w.set_workspace(1)
+    app.processEvents()
+    assert frame.visible
+
+    def paint():
+        app.processEvents()
+        vp.view.makeCurrent()
+        vp.view.paintGL()
+        vp.view.doneCurrent()
+        return vp.view.grabFramebuffer()
+
+    img = paint()
+    ratio = vp.view.devicePixelRatio()
+    g = frame.geometry(ratio)
+    left, top, fw, fh = frame.rect()
+    W, H = vp.view.width(), vp.view.height()
+    acc = QtGui.QColor(*[round(255 * c) for c in g["accent"]])
+    edge = img.pixelColor(round((left + fw / 2) * ratio), round(top * ratio))      # the north handle
+    assert abs(edge.red() - acc.red()) + abs(edge.green() - acc.green()) + abs(edge.blue() - acc.blue()) < 40
+    dim, loop, handles = LegacyRenderer.frame_quads(W, H, frame.geometry())
+    assert dim.shape == (4, 4, 2) and handles.shape == (8, 4, 2) and loop.shape == (5, 2)
+    assert np.abs(loop).max() <= 1.0 + 1e-9
+
+    rect = frame.rect()
+    x0, y0 = rect[0] + rect[2], rect[1] + rect[3]
+    for kind, x, y, buttons in ((QtCore.QEvent.MouseButtonPress, x0, y0, QtCore.Qt.LeftButton),
+                                (QtCore.QEvent.MouseMove, x0 - 40, y0 - 10, QtCore.Qt.LeftButton),
+                                (QtCore.QEvent.MouseButtonRelease, x0 - 40, y0 - 10, QtCore.Qt.NoButton)):
+        e = QtGui.QMouseEvent(kind, QtCore.QPointF(x, y), QtCore.QPointF(x, y), QtCore.Qt.LeftButton, buttons,
+                              QtCore.Qt.NoModifier)
+        assert frame.eventFilter(vp.view, e)
+    assert frame.region is not None and frame.region[2] < 0.95
+    assert w.pipeline.view.region == pytest.approx(list(frame.region), abs=1e-3)
+    before = vp.plotter.camera.parallel_scale
+    w.render_page.fit_frame()
+    assert vp.plotter.camera.parallel_scale != before
+    w.set_workspace(0)
+    app.processEvents()
+    assert not frame.visible and frame.geometry() is None
+    w.close()
+
+
 def test_render_page_frame_on_the_3d_view(app, pipe, tmp_path):
     """The Render page shows the live 3D view with the picture's frame; dragging the frame sets the
     region (written to pipe.view), a side changes the picture size, Fit zooms the view into the frame."""

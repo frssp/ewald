@@ -721,7 +721,8 @@ class LegacyRenderer:
         gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
         gl.glEnable(GL_LINE_SMOOTH)
 
-    def draw(self, plotter: CameraPlotter, width: int, height: int, axes: bool = True):
+    def draw(self, plotter: CameraPlotter, width: int, height: int, axes: bool = True, frame=None):
+        """One frame; ``frame``: the Render frame to draw over it (``RenderFrame.geometry``), or None."""
         gl = self.gl
         plotter.bounds = self.bounds
         gl.glViewport(0, 0, width, height)
@@ -777,6 +778,59 @@ class LegacyRenderer:
         labels = None if self._labels is None else self.project(self._labels[0], proj, view, width, height)
         if self._images or labels is not None:
             self._draw_images(width, height, labels)
+        if frame is not None:
+            self._draw_frame(width, height, frame)
+
+    @staticmethod
+    def frame_quads(width, height, frame):
+        """The Render frame's dimmed outside (4 quads), outline (closed loop) and 8 handles, in
+        normalized device coordinates: (dim, loop, handles), each an (N, 4, 2) or (5, 2) array."""
+        left, top, fw, fh = frame["rect"]
+        x0, x1 = left, left + fw
+        y0, y1 = height - top - fh, height - top          # OpenGL window y goes up
+        W, H = float(width), float(height)
+        cx0, cx1, cy0, cy1 = max(x0, 0), min(x1, W), max(y0, 0), min(y1, H)
+
+        def quad(a, b, c, d):
+            return [(a, b), (c, b), (c, d), (a, d)]
+
+        dim = [quad(0, 0, W, cy0), quad(0, cy1, W, H), quad(0, cy0, cx0, cy1), quad(cx1, cy0, W, cy1)]
+        s = frame["handle"]
+        mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+        handles = [quad(px - s, py - s, px + s, py + s) for px, py in
+                   ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (mx, y0), (mx, y1), (x0, my), (x1, my))]
+        loop = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+
+        def ndc(pts):
+            a = np.asarray(pts, float)
+            return np.stack([a[..., 0] / W * 2 - 1, a[..., 1] / H * 2 - 1], -1)
+
+        return ndc(dim), ndc(loop), ndc(handles)
+
+    def _draw_frame(self, width, height, frame):
+        gl = self.gl
+        dim, loop, handles = self.frame_quads(width, height, frame)
+        flat = lambda q: np.column_stack([q.reshape(-1, 2), np.zeros(q.size // 2)])  # noqa: E731
+        gl.glDisable(GL_DEPTH_TEST)
+        gl.glDisable(GL_LIGHTING)
+        gl.glMatrixMode(GL_PROJECTION)
+        gl.glLoadIdentity()
+        gl.glMatrixMode(GL_MODELVIEW)
+        gl.glLoadIdentity()
+        gl.glEnable(GL_BLEND)
+        r, g, b = frame["dim"]
+        gl.glColor4d(r, g, b, frame["dim_alpha"])
+        tri = np.array([[0, 1, 2], [0, 2, 3]])
+        self._draw_arrays(flat(dim), (tri[None] + 4 * np.arange(len(dim))[:, None, None]).reshape(-1, 3))
+        gl.glDisable(GL_BLEND)
+        r, g, b = frame["accent"]
+        gl.glColor4d(r, g, b, 1.0)
+        gl.glLineWidth(float(frame["line_width"]))
+        seg = np.column_stack([np.arange(4), np.arange(1, 5)]).ravel()
+        self._draw_arrays(flat(loop)[seg], None, mode=GL_LINES)
+        self._draw_arrays(flat(handles), (tri[None] + 4 * np.arange(len(handles))[:, None, None]).reshape(-1, 3))
+        gl.glEnable(GL_LIGHTING)
+        gl.glEnable(GL_DEPTH_TEST)
 
     def _draw_axes(self, view, width, height):
         """x/y/z triad (red/green/blue) in the lower-left corner, rotated with the view."""

@@ -4,7 +4,8 @@ The frame keeps the picture's aspect ratio and a fixed place on screen, so zoomi
 changes what is inside it, and the picture is exactly what the frame covers (:mod:`ewald.framing`).
 Drag a corner to resize it, a side's middle handle to change the picture's aspect (its width or height
 in pixels), and the frame's edge to move it; anywhere else the mouse turns and zooms the view as usual.
-Drawn as VTK 2D actors in the viewport's renderer; the OpenGL 1.x viewport has no frame yet.
+Drawn as VTK 2D actors in the viewport's renderer; the OpenGL 1.x viewport draws the same quads and
+lines itself from :meth:`RenderFrame.geometry` (``LegacyRenderer.draw(frame=...)``).
 """
 from __future__ import annotations
 
@@ -109,11 +110,16 @@ class RenderFrame(QtCore.QObject):
         self._actors = None
         self._drag = None            # (part, press position, rect at press)
         self._observer = None
-        widget = getattr(viewport.plotter, "interactor", None)
+        # the VTK view's interactor widget, or the OpenGL 1.x viewport's native GL window (a QWindow)
+        self.vtk = getattr(viewport, "frame_window", None) is None
+        widget = getattr(viewport.plotter, "interactor", None) if self.vtk else viewport.frame_window
         self.widget = widget
+        if not self.vtk:
+            viewport.frame_overlay = self   # drawn by the viewport's own paint
         if widget is not None:
             widget.installEventFilter(self)
-            widget.setMouseTracking(True)
+            if hasattr(widget, "setMouseTracking"):
+                widget.setMouseTracking(True)
 
     # ------------------------------------------------------------------ state
     def view_size(self) -> tuple[int, int]:
@@ -176,12 +182,33 @@ class RenderFrame(QtCore.QObject):
         return actors
 
     def update(self):
+        if not self.vtk:   # the OpenGL 1.x viewport asks for geometry() on every paint
+            self.viewport.render()
+            return
         if self._actors is None and not self.visible:
             return
         actors = self._ensure_actors()
         for actor, _ in actors.values():
             actor.SetVisibility(self.visible)
         self.viewport.render()
+
+    def colors(self):
+        """(dim rgb, dim opacity, accent rgb) on the viewport's background."""
+        bg = QtGui.QColor(self.viewport.style.background)
+        dark = bg.lightnessF() < 0.5
+        dim = (0.0, 0.0, 0.0) if not dark else (0.55, 0.57, 0.6)   # black on black would not show
+        accent = QtGui.QColor(TOKENS["accent"])
+        return dim, (0.3 if dark else 0.38), (accent.redF(), accent.greenF(), accent.blueF())
+
+    def geometry(self, ratio: float = 1.0):
+        """What the OpenGL 1.x viewport draws: the frame ``(left, top, width, height)`` in device pixels
+        from the top left, the colors of :meth:`colors`, the handle half size and the line width; None
+        when hidden."""
+        if not self.visible:
+            return None
+        dim, alpha, acc = self.colors()
+        return {"rect": tuple(v * ratio for v in self.rect()), "dim": dim, "dim_alpha": alpha, "accent": acc,
+                "handle": HANDLE * ratio, "line_width": 1.5 * ratio}
 
     def _layout(self):
         """Place the frame for the current window size (called before each render)."""
@@ -197,11 +224,7 @@ class RenderFrame(QtCore.QObject):
         ratio = W / max(self.view_size()[0], 1)
         left, top, fw, fh = (v * ratio for v in self.rect())
         x0, x1, y1, y0 = left, left + fw, H - top, H - top - fh   # VTK display y goes up
-        bg = QtGui.QColor(self.viewport.style.background)
-        dark = bg.lightnessF() < 0.5
-        dim = (0.0, 0.0, 0.0) if not dark else (0.55, 0.57, 0.6)   # black on black would not show
-        accent = QtGui.QColor(TOKENS["accent"])
-        acc = (accent.redF(), accent.greenF(), accent.blueF())
+        dim, dim_alpha, acc = self.colors()
 
         def quads(poly, rects):
             pts, cells = vtkPoints(), vtkCellArray()
@@ -216,7 +239,7 @@ class RenderFrame(QtCore.QObject):
         quads(dim_poly, [(0, 0, W, max(y0, 0)), (0, min(y1, H), W, H),
                          (0, max(y0, 0), max(x0, 0), min(y1, H)), (min(x1, W), max(y0, 0), W, min(y1, H))])
         dim_actor.GetProperty().SetColor(*dim)
-        dim_actor.GetProperty().SetOpacity(0.3 if dark else 0.38)
+        dim_actor.GetProperty().SetOpacity(dim_alpha)
         line_actor, line_poly = self._actors["line"]
         pts, lines = vtkPoints(), vtkCellArray()
         ids = [pts.InsertNextPoint(px, py, 0) for px, py in ((x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0))]

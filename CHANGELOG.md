@@ -10,6 +10,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
+  the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
   the GUI sets `EWALD_OPENGL=0` for itself and its kernels, and the Render page greys out OpenGL
   with the reason; `renderer="opengl"` there raises with that reason instead of a Linux display hint.

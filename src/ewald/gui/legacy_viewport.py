@@ -93,7 +93,8 @@ class GLView(QOpenGLWindow):
             self.pending_marks = None
         t = time.perf_counter()
         ratio = self.devicePixelRatio()
-        r.draw(vp.plotter, round(self.width() * ratio), round(self.height() * ratio), axes=vp.show_axes)
+        frame = vp.frame_overlay.geometry(ratio) if vp.frame_overlay is not None else None
+        r.draw(vp.plotter, round(self.width() * ratio), round(self.height() * ratio), axes=vp.show_axes, frame=frame)
         vp._render_time = time.perf_counter() - t
         vp._camera_check()
 
@@ -109,9 +110,12 @@ class GLView(QOpenGLWindow):
         if getattr(self, "_press", None) is None:  # no button down: the hover readout
             if self.viewport.on_colorbar(e.position().x(), e.position().y()):
                 self.setCursor(QtCore.Qt.PointingHandCursor)   # a click folds the color bar cards
+                self._hand = True
                 self.viewport.hover_leave()
                 return
-            self.unsetCursor()
+            if getattr(self, "_hand", False):   # not a cursor the Render frame set over its edges
+                self._hand = False
+                self.unsetCursor()
             self.viewport.hover_move(e.position().x(), e.position().y(), self.width(), self.height())
             return
         pos = e.position()
@@ -165,6 +169,12 @@ class LegacyViewport(Viewport):
     uses_vtk = False   # its GLView asks for its own OpenGL 1.x format
     lazy_view = False  # cheap to build, and its GL window and caption are used right away
     hud_overlay = False  # widgets can't be drawn over its native GL window: the chips sit around it
+    frame_overlay = None  # the Render frame (gui.render_frame.RenderFrame) it draws, set by the frame
+
+    @property
+    def frame_window(self):
+        """The window the Render frame takes its mouse events from: the native GL window."""
+        return self.view
 
     def _create_view(self) -> QtWidgets.QWidget:
         self.anti_aliasing = False
