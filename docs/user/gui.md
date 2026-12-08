@@ -26,6 +26,11 @@ Render page puts Fit to structure and Reset frame behind …. Ctrl+B shows or hi
 side bar and Ctrl+Alt+B (or Ctrl+J) the AI chat; a closed side bar gives its room to the
 structure view and comes back at the width it had.
 
+**Keyboard.** Tab and Shift+Tab move between the controls, the activity bar's buttons included;
+the button that has the keyboard focus shows a border in the accent color (a click with the
+mouse leaves none). A long output scrolls inside its box only in the current cell: click the
+cell first, otherwise the wheel keeps scrolling the notebook.
+
 ![The notebook layout](../images/notebook.png)
 
 The notebook is the pipeline: each step cell is one `pipe.add(...)`, so there is no separate

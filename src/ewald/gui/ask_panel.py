@@ -180,6 +180,15 @@ def tool_error_summary(text: str, limit: int = 300) -> str:
     return line if len(line) <= limit else line[:limit - 1] + "…"
 
 
+def failed_chip_text(tool: str, message: str, cells: list) -> str:
+    """What a failed tool's chip says. When the tool wrote a cell, the reader's words: the cell's
+    number and the kind of error ("✗ Cell 5 failed: KeyError"); else the tool's name."""
+    if not cells:
+        return f"✗ {tool} failed"
+    m = re.match(r"^([A-Za-z_][\w.]*(?:Error|Exception|Interrupt|Warning))\b", message or "")
+    return f"✗ Cell {cells[-1]['index'] + 1} failed" + (f": {m.group(1).rsplit('.', 1)[-1]}" if m else "")
+
+
 def cell_link_text(ref: dict) -> str:
     """What a cell link says: the tool's verb and the cell's number as the user counts (index + 1)."""
     return f"{ref['verb']} cell {ref['index'] + 1}"
@@ -261,6 +270,9 @@ class _WrapLabel(QtWidgets.QLabel):
             self.setMinimumHeight(h)
 
 
+LIST_INDENT = 16   # px a list in an answer is indented by
+
+
 def _markdown_label(text: str, name: str = "chatText") -> QtWidgets.QLabel:
     label = _WrapLabel(objectName=name)
     label.setTextFormat(QtCore.Qt.MarkdownText)
@@ -269,6 +281,8 @@ def _markdown_label(text: str, name: str = "chatText") -> QtWidgets.QLabel:
     label.setOpenExternalLinks(True)
     label.setTextInteractionFlags(QtCore.Qt.TextBrowserInteraction)
     label.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Preferred)
+    for doc in label.findChildren(QtGui.QTextDocument):   # Qt indents lists by 40 px: too deep for a side bar
+        doc.setIndentWidth(LIST_INDENT)
     return label
 
 
@@ -330,7 +344,7 @@ class Message(QtWidgets.QWidget):
         self.cell_links: list[QtWidgets.QToolButton] = []
         self._chips: list[QtWidgets.QLabel] = []
         self.failed_tools: list[dict] = []   # {"tool", "error"} of the tools that failed in this answer
-        self._rows: list[QtWidgets.QHBoxLayout] = []
+        self._rows: list[QtWidgets.QWidget] = []
         self.code_blocks: list[CodeBlock] = []
         self.live: QtWidgets.QLabel | None = None   # the streamed text of the round under way
         self._live_text = ""
@@ -434,13 +448,14 @@ class Message(QtWidgets.QWidget):
         chip.setProperty("tool", name)
         self.tools.append(name)
         self._chips.append(chip)
-        row = QtWidgets.QHBoxLayout()   # the chip, or links to the cells the tool wrote
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
-        row.addWidget(chip)
-        row.addStretch(1)
+        from .pipeline_panel import FlowLayout
+
+        row = QtWidgets.QWidget(objectName="chatChipRow")   # the chip, or links to the cells the tool wrote; wraps
+        flow = FlowLayout(row, spacing=4)
+        flow.setContentsMargins(0, 0, 0, 0)
+        flow.addWidget(chip)
         self._rows.append(row)
-        self.steps.addLayout(row)
+        self.steps.addWidget(row)
         self.status.setText("Working…")
         self.status.show()
 
@@ -455,7 +470,7 @@ class Message(QtWidgets.QWidget):
         chip.setProperty("failed", True)   # QLabel#chatStep[failed="true"]: the theme's error color (D115)
         chip.style().unpolish(chip)
         chip.style().polish(chip)
-        chip.setText(f"✗ {chip.property('tool')} failed")
+        chip.setText(failed_chip_text(chip.property("tool"), message, [c for c in self.cells if c["step"] == k]))
         chip.setToolTip(message)
         chip.show()
         self.failed_tools.append({"tool": chip.property("tool"), "error": message})
@@ -489,7 +504,7 @@ class Message(QtWidgets.QWidget):
             # room for the whole text: the style sheet's padding and icon are not in the size hint
             link.setMinimumWidth(link.fontMetrics().horizontalAdvance(link.text()) + (28 if cid else 16))
             self.cell_links.append(link)
-            row.insertWidget(row.count() - 1, link)
+            row.layout().addWidget(link)
             added = True
         if added:   # the links take the place of the tool's chip ("Used edit_cell")
             self._chips[k].hide()

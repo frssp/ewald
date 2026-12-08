@@ -893,6 +893,9 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 ## Verify outside the cloud container
 
+- Keyboard focus ring and Preferences button order (D122, D123): seen under xvfb only. Check on
+  Windows that Preferences shows OK, Cancel, Apply, on macOS that OK comes last, and that Tab
+  through the activity bar shows the ring at 200 % scaling.
 - Narrow windows (D116): measured under xvfb only (1280x800 at 100 % and 2560x1600 at 200 %).
   Check on the real Windows laptop at 200 % that the window with the AI chat open fits the
   screen, that the timeline's … popup opens above the row, and that Ctrl+Alt+B is not taken by

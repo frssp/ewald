@@ -1616,6 +1616,49 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   and console until a file is open (recommended, not picked); (c) leaving it.
 - **Landed:** public PR #190.
 
+### D121. Links take the accent color; Paper's hover gets darker; borders stay light (2026-12-08)
+
+- **Decision:** links in text cells and labels use the theme's accent color instead of Qt's
+  default blue (nearly unreadable on Graphite), and the Paper theme's hover and pressed shades
+  are darker (hover against the panel 1.09:1 before, 1.18:1 now). The borders of fields and
+  buttons stay as light as they were: the owner picked "(b) link와 hover만" (item P9 of the
+  2026-12-07 UI/UX review) over the recommended darker control borders.
+- **Alternatives:** (a) also field and button borders at 3:1 against the background
+  (recommended, not picked); (c) the link color only; (d) leaving it.
+- **Landed:** public PR #191.
+
+### D122. A keyboard focus ring, the activity bar in the Tab order, 24 px close buttons (2026-12-08)
+
+- **Decision:** a button that got the focus from the keyboard (Tab, Shift+Tab, a shortcut)
+  shows an accent border, and one clicked with the mouse does not; the activity bar's buttons
+  can be reached with Tab; the close button of a tab is 24 px instead of 20. The owner picked
+  "(a) 셋 다 제안대로" (item P10 of the 2026-12-07 UI/UX review: no visible focus, seven
+  buttons outside the Tab order, a close target under 24 px).
+- **Alternatives:** (b) the focus ring and the Tab order without the larger close button;
+  (c) leaving it.
+- **Landed:** public PR #191.
+
+### D123. Four small consistency fixes (2026-12-08)
+
+- **Decision:** the Preferences buttons come from a button box, so OK, Cancel and Apply sit in
+  the platform's order; plugin names made from file names keep acronyms in capitals ("QE code",
+  "UI themes"); the toolbar's Save button shows its name like Open beside it; a long output's
+  scrolled box takes the mouse wheel only in the current cell, so scrolling the notebook does
+  not get caught in it. The owner picked "네 가지 모두" (item P12 of the 2026-12-07 UI/UX review).
+- **Alternatives:** the three text and order fixes without the scrolling change; leaving it.
+- **Landed:** public PR #191.
+
+### D124. AI chat: chips wrap, a failed cell is named, lists indent 16 px (2026-12-07)
+
+- **Decision:** the chips and cell links of one tool wrap onto further lines instead of being
+  cut at the side bar's edge; a failed tool that wrote a cell says so in the reader's words
+  ("✗ Cell 5 failed: KeyError", still in the error color of D115, the full error in the
+  tooltip) while a tool without a cell keeps its name; lists in an answer are indented by
+  16 px instead of Qt's 40. The owner picked "(a) Mockup대로" from a comparison of the real
+  capture with the mockup (item P6 of the 2026-12-07 UI/UX review).
+- **Alternatives:** leaving the chat as it was.
+- **Landed:** public PR #191.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

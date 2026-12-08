@@ -224,6 +224,23 @@ class OutputText(FittedText):
         self.verticalScrollBar().actionTriggered.connect(self._scrolled_by_user)
         self._fit()
 
+    def wheelEvent(self, event):
+        """A scrolled box takes the wheel only in the cell you are working in; elsewhere the
+        wheel keeps scrolling the notebook past it."""
+        if self.is_scrolled() and not self._in_current_cell():
+            event.ignore()
+            return
+        super().wheelEvent(event)
+
+    def _in_current_cell(self) -> bool:
+        w = self.parentWidget()
+        while w is not None:
+            current = w.property("current")
+            if current is not None:
+                return bool(current)
+            w = w.parentWidget()
+        return True   # not in a notebook cell
+
     def _scrolled_by_user(self, _action):
         bar = self.verticalScrollBar()
         QtCore.QTimer.singleShot(0, self, lambda: setattr(self, "follow_end", bar.value() >= bar.maximum()))
