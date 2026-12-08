@@ -50,6 +50,9 @@ ZOOM_STEP = 1.25             # range factor per wheel step
 CLICK_RADIUS = 12.0          # px: a click on a two-CV plot goes to a frame this close
 NAV_HINT = "Wheel: zoom (Ctrl: other axis) · right or middle drag: pan · double-click: full range"
 SCREEN_FONT = 9.0            # pt on the canvas (12 px at 100 dpi, the UI font)
+SHORT_HEIGHT = 300           # px: a lower Plots panel keeps one row of controls (the rest under ⋯)
+FONT_FULL_HEIGHT = 320       # px of canvas from which the screen font is SCREEN_FONT; below it shrinks
+MIN_FONT_SCALE = 0.78        # ... to at most this fraction (a saved plot keeps its own size)
 USER_RC: dict = {}           # rcParams of the user's style file (ewald.plotstyle.read_style), set by Preferences
 
 
@@ -109,9 +112,22 @@ class PlotsPanel(QtWidgets.QWidget):
         bar.addWidget(self.hist_label)
         bar.addWidget(self.hist, 1)
         bar.addWidget(self.save_button)
+        from .icons import icon
+
+        self.more_button = QtWidgets.QToolButton(objectName="plotMore", toolTip="Save, clear, histogram, ...",
+                                                 icon=icon("more"), autoRaise=True)
+        self.more_button.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+        self.more_menu = QtWidgets.QMenu(self.more_button)
+        self.more_menu.aboutToShow.connect(self._fill_more_menu)
+        self.more_button.setMenu(self.more_menu)
+        self.more_button.hide()
+        bar.addWidget(self.more_button)
         self.top_bar.set_foldable([self.hist_label, self.table_label])
         lay.addWidget(self.top_bar)
-        sel = QtWidgets.QHBoxLayout()
+        self.sel_row = QtWidgets.QWidget()
+        sel = QtWidgets.QHBoxLayout(self.sel_row)
+        sel.setContentsMargins(0, 0, 0, 0)
+        self._sel_layout = sel
         self.energy_label = QtWidgets.QLabel("E", objectName="muted")
         self.e_min, self.e_max = (QtWidgets.QDoubleSpinBox(minimum=-1000, maximum=1000, singleStep=0.5, decimals=2,
                                                            suffix=" eV", value=v, keyboardTracking=False)
@@ -141,7 +157,10 @@ class PlotsPanel(QtWidgets.QWidget):
         sel.addWidget(self.sync)
         sel.addWidget(self.keep)
         sel.addWidget(self.clear)
-        lay.addLayout(sel)
+        lay.addWidget(self.sel_row)
+        self.short = False           # a low panel: one row of controls, the rest under ⋯ (D-entry P8)
+        self._compact = False
+        self._screen_font = SCREEN_FONT
         # matplotlib (0.3 s to import) and the canvas are made on first use of ``figure``/``canvas``
         self._figure = self._canvas = None
         self._canvas_slot = QtWidgets.QWidget()
@@ -165,7 +184,7 @@ class PlotsPanel(QtWidgets.QWidget):
         self._press = None
         self._rubber = None
         self._overlays = []
-        self._font_size = SCREEN_FONT
+        self._font_size = SCREEN_FONT   # the screen font follows the panel's height (_fit_font)
         self._exporting = False      # drawing a file: no UI hints, no current-frame marker
         self._xname = ""             # x column of the plot, for the selection text
         self._view = {}              # ranges the user zoomed to: {"x": (lo, hi), "y": (lo, hi)}
@@ -219,6 +238,7 @@ class PlotsPanel(QtWidgets.QWidget):
 
     def compact(self):
         """Narrow layout for a notebook view cell: shorter labels, Save in the cell's menu."""
+        self._compact = True
         self.table_label.hide()
         self.hist_label.setText("or")
         self.save_button.hide()
@@ -698,6 +718,95 @@ class PlotsPanel(QtWidgets.QWidget):
         self.sync.setVisible(space)
         self.sync.setEnabled(space and self.space_data() is not None)
         self.clear.setEnabled(self._range is not None or self._box is not None or bool(self.frame_selection))
+        if self.short:
+            self._apply_short()
+
+    # ---------------------------------------------------------------- a low panel (P8)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        short = not self._compact and self.height() < SHORT_HEIGHT
+        if short != self.short:
+            self.set_short(short)
+        self._fit_font()
+
+    def set_short(self, on: bool):
+        """One row of controls: the table and column choosers with the hint beside them, and a ⋯
+        menu with Save plot…, Clear, Keep as selection, Align 3D view and Histogram of."""
+        self.short = on
+        top = self.top_bar.layout()
+        if on:
+            top.insertWidget(top.indexOf(self.save_button), self.link_label, 1)
+        else:
+            self._sel_layout.insertWidget(self._sel_layout.indexOf(self.readout), self.link_label, 1)
+            self.save_button.setVisible(not self._compact)
+            self.hist_label.show()
+            self.hist.show()
+            self.readout.show()
+            self.clear.show()
+            self.sel_row.show()
+            self._update_controls()
+        if on:
+            self._apply_short()
+        self.more_button.setVisible(on)
+
+    def _apply_short(self):
+        for w in (self.save_button, self.keep, self.sync, self.clear, self.readout):
+            w.hide()
+        chosen = bool(self.hist.currentText())     # a chosen histogram keeps its chooser in view
+        self.hist.setVisible(chosen)
+        self.hist_label.setVisible(chosen)
+        self.link_label.show()
+        self.sel_row.setVisible(not self.energy_label.isHidden())   # a DOS keeps its energy range
+
+    def _fill_more_menu(self):
+        m = self.more_menu
+        m.clear()
+        m.addAction("Save plot…", self._save)
+        if self.clear.isEnabled():
+            m.addAction("Clear selection", self.clear_selection)
+        link = self.link
+        if link is not None and link.kind in ("property", "space"):
+            act = m.addAction("Keep as selection", self._keep)
+            act.setEnabled(self.keep.isEnabled())
+        if link is not None and link.kind == "space":
+            act = m.addAction("Align 3D view")
+            act.setCheckable(True)
+            act.setChecked(self.sync.isChecked())
+            act.setEnabled(self.sync.isEnabled())
+            act.toggled.connect(self.sync.setChecked)
+        names = [self.hist.itemText(i) for i in range(self.hist.count()) if self.hist.itemText(i)]
+        if names:
+            sub = m.addMenu("Histogram of")
+            for name in [""] + names:
+                act = sub.addAction(name or "None (plot the table)")
+                act.setCheckable(True)
+                act.setChecked(self.hist.currentText() == name)
+                act.triggered.connect(lambda _=False, n=name: self.hist.setCurrentText(n))
+        if self.readout.text():
+            m.addSeparator()
+            m.addAction(self.readout.text()).setEnabled(False)
+
+    def _fit_font(self):
+        """The screen font shrinks with a low canvas (to MIN_FONT_SCALE), so tick labels and axis
+        titles leave the data its room; a saved plot keeps the style's size."""
+        canvas = self._canvas if self._canvas is not None else self._canvas_slot
+        h = canvas.height() if canvas is not None else FONT_FULL_HEIGHT
+        scale = max(MIN_FONT_SCALE, min(1.0, h / FONT_FULL_HEIGHT))
+        size = round(SCREEN_FONT * scale * 4) / 4
+        if size != self._screen_font:
+            self._screen_font = size
+            if not self._exporting:
+                self._font_size = size
+                if self._canvas is not None:
+                    if not getattr(self, "_refont", None):
+                        self._refont = QtCore.QTimer(self, singleShot=True, interval=60)
+                        self._refont.timeout.connect(self._redraw_fonts)
+                    self._refont.start()
+
+    def _redraw_fonts(self):
+        self._drawn = None    # the cached artists carry the old size
+        self.redraw()
 
     def _highlight_values(self):
         """values_of() for the highlight, cached per frame and plot (a g(r) highlight runs a
@@ -1416,7 +1525,7 @@ class PlotsPanel(QtWidgets.QWidget):
         finally:
             TOKENS.clear()
             TOKENS.update(theme)
-            self.figure, self._font_size, self._exporting = screen, SCREEN_FONT, False
+            self.figure, self._font_size, self._exporting = screen, self._screen_font, False
             self._drawn = self._ax2 = None
             self.redraw()
 
