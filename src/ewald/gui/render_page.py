@@ -120,6 +120,12 @@ class RenderPage(QtWidgets.QWidget):
         self.renderer.addItem("Vector (SVG / PDF / EPS)")
         self.renderer.addItem("OSPRay path tracing (needs a VTK build with OSPRay)")
         self.renderer.model().item(3).setEnabled(False)
+        from ..render import opengl_available, opengl_unavailable_reason
+
+        if not opengl_available():   # no X display or EGL here, or a Windows driver below OpenGL 3.2
+            item = self.renderer.model().item(1)
+            item.setEnabled(False)
+            item.setToolTip(opengl_unavailable_reason())
         form.addRow("Renderer", self.renderer)
         self.quality = QtWidgets.QComboBox()
         self.quality.addItems(QUALITIES)
@@ -400,7 +406,9 @@ class RenderPage(QtWidgets.QWidget):
         return RENDERERS[min(self.renderer.currentIndex(), len(RENDERERS) - 1)]
 
     def set_renderer(self, name: str):
-        self.renderer.setCurrentIndex(RENDERERS.index(name) if name in RENDERERS else 0)
+        """Pick ``name``; an OpenGL renderer that can't run here (disabled in the list) stays ray tracing."""
+        i = RENDERERS.index(name) if name in RENDERERS else 0
+        self.renderer.setCurrentIndex(i if self.renderer.model().item(i).isEnabled() else 0)
 
     def _renderer_changed(self, *_):
         for w in (self.samples, self.ao_samples, self.noise, self.shadows):

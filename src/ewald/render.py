@@ -803,6 +803,18 @@ NO_OPENGL = ("renderer='opengl' needs an OpenGL context: there is no X display (
              "renderer='raytrace' or 'vector' (the default picks 'raytrace' here), or run under xvfb-run.")
 
 
+def opengl_unavailable_reason(env=None) -> str:
+    """Why ``renderer='opengl'`` can't run here (see :func:`opengl_available`)."""
+    import os
+
+    env = os.environ if env is None else env
+    if env.get("EWALD_OPENGL", "").strip() == "0":
+        return ("renderer='opengl' is turned off (EWALD_OPENGL=0; the GUI sets it on Windows when the display "
+                "driver offers less than OpenGL 3.2, where VTK's offscreen pictures would fail). Use "
+                "renderer='raytrace' or 'vector' (the default picks 'raytrace' here).")
+    return NO_OPENGL
+
+
 def opengl_available(env=None, find_library=None) -> bool:
     """Whether VTK can open an offscreen OpenGL context here. Windows and macOS always can. On Linux
     VTK tries the X display, then EGL, then OSMesa, and aborts the process (no Python exception) when
@@ -1031,7 +1043,7 @@ def render(data: DataCollection, filename=None, *, size=(1600, 1200), direction=
     if large_vector not in ("warn", "ignore", "raise"):
         raise ValueError(f"large_vector must be 'warn', 'ignore' or 'raise', not {large_vector!r}")
     if renderer == "opengl" and not opengl_available():
-        raise RuntimeError(NO_OPENGL)
+        raise RuntimeError(opengl_unavailable_reason())
     from .color_rule import take
 
     data = take(data, scene_kwargs, scene_kwargs.get("frame", 0))

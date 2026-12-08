@@ -423,6 +423,35 @@ def test_session_save_load_and_publication_output(app, pipe, tmp_path):
     w.close()
     w2.close()
 
+def test_render_page_leaves_out_opengl_where_it_cannot_run(app, monkeypatch):
+    """With EWALD_OPENGL=0 (set by the GUI on Windows below OpenGL 3.2) the Render page's OpenGL entry
+    is disabled with the reason, and a session or view asking for it gets ray tracing."""
+    from ewald.gui.render_page import RenderPage
+
+    class Win:
+        pipeline = None
+        frame = 0
+        device = None
+        data = None
+
+    monkeypatch.setenv("EWALD_OPENGL", "0")
+    page = RenderPage.__new__(RenderPage)
+    page.update_code = lambda *a: None
+    RenderPage.__init__(page, Win())
+    item = page.renderer.model().item(1)
+    assert not item.isEnabled() and "OpenGL 3.2" in item.toolTip()
+    page.set_renderer("opengl")
+    assert page.renderer_name == "raytrace"
+    page.set_renderer("vector")
+    assert page.renderer_name == "vector"
+    monkeypatch.setenv("EWALD_OPENGL", "1")
+    page2 = RenderPage.__new__(RenderPage)
+    page2.update_code = lambda *a: None
+    RenderPage.__init__(page2, Win())
+    page2.set_renderer("opengl")
+    assert page2.renderer_name == "opengl"
+
+
 def test_render_page_quality_presets(app):
     from ewald.gui.render_page import RenderPage
     from ewald.render import QUALITY_PRESETS

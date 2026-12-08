@@ -149,7 +149,7 @@ def test_headless_render_falls_back_to_the_ray_tracer(monkeypatch, cu):
     monkeypatch.setattr(render_mod, "_render_raytraced", fake_raytrace)
     load(cu).render(size=(40, 30), quality="draft")
     assert used == {"raytrace": True}
-    with pytest.raises(RuntimeError, match="needs an OpenGL context"):
+    with pytest.raises(RuntimeError, match="EWALD_OPENGL=0"):
         load(cu).render(size=(40, 30), renderer="opengl")
 
 

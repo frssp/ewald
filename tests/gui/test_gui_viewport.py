@@ -95,6 +95,37 @@ def test_redraw_drops_tube_caps_and_redraw_from_scratch(app, cu_fcc, rng):
     w.close()
     w.deleteLater()
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="main window needs an X display with OpenGL (xvfb-run)")
+def test_redraw_removes_every_overlay_it_added(app, cu_fcc):
+    """A redraw removes what the last one added, overlays too, without a list of actor names to keep
+    in step. The orientation axes, the profile plane and actors added between redraws by others stay."""
+    from ewald.gui.app import MainWindow
+
+    pipe = Pipeline(StaticSource(cu_fcc))
+    pipe.add(mods.ColorCoding("Position.Z"))
+    w = MainWindow(pipe)
+    w.show()
+    app.processEvents()
+    vp, p = w.viewport, w.viewport.plotter
+    vp.redraw()
+    plain = set(p.actors)
+    assert vp._axes_actors and vp._axes_actors <= plain and not vp._axes_actors & vp._redraw_actors
+    w.style.labels = True
+    w.style.measurements = [[0, 1]]
+    vp.show_type_legend = True
+    vp.overlay_text = "frame caption"
+    vp.redraw()
+    added = set(p.actors) - plain
+    assert {"_labels-labels", "_measurements-labels", "_type_legend", "_overlay"} <= added
+    a = float(cu_fcc.cell.matrix[0, 0])
+    vp.set_axis_plane(np.array([[0, 0, 1.0], [a, 0, 1], [a, a, 1], [0, a, 1]]))
+    w.style.labels, w.style.measurements = None, []
+    vp.show_type_legend, vp.overlay_text = False, ""
+    vp.redraw()
+    assert set(p.actors) == plain | {"_axis_plane", "_axis_plane-edge"}
+    w.close()
+    w.deleteLater()
+
 def test_join_files_dialog_orders_files_and_picks_join(app):
     from ewald.gui.join_dialog import JoinFilesDialog
 

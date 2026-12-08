@@ -107,6 +107,8 @@ def test_windows_without_opengl_3_2_uses_the_software_legacy_viewport(monkeypatc
 
     for k in ("EWALD_VIEWPORT", "SSH_CONNECTION", "SSH_CLIENT", "EWALD_SKIP_GL_PROBE"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("EWALD_OPENGL", "")   # restored after the test: the GUI may set it below
+    monkeypatch.delenv("EWALD_OPENGL")
     monkeypatch.setattr(gui, "_windows", lambda: True)
     monkeypatch.setattr(gui, "_windows_gl_cache", [])
     probes = []
@@ -125,6 +127,11 @@ def test_windows_without_opengl_3_2_uses_the_software_legacy_viewport(monkeypatc
         from PySide6 import QtCore
 
         assert attrs == [QtCore.Qt.AA_UseSoftwareOpenGL] and "software rendering" in note
+        # VTK's offscreen pictures would meet the system's OpenGL 1.1 too: they are ray traced
+        from ewald.render import opengl_available, opengl_unavailable_reason
+
+        assert __import__("os").environ["EWALD_OPENGL"] == "0" and not opengl_available() and "ray traced" in note
+        assert "less than OpenGL 3.2" in opengl_unavailable_reason()
         assert (found[1] if found[0] is None else "GDI Generic" if found[0] == (1, 1) else "3.1") in note
 
 

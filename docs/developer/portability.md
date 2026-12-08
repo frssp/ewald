@@ -129,9 +129,9 @@ Open, needing a real Windows (or macOS) machine or a larger change; tracked in
    plugin `pip install`, the default notebook kernel and the OpenGL probe start `ewald.exe`
    (`ewald.interpreter`); checked by simulation only, not yet in a built app.
 2. OpenGL on Windows without 3.2 now gets the Legacy GL viewport with Qt's software OpenGL,
-   but VTK's offscreen pictures (OpenGL renderer, `snapshot`) still use the system OpenGL there;
-   the ray tracer and vector output need none. The WGL check is untested on a real VM or
-   Remote Desktop session.
+   and `EWALD_OPENGL=0` for the process and its kernels, so VTK's offscreen pictures are ray
+   traced instead (the Render page's OpenGL entry is disabled with the reason). The WGL check is
+   untested on a real VM or Remote Desktop session.
 3. Windows Credential Manager limits a secret to 2560 bytes.
 4. Native extension: without MSVC Build Tools Windows installs lack `ewald._native` (PTM,
    Voronoi, ...) until Windows wheels are published (Actions minutes).

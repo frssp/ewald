@@ -232,7 +232,8 @@ in order are:
 Without a GPU driver Windows offers only its own OpenGL 1.1 ("GDI Generic"), as in many virtual
 machines and Remote Desktop sessions without GPU acceleration. `ewald gui` checks the driver's
 OpenGL version at start; below 3.2 it uses the Legacy GL viewport (above) drawn with Qt's software
-OpenGL (`opengl32sw.dll`, which comes with PySide6) and says so. Installing the GPU vendor's driver,
+OpenGL (`opengl32sw.dll`, which comes with PySide6) and says so; pictures are then ray traced (it
+sets `EWALD_OPENGL=0`, and the Render page's OpenGL entry is greyed out). Installing the GPU vendor's driver,
 or enabling GPU acceleration for Remote Desktop, gives the full view again.
 `EWALD_VIEWPORT=vtk` forces the VTK view; `EWALD_SKIP_GL_PROBE=1` skips the check.
 
