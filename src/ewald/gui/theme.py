@@ -463,6 +463,7 @@ QLabel#chatError {{ color: {error}; background: transparent; }}
 QLabel#chatNarration {{ color: {secondary}; background: transparent; }}
 QLabel#chatNote {{ color: {muted}; background: transparent; font-size: 11px; }}
 QLabel#chatThinking {{ color: {muted}; background: transparent; font-style: italic; }}
+QWidget#chatChipRow {{ background: transparent; }}
 QLabel#chatStep {{ background: {panel}; color: {secondary}; border: 1px solid {border}; border-radius: 10px;
     padding: 2px 9px; font-size: 11px; }}
 QLabel#chatStep[failed="true"] {{ color: {error}; }}

@@ -450,7 +450,7 @@ class Message(QtWidgets.QWidget):
         self._chips.append(chip)
         from .pipeline_panel import FlowLayout
 
-        row = QtWidgets.QWidget()       # the chip, or links to the cells the tool wrote; wraps when narrow
+        row = QtWidgets.QWidget(objectName="chatChipRow")   # the chip, or links to the cells the tool wrote; wraps
         flow = FlowLayout(row, spacing=4)
         flow.setContentsMargins(0, 0, 0, 0)
         flow.addWidget(chip)
