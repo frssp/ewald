@@ -1648,6 +1648,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** the three text and order fixes without the scrolling change; leaving it.
 - **Landed:** public PR #PRNUM.
 
+### D124. AI chat: chips wrap, a failed cell is named, lists indent 16 px (2026-12-07)
+
+- **Decision:** the chips and cell links of one tool wrap onto further lines instead of being
+  cut at the side bar's edge; a failed tool that wrote a cell says so in the reader's words
+  ("✗ Cell 5 failed: KeyError", still in the error color of D115, the full error in the
+  tooltip) while a tool without a cell keeps its name; lists in an answer are indented by
+  16 px instead of Qt's 40. The owner picked "(a) Mockup대로" from a comparison of the real
+  capture with the mockup (item P6 of the 2026-12-07 UI/UX review).
+- **Alternatives:** leaving the chat as it was.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

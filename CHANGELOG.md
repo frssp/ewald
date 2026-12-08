@@ -170,6 +170,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- AI chat (D124): the chips and cell links of a tool wrap instead of being cut off, a failed
+  cell reads "✗ Cell 5 failed: KeyError", and lists are indented by 16 px.
 - Keyboard and small targets (D122): a button focused with Tab shows an accent border (a click
   does not leave one), the activity bar's buttons are in the Tab order and a tab's close button
   is 24 px. Links use the theme's accent color and the Paper theme's hover shade is darker
