@@ -353,3 +353,20 @@ def test_view_cell_plots_never_go_short(app):
     app.processEvents()
     assert not panel.short and not panel.more_button.isVisible()
     panel.close()
+
+
+def test_type_legend_shows_in_the_3d_view(app, pipe):
+    """view(type_legend=True) draws the legend in the 3D view too, not only in a saved picture."""
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow(pipe)
+    w.show()
+    app.processEvents()
+    assert "_type_legend" not in w.viewport.plotter.actors
+    w.render_page.type_legend.setChecked(True)
+    app.processEvents()
+    assert w.viewport.show_type_legend and "_type_legend" in w.viewport.plotter.actors
+    w.render_page.type_legend.setChecked(False)
+    app.processEvents()
+    assert "_type_legend" not in w.viewport.plotter.actors
+    w.close()

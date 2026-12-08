@@ -211,7 +211,7 @@ SETTINGS: dict[str, Setting] = {s.name: s for s in [
        type=["string", "null"]),
     _s("legend", True, "picture", "Color legends: the atoms' color bar (ColorCoding, color_by) or category "
        "swatches (structure types, painted conditions), and color-mapped elements' bars (trajectory lines)."),
-    _s("type_legend", False, "picture", "One swatch per particle type."),
+    _s("type_legend", False, "picture", "The particle types' names in their colors (in the 3D view too)."),
     _s("scale_bar", None, "picture", "Scale bar: True (a round length) or a length in Angstrom.",
        type=["boolean", "number", "null"]),
     _s("overlays", [], "picture", "Overlay elements: 'Coordinate tripod', 'Attributes', plugins; names or "

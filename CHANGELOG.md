@@ -170,6 +170,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- The type legend (D127): `type_legend=True` writes the types' names in bold in their colors on
+  a quiet panel, without the round swatches, and the 3D view shows it too.
 - A low Plots panel (D126) keeps one row of controls, with Save plot…, Clear and the histogram
   chooser under ⋯, and draws its screen font smaller so the axis titles fit.
 - Ctrl+K (D125): the typed letters are highlighted, the menu path and the shortcut sit at the

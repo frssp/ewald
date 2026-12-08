@@ -375,3 +375,31 @@ def test_session_keeps_bond_modifiers(tmp_path, cu_fcc):
     s = load_session(save_session(tmp_path / "b.ewald", pipe))
     assert [repr(m) for m in s.pipeline.modifiers] == [repr(m) for m in pipe.modifiers]
     assert s.pipeline.compute(0).bonds.count == pipe.compute(0).bonds.count
+
+
+def test_type_legend_is_bold_names_on_a_quiet_panel():
+    """The type legend (D-entry "type legend"): no swatches, each name in its element color on a
+    panel close to the background; a color that would not read on it (white H on white, grey on
+    grey) is moved toward black or white until it does (3:1)."""
+    from ewald.data import DataCollection
+    from ewald.overlays import TYPE_LEGEND_CONTRAST, contrast, overlay_layout, readable, type_legend_rgba, \
+        type_legend_style
+
+    import ase
+
+    atoms = ase.Atoms("H2O", positions=[[0, 0, 0], [0, 0, 1], [0, 1, 0]], cell=[3, 3, 3], pbc=True)
+    data = DataCollection.from_ase(atoms)
+    for bg in ("white", "#14161A"):
+        style = type_legend_style(bg)
+        lay = overlay_layout(data, (400, 300), legend=False, type_legend=True, background=bg)
+        box, rows = lay["types_box"], lay["types"]
+        assert [r["name"] for r in rows] == ["H", "O"]
+        assert box["fill"] == style["fill"] and all(box["y"] <= r["y"] < box["y"] + box["h"] for r in rows)
+        assert all(contrast(r["text_rgb"], box["fill"]) >= TYPE_LEGEND_CONTRAST - 1e-6 for r in rows)
+        assert contrast(style["fill"], (1, 1, 1) if bg == "white" else (0.078, 0.086, 0.102)) < 1.2   # quiet
+    assert readable((1.0, 0.05, 0.05), (1, 1, 1)) == (1.0, 0.05, 0.05)        # red O reads as it is
+    h = readable((1.0, 1.0, 1.0), (0.97, 0.97, 0.97))
+    assert max(h) < 0.7 and contrast(h, (0.97, 0.97, 0.97)) >= 3                # white H turns grey
+    img = type_legend_rgba(data, 12, "white")
+    assert img.shape[2] == 4 and img[0, 0, 3] < 255 and img[img.shape[0] // 2, 3, 3] == 255   # rounded corner
+    assert type_legend_rgba(DataCollection(), 12, "white") is None

@@ -187,7 +187,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Atom color rules (`ewald.color_rule`): a step's category colors (structure types) can only be changed
   through the step (`color_by_type=False` plus `paint`), not per category in the Colors card as OVITO's
   type list does; `color_by` an integer property uses a continuous color map, not one color per value;
-  the legacy OpenGL (ssh -X) viewport draws no category legend, and the GUI viewport's legend has no
+  the legacy OpenGL (ssh -X) viewport draws no category legend and no type legend (D127), and the GUI viewport's legend has no
   on/off switch (`Viewport.show_legend`). Plugin modifiers that write "Color" show as "custom" until
   they call `color_rule.record` (not yet in `plugin_api`).
 

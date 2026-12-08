@@ -392,7 +392,7 @@ def render_vector(data, filename=None, *, camera, size=(1600, 1200), background=
     """
     from matplotlib.collections import PatchCollection
     from matplotlib.figure import Figure
-    from matplotlib.patches import Circle, Rectangle
+    from matplotlib.patches import Rectangle
 
     from . import scene as ir
     from .overlays import cell_line_color, draw_items_mpl, ink_color, overlay_layout
@@ -436,11 +436,17 @@ def render_vector(data, filename=None, *, camera, size=(1600, 1200), background=
     if "text" in lay:
         t = lay["text"]
         ax.text(t["x"], t["y"], t["text"], color=ink, fontsize=fs, va="top", ha="left")
-    for row in lay.get("types", []):
-        d = row["d"]
-        ax.add_patch(Circle((row["x"] + d / 2, row["y"] + d / 2), d / 2, facecolor=row["rgb"], edgecolor=ink,
-                            linewidth=max(1, d // 14) * pt))
-        ax.text(row["x"] + 1.5 * d, row["y"] + d / 2, row["name"], color=ink, fontsize=fs, va="center", ha="left")
+    if "types_box" in lay:
+        from matplotlib.patches import FancyBboxPatch
+
+        b = lay["types_box"]
+        r = b["radius"]
+        ax.add_patch(FancyBboxPatch((b["x"] + r, b["y"] + r), b["w"] - 2 * r, b["h"] - 2 * r,
+                                    boxstyle=f"round,pad={r}", facecolor=(*b["fill"], b["alpha"]), edgecolor=b["edge"],
+                                    linewidth=max(1, lay["font_size"] // 14) * pt))
+        for row in lay["types"]:
+            ax.text(row["x"], row["y"] + 0.675 * lay["font_size"], row["name"], color=row["text_rgb"], fontsize=fs,
+                    fontweight="bold", va="center", ha="left")
     if "scale_bar" in lay:
         sb = lay["scale_bar"]
         th = sb["thickness"]

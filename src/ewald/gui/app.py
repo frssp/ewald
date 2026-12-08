@@ -128,6 +128,7 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
         self.workbench.register("viewport", self.viewport, "Structure", home="editor", native=True)
         self.render_page = RenderPage(self)
         self.render_page.renderRequested.connect(self.render_from_page)
+        self.render_page.type_legend.toggled.connect(self._type_legend_toggled)
         self.render_page.cancelRequested.connect(self.cancel_render)
         self.workspaces = self.workbench.pages
         self.workspaces.addWidget(self.render_page)
@@ -616,6 +617,14 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
         if table is not None and table.fallback and table.summary() != getattr(self, "_radius_note", None):
             self._radius_note = table.summary()  # say once which types fell back, not on every frame
             self.message(f"{self._radius_note}. Set oxidation states under Particles.")
+
+    def _type_legend_toggled(self, on: bool):
+        """The view's type legend shows in the 3D view too, not only in a saved picture (D-entry
+        "type legend")."""
+        if self.viewport.show_type_legend != on:
+            self.viewport.show_type_legend = on
+            if self.data is not None:
+                self.viewport.redraw()
 
     def _style_changed(self, write: bool = True):
         """Redraw after the style changed; ``write`` (a user's edit) also writes it into ``pipe.view``
