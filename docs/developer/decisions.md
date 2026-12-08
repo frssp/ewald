@@ -1670,6 +1670,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** leaving the rows as they were.
 - **Landed:** public PR #PRNUM.
 
+### D126. A low Plots panel keeps one row of controls and a smaller screen font (2026-12-08)
+
+- **Decision:** below 300 px the Plots panel keeps the table and column choosers with the hint
+  on one row and puts Save plot…, Clear, Keep as selection, Align 3D view and the histogram
+  chooser under a ⋯ menu (a chosen histogram keeps its chooser in view); the screen font
+  shrinks with a low canvas to 78 % so axis titles are not cut. A saved plot keeps the style's
+  size. The owner picked "(a) Mockup대로" (item P8 of the 2026-12-07 UI/UX review: two rows
+  of controls took a third of a low panel and the y label was cut to "Energy (e").
+- **Alternatives:** (b) only the smaller font, two rows kept; (c) leaving it.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

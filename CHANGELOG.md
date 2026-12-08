@@ -170,6 +170,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- A low Plots panel (D126) keeps one row of controls, with Save plot…, Clear and the histogram
+  chooser under ⋯, and draws its screen font smaller so the axis titles fit.
 - Ctrl+K (D125): the typed letters are highlighted, the menu path and the shortcut sit at the
   right of each row, and steps and commands are listed under their own headers.
 - AI chat (D124): the chips and cell links of a tool wrap instead of being cut off, a failed

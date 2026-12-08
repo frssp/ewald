@@ -36,6 +36,8 @@ goes to the nearest frame.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
@@ -725,7 +727,8 @@ class PlotsPanel(QtWidgets.QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        short = not self._compact and self.height() < SHORT_HEIGHT
+        # in the window's panel tabs only (a view cell has its own compact layout)
+        short = not self._compact and self.window() is not self and self.height() < SHORT_HEIGHT
         if short != self.short:
             self.set_short(short)
         self._fit_font()
@@ -735,6 +738,8 @@ class PlotsPanel(QtWidgets.QWidget):
         menu with Save plot…, Clear, Keep as selection, Align 3D view and Histogram of."""
         self.short = on
         top = self.top_bar.layout()
+        for box in (self.table, self.column):   # the choosers take their text's width, the hint the rest
+            top.setStretchFactor(box, 0 if on else 1)
         if on:
             top.insertWidget(top.indexOf(self.save_button), self.link_label, 1)
         else:
@@ -793,7 +798,7 @@ class PlotsPanel(QtWidgets.QWidget):
         canvas = self._canvas if self._canvas is not None else self._canvas_slot
         h = canvas.height() if canvas is not None else FONT_FULL_HEIGHT
         scale = max(MIN_FONT_SCALE, min(1.0, h / FONT_FULL_HEIGHT))
-        size = round(SCREEN_FONT * scale * 4) / 4
+        size = math.ceil(SCREEN_FONT * scale * 4) / 4   # quarter points, never below the floor
         if size != self._screen_font:
             self._screen_font = size
             if not self._exporting:

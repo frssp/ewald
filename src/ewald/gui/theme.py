@@ -464,6 +464,8 @@ QLabel#chatNarration {{ color: {secondary}; background: transparent; }}
 QLabel#chatNote {{ color: {muted}; background: transparent; font-size: 11px; }}
 QLabel#chatThinking {{ color: {muted}; background: transparent; font-style: italic; }}
 QWidget#chatChipRow {{ background: transparent; }}
+QToolButton#plotMore {{ padding: 3px 6px; }}
+QToolButton#plotMore::menu-indicator {{ image: none; width: 0; }}
 QDialog#commandPalette {{ background: {raised}; border: 1px solid {border}; }}
 QListWidget#paletteList {{ background: transparent; border: none; outline: none; }}
 QLabel#chatStep {{ background: {panel}; color: {secondary}; border: 1px solid {border}; border-radius: 10px;
