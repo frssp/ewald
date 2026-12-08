@@ -475,7 +475,7 @@ a notebook that has a pipeline shows it in the viewport.
 Opening a data file (File › Open, or `ewald gui file`) makes a notebook for it: the imports, a
 `load` cell and one step per modifier the file needs (an untouched empty notebook makes way
 for it). With no notebook open, at start or after closing the last tab, the notebook area shows
-a welcome page: *New notebook* (Ctrl+T), *Open…*, *Open example* and the files opened lately;
+a welcome page: *New notebook* (Ctrl+T), *Open…*, *Open example*, the files opened lately and a short list of example files to open at once;
 Notebook › ... is greyed out then, and Insert › ... starts a notebook. The 3D view says how to
 open something and greys out its view controls and tools until there is a structure. File › Open on an `.ewd`, `.ipynb` or `.py` file opens it as a notebook. Opening
 runs nothing: you see the cells and the results saved in the file, and a bar over the cells says

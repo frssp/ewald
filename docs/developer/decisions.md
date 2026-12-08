@@ -1595,6 +1595,27 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** (b) the cell's code line with the chips; (c) only fixing the cut-off text.
 - **Landed:** public PR #189.
 
+### D119. Panel tabs: tools underlined, plots as pills (2026-12-07)
+
+- **Decision:** in a tab group the fixed tools (Python console, View, Data inspector, Plots,
+  Log) stay underlined tabs and the plot tabs you opened are drawn as pills with their close
+  mark; a narrow group first uses the tools' short names ("Console", "Data") and then lists
+  the tabs that do not fit under "+N" instead of cutting names to "Py…". The owner picked
+  "(a) Mockup대로" from a comparison of the real capture with the mockup (item P4 of the
+  2026-12-07 UI/UX review: tools and plots looked the same, and a narrow group cut the names).
+- **Alternatives:** (b) only the short names and "+N", the look unchanged; (c) leaving it.
+- **Landed:** public PR #PRNUM.
+
+### D120. Start screen: same layout, examples listed (2026-12-07)
+
+- **Decision:** the window before a file is open keeps its layout; the notebook side's welcome
+  text lists example files to open at once (with Recent above them once there are any), and the
+  empty structure view's chips are drawn dimmed. The owner picked "(b) 지금 배치 + 내용만 보강"
+  over the recommended single start page (item P5 of the 2026-12-07 UI/UX review).
+- **Alternatives:** (a) one start page that hides the empty structure view, chips, timeline
+  and console until a file is open (recommended, not picked); (c) leaving it.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

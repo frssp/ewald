@@ -156,6 +156,64 @@ def test_side_bar_shortcuts(app, pipe):
     assert w.notebook_dock.isVisible()
 
 
+def test_panel_tabs_tell_tools_from_plots_and_fold_into_a_menu(app, pipe):
+    """D119: tools are underlined tabs, plots you opened are pills; a narrow group uses the tools'
+    short names, never "Py…", and lists the tabs that do not fit under "+N"."""
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow(pipe)
+    w.resize(1700, 900)
+    w.show()
+    for _ in range(3):
+        w.new_plot_view()
+    app.processEvents()
+    group = next(g for g in w.workbench._groups.values() if "console" in g.model.views)
+    bar = group.bar
+    kinds = {bar.tabData(i): bar.is_pill(i) for i in range(bar.count())}
+    assert not kinds["console"] and not kinds["plot:1"] and sum(kinds.values()) == 3
+    assert bar.elideMode() == QtCore.Qt.ElideNone
+    assert bar.tabText(0) == "Python console" and group.overflow.isHidden() and bar.hidden_tabs() == []
+    w.resize(1200, 900)
+    app.processEvents()
+    texts = [bar.tabText(i) for i in range(bar.count())]
+    assert texts[0] == "Console" and "Data" in texts          # short names before anything is hidden
+    hidden = bar.hidden_tabs()
+    if hidden:                                                # what does not fit is counted and listed
+        assert group.overflow.isVisible() and group.overflow.text() == f"+{len(hidden)}"
+        group._fill_overflow()
+        names = [a.text() for a in group.overflow_menu.actions()]
+        assert len(names) == len(hidden) and all("…" not in n for n in names)
+        group.overflow_menu.actions()[0].trigger()
+        app.processEvents()
+        assert bar.currentIndex() == hidden[0] and hidden[0] not in bar.hidden_tabs()
+    w.resize(1700, 900)
+    app.processEvents()
+    assert bar.tabText(0) == "Python console" and group.overflow.isHidden()
+    pix = group.head.grab()                                   # the custom painting runs
+    assert not pix.isNull()
+
+
+def test_welcome_page_lists_examples_and_the_empty_view_is_dimmed(app):
+    """D120: something to open at once on a first start, and controls that do nothing yet look it."""
+    from ewald import examples
+    from ewald.gui.app import MainWindow
+    from ewald.gui.welcome import SHOWN_EXAMPLES
+
+    w = MainWindow()
+    w.show()
+    app.processEvents()
+    page = w.panel.welcome
+    links = [b for b in page.findChildren(QtWidgets.QToolButton, "welcomeRecent")]
+    names = [b.text() for b in links]
+    assert names[-SHOWN_EXAMPLES:] == [ex.file for ex in examples.EXAMPLES[:SHOWN_EXAMPLES]]
+    assert not w.viewport._viewbar.isEnabled() and not w.viewport._displaybar.isEnabled()
+    assert "QFrame#hudChip QToolButton:checked:disabled" in app.styleSheet()
+    opened = []
+    page.exampleRequested.connect(opened.append)
+    links[-1].click()                                         # opens it in this window
+    assert opened == [examples.EXAMPLES[SHOWN_EXAMPLES - 1].file] and w.viewport._viewbar.isEnabled()
+
+
 def test_folding_row_is_quiet_when_nothing_changes(app):
     """Refolding asks Qt for a layout pass; answering that request with another refold kept one
     CPU core busy for as long as a folded row was on screen."""
