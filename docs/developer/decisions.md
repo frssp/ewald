@@ -1625,7 +1625,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   2026-12-07 UI/UX review) over the recommended darker control borders.
 - **Alternatives:** (a) also field and button borders at 3:1 against the background
   (recommended, not picked); (c) the link color only; (d) leaving it.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #191.
 
 ### D122. A keyboard focus ring, the activity bar in the Tab order, 24 px close buttons (2026-12-08)
 
@@ -1636,7 +1636,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   buttons outside the Tab order, a close target under 24 px).
 - **Alternatives:** (b) the focus ring and the Tab order without the larger close button;
   (c) leaving it.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #191.
 
 ### D123. Four small consistency fixes (2026-12-08)
 
@@ -1646,7 +1646,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   scrolled box takes the mouse wheel only in the current cell, so scrolling the notebook does
   not get caught in it. The owner picked "네 가지 모두" (item P12 of the 2026-12-07 UI/UX review).
 - **Alternatives:** the three text and order fixes without the scrolling change; leaving it.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #191.
 
 ### D124. AI chat: chips wrap, a failed cell is named, lists indent 16 px (2026-12-07)
 
@@ -1657,7 +1657,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   16 px instead of Qt's 40. The owner picked "(a) Mockup대로" from a comparison of the real
   capture with the mockup (item P6 of the 2026-12-07 UI/UX review).
 - **Alternatives:** leaving the chat as it was.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #191.
 
 ## Adding an entry
 
