@@ -280,7 +280,7 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
 
     def _view_built(self):
         """The 3D widget exists: hang the Render page's picture frame on it."""
-        if self.render_frame is None and hasattr(self.viewport.plotter, "renderer"):  # VTK; not OpenGL 1.x
+        if self.render_frame is None:   # the VTK view and the OpenGL 1.x one
             from .render_frame import RenderFrame
 
             self.render_frame = RenderFrame(self.viewport, self)

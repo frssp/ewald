@@ -420,8 +420,7 @@ shows the picture; *3D view* goes back. The frame is the `region` of the noteboo
 (`view(pipe, region=[x, y, height])`, see [Rendering](rendering.md#options)), so it round-trips
 with the notebook, and Insert › Write view settings to notebook stores it with the camera. Preferences ›
 3D view › Render frame in the 3D view, or right-click › Show › Render frame, shows the frame
-outside the Render page too. The frame is not drawn yet on the OpenGL 1.x viewport used over
-`ssh -X`. The "Python for this figure" panel shows the script that
+outside the Render page too, also on the OpenGL 1.x viewport used over `ssh -X`. The "Python for this figure" panel shows the script that
 produces the same image with `pipe.render(...)`, updated as you change settings, so a figure
 made in the GUI can be reproduced in a batch script. See [Rendering figures](rendering.md).
 
