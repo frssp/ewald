@@ -1659,6 +1659,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** leaving the chat as it was.
 - **Landed:** public PR #191.
 
+### D125. Ctrl+K rows: matched letters, path apart, steps and commands grouped (2026-12-08)
+
+- **Decision:** a palette row shows the name with the typed letters in the accent color, the
+  menu path in muted text at the right and the shortcut as a key cap; while typing, steps and
+  commands are listed under their own headers (the arrow keys skip them). The owner picked
+  "(a) Mockup대로" from a comparison of the real capture with the mockup (item P7 of the
+  2026-12-07 UI/UX review: name, path and key ran together on one line and nothing showed why
+  a row matched).
+- **Alternatives:** leaving the rows as they were.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

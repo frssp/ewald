@@ -72,3 +72,41 @@ def test_scrolled_output_takes_the_wheel_only_in_the_current_cell(app, monkeypat
     w.set_current(True)
     assert wheel() is True and bar.value() > before
     w.deleteLater()
+
+
+def test_palette_rows_show_matches_paths_keys_and_groups(app):
+    """Ctrl+K rows (D-entry "palette rows"): the typed letters are found where fuzzy_score found
+    them, the menu path and the shortcut sit apart from the name, and steps and commands are
+    listed under their own headers that the arrow keys skip."""
+    from ewald.gui import palette
+    from ewald.gui.palette import HEADER, KEYS, WHERE, CommandPalette, match_positions, split_where
+
+    assert match_positions("rdf", "Coordination analysis / RDF") == [24, 25, 26]       # contiguous
+    assert match_positions("msd", "Mean squared displacement") == [0, 5, 13]           # initials
+    assert match_positions("rdf", "Redraw from scratch") == [0, 2, 7]                  # subsequence
+    assert match_positions("zz", "Redraw") == [] and match_positions("", "x") == []
+    assert split_where("View   F5") == ("View", "F5") and split_where("Insert › Step") == ("Insert › Step", "")
+
+    ran = []
+    entries = [("Coordination analysis / RDF", "Insert › Step › Analysis", lambda: ran.append("rdf")),
+               ("Redraw from scratch", "View   F5", lambda: ran.append("redraw")),
+               ("Render frame", "View › Show", lambda: ran.append("render"))]
+    pal = CommandPalette(entries)
+    pal.edit.setText("rdf")
+    rows = [(pal.list.item(i).text(), bool(pal.list.item(i).data(HEADER))) for i in range(pal.list.count())]
+    assert rows[0] == ("Steps", True) and rows[1][0] == "Coordination analysis / RDF"
+    assert ("Commands", True) in rows
+    assert pal.list.currentRow() == 1                                         # the first real row
+    redraw = next(pal.list.item(i) for i in range(pal.list.count()) if pal.list.item(i).text() == "Redraw from scratch")
+    assert redraw.data(WHERE) == "View" and redraw.data(KEYS) == "F5"
+    from PySide6 import QtTest
+
+    QtTest.QTest.keyClick(pal.edit, QtCore.Qt.Key_Down)                       # over the "Commands" header
+    assert not pal.list.currentItem().data(HEADER)
+    pal.edit.setText("redraw")                                                # one kind: no headers
+    assert not any(pal.list.item(i).data(HEADER) for i in range(pal.list.count()))
+    pal._run()
+    assert ran == ["redraw"]
+    palette.RECENT.remove("Redraw from scratch")
+    pal.list.resize(500, 300)
+    pal.list.grab()                                                           # the delegate paints without error

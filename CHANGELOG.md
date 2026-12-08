@@ -170,6 +170,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Ctrl+K (D125): the typed letters are highlighted, the menu path and the shortcut sit at the
+  right of each row, and steps and commands are listed under their own headers.
 - AI chat (D124): the chips and cell links of a tool wrap instead of being cut off, a failed
   cell reads "✗ Cell 5 failed: KeyError", and lists are indented by 16 px.
 - Keyboard and small targets (D122): a button focused with Tab shows an accent border (a click
