@@ -170,6 +170,12 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Keyboard and small targets (D122): a button focused with Tab shows an accent border (a click
+  does not leave one), the activity bar's buttons are in the Tab order and a tab's close button
+  is 24 px. Links use the theme's accent color and the Paper theme's hover shade is darker
+  (D121). Preferences puts OK, Cancel and Apply in the platform's order, plugin names keep
+  acronyms in capitals ("QE code"), the toolbar's Save button shows its name, and a long
+  output's scrolled box takes the mouse wheel only in the current cell (D123).
 - Start screen (D120): the welcome text lists example files to open at once, and the empty
   structure view's chips are dimmed.
 - Panel tabs (D119): the tools are underlined tabs and the plots you opened are pills. A narrow

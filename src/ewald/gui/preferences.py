@@ -228,13 +228,21 @@ class PreferencesDialog(PlotStylePage, CodesPage, AIPage, QtWidgets.QDialog):
         self.path_label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Preferred)
         lay.addSpacing(8)
         lay.addWidget(self.path_label, 1)
-        for text, name, fn in (("Cancel", "footerButton", self.reject), ("Apply", "footerButton", self.apply),
-                               ("OK", "footerPrimary", self.accept)):
-            b = QtWidgets.QPushButton(text, objectName=name)
+        # a button box puts OK, Cancel and Apply in the order of the platform (OK first on Windows,
+        # last on macOS and GNOME)
+        Box = QtWidgets.QDialogButtonBox
+        self.buttons = Box(Box.Ok | Box.Cancel | Box.Apply)
+        for which, text, name, fn in ((Box.Cancel, "Cancel", "footerButton", self.reject),
+                                      (Box.Apply, "Apply", "footerButton", self.apply),
+                                      (Box.Ok, "OK", "footerPrimary", self.accept)):
+            b = self.buttons.button(which)
+            b.setText(text)
+            b.setIcon(QtGui.QIcon())
+            b.setObjectName(name)
             b.clicked.connect(fn)
             b.setAutoDefault(name == "footerPrimary")
             b.setDefault(name == "footerPrimary")
-            lay.addWidget(b)
+        lay.addWidget(self.buttons)
         return bar
 
     def _build_page(self, name):

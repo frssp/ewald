@@ -11,7 +11,7 @@ PALETTES = {
         "text": "#15181C", "secondary": "#3D434A", "muted": "#5C636B", "accent": "#1A66CC",
         "on_accent": "#FFFFFF", "accent_soft": "#E1EBF8", "data": "#C8551F", "data_soft": "#F7E4D9",
         "selection": "#C99A06", "pick": "#C8551F", "error": "#C62828", "ok": "#2E7D32",
-        "viewport": "#ECEDE9", "hover": "#E9EBE6", "pressed": "#DFE2DC", "accent_hover": "#195AB2",
+        "viewport": "#ECEDE9", "hover": "#E1E2E0", "pressed": "#D6D8D4", "accent_hover": "#195AB2",
         "accent_pressed": "#19509B",
     },
     "graphite": {

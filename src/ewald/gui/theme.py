@@ -175,6 +175,9 @@ QPushButton:pressed {{ background: {pressed}; }}
 QPushButton:checked {{ background: {accent_soft}; color: {accent}; border-color: {accent}; }}
 QPushButton:disabled {{ color: {muted}; background: {panel}; }}
 QPushButton:focus {{ outline: none; }}
+/* the keyboard focus ring: only while focus came from the keyboard (gui/focus_ring.py) */
+QPushButton[keyfocus="true"] {{ border: 1px solid {accent}; }}
+QToolButton[keyfocus="true"] {{ border: 1px solid {accent}; padding: 4px 7px; }}
 QPushButton::menu-indicator {{ image: url("{img_chevron}"); width: 9px; height: 9px;
     subcontrol-origin: padding; subcontrol-position: center right; right: 8px; }}
 QPushButton#primary {{ background: {accent}; color: {on_accent}; border: 1px solid {accent}; font-weight: 600; }}
@@ -578,20 +581,40 @@ def current_font_size(app) -> int:
     return int(m.group(1)) if m else 12
 
 
+CLOSE_TARGET = 24   # px: the smallest pointer target WCAG 2.2 (2.5.8) allows
+
+
+def _base_style():
+    """Fusion, with tab close buttons of :data:`CLOSE_TARGET` px (a style sheet cannot size them)."""
+    from PySide6 import QtWidgets
+
+    class Style(QtWidgets.QProxyStyle):
+        def pixelMetric(self, metric, option=None, widget=None):
+            if metric in (QtWidgets.QStyle.PM_TabCloseIndicatorWidth, QtWidgets.QStyle.PM_TabCloseIndicatorHeight):
+                return CLOSE_TARGET
+            return super().pixelMetric(metric, option, widget)
+
+    return Style("Fusion")
+
+
 def apply(app, name: str | None = None, font_size: int | None = None):
     from PySide6 import QtGui
 
     if name is not None:
         use(name)
     if not app.property("ewald_fusion"):  # style().name() is empty once a style sheet wraps it
-        app.setStyle("Fusion")
+        app.setStyle(_base_style())
         app.setProperty("ewald_fusion", True)
+    from . import focus_ring
+
+    focus_ring.install(app)
     pal = app.palette()
     for role, key in ((QtGui.QPalette.Window, "panel"), (QtGui.QPalette.Base, "bg"),
                       (QtGui.QPalette.Text, "text"), (QtGui.QPalette.WindowText, "text"),
                       (QtGui.QPalette.Button, "raised"), (QtGui.QPalette.ButtonText, "text"),
                       (QtGui.QPalette.Highlight, "accent"), (QtGui.QPalette.ToolTipBase, "raised"),
-                      (QtGui.QPalette.ToolTipText, "text"), (QtGui.QPalette.PlaceholderText, "muted")):
+                      (QtGui.QPalette.ToolTipText, "text"), (QtGui.QPalette.PlaceholderText, "muted"),
+                      (QtGui.QPalette.Link, "accent"), (QtGui.QPalette.LinkVisited, "accent")):
         pal.setColor(role, QtGui.QColor(TOKENS[key]))
     if pal != app.palette():
         app.setPalette(pal)
