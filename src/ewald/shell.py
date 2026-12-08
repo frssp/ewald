@@ -361,7 +361,33 @@ def new_shell(namespace: dict):
     _shell_classes()
     shell = globals()["NotebookShell"](config=_config(), user_ns=namespace)
     register_formatters(shell)
+    _no_atexit(shell)
     return shell
+
+
+def _no_atexit(shell):
+    """IPython registers every shell's ``atexit_operations``: the bound method kept the shell, and with it
+    the notebook's namespace (its trajectories), alive after the notebook was closed, and at exit each
+    shell cleared its namespace and ran a full ``gc.collect()`` (minutes with many shells: the test
+    suite sat after its summary). The history is off, so only IPython's temporary files need cleaning,
+    when the shell goes or at exit."""
+    import atexit
+    import weakref
+
+    atexit.unregister(shell.atexit_operations)
+    weakref.finalize(shell, _remove_temp, shell.tempfiles, shell.tempdirs)
+
+
+def _remove_temp(files, dirs):
+    import shutil
+
+    for f in files:
+        try:
+            f.unlink()
+        except OSError:
+            pass
+    for d in dirs:
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def run(shell, source: str, label: str, count: int, sink: Sink, transform=None) -> bool:

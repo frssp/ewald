@@ -319,6 +319,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- Closing a notebook frees its IPython shell and the data in its namespace: IPython's exit hook kept
+  every shell alive until quit, then cleared and garbage-collected each one, so quitting after many
+  notebooks took long.
 - `fig.tight_layout()` after a color bar no longer fails in notebook cells ("Colorbar layout of
   new layout engine not compatible"): the notebook plot style keeps its constrained layout.
 
