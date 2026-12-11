@@ -10,6 +10,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- In the GUI, `show()` of numbers a cell computed (a dict, a DataFrame) and comparisons
+  (`frame=[...]`, `y=[...]`, `layout=`) are live plots instead of pictures: wheel and drag zoom,
+  the range goes into the `show` call, `panel=True` puts them in the Plots panel, and a range on a
+  comparison of a linked table or histogram selects atoms of the 3D view's frame. Opened from a
+  file they are the saved picture until the cell runs again.
+- New notebooks import `bond_angles`, `cna`, `ptm`, `voronoi` and `clusters` with the other
+  analysis verbs (Ask AI's cells called `cna(...)` and failed with a NameError).
+
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
@@ -180,6 +188,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `paint`, `hide`, `isolate`, `fade` and `resize` called without the frame's data
+  (`pipe.add(hide("..."))`) say that they belong in an `[each frame]` cell, with an example;
+  `data["ParticleType"]` names "Particle Type" as the Python spelling; an expression with
+  HTML-escaped `&lt;`/`&gt;`/`&amp;` (as models sometimes write them) reads as `<`, `>`, `&`.
 - The type legend (D127): `type_legend=True` writes the types' names in bold in their colors on
   a quiet panel, without the round swatches, and the 3D view shows it too.
 - A low Plots panel (D126) keeps one row of controls, with Save plot…, Clear and the histogram

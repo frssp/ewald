@@ -11,6 +11,7 @@ written in backticks (```Displacement Magnitude```); numpy is ``np``.
 from __future__ import annotations
 
 import ast
+import html
 import re
 
 import numpy as np
@@ -340,8 +341,13 @@ _BACKTICKED = re.compile(r"`([^`]+)`")
 _SPACED_NAME = re.compile(r"[A-Za-z][\w.]*( +[\w.]+)+")
 
 
+_ENTITY = re.compile(r"&(?:lt|gt|amp|quot|#39);")
+
+
 def evaluate(expr: str, data, frame=None):
     ns = namespace(data, frame)
+    if "&" in expr and _ENTITY.search(expr):   # "ParticleIndex &lt; 3": HTML-escaped by a model
+        expr = html.unescape(expr)
     if expr.strip() in data.particles and _key(expr.strip()) in ns:   # a property as named: "SqDisp (Average)"
         return ns[_key(expr.strip())]
     if "`" in expr:     # `Displacement Magnitude`: a name as it is written, spaces and all

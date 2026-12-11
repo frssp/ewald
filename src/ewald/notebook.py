@@ -71,6 +71,10 @@ class Output:
     view: dict | None = None   # an image drawn by ``show(pipe, ...)``: its arguments, for a live plot
     mime: dict | None = None   # the MIME bundle it came from (IPython's display formatter), if any
     display_id: str | None = None   # ``display(..., display_id=True)``: later updates replace it
+    # what the GUI draws again as a live plot when it is not the current frame's table (a comparison,
+    # a cell's own numbers; :class:`ewald.views.Drawing`). Only while the notebook is open: files
+    # keep the image, and ``view`` then says ``"own"`` or names frames, so the GUI shows the image
+    drawing: object = field(default=None, compare=False, repr=False)
 
 
 class CellState(str, Enum):
@@ -646,7 +650,8 @@ class Notebook:
             cell.outputs.append(Output("error", _format_error(exc, filename)))
         finally:
             restore_show()
-        figures = [Output("image", png, view) for png, view in _new_figures(figures_before, self.pipeline)]
+        figures = [Output("image", png, view, drawing=drawing)
+                   for png, view, drawing in _new_figures(figures_before, self.pipeline)]
         at = sink.result_index if sink.result_index is not None else len(cell.outputs)
         cell.outputs[at:at] = figures   # figures above the last line's value, as before
         sink.notify(force=True)
@@ -1129,7 +1134,7 @@ def _worth_checking(pipeline) -> bool:
 IMPORTS = ("import numpy as np\nfrom ewald import all_frames, each_frame, import_file, load, load_table\nfrom ewald.modifiers import *\n"
            "from ewald.views import show, view, snapshot\nfrom ewald.paint import paint, hide, isolate, fade, resize\n"
            "from ewald import rdf, msd, vacf, sq, xrd, load_runs, check_run, run_info, arrhenius\n"
-           "from ewald import sensitivity, export_file")
+           "from ewald import bond_angles, cna, ptm, voronoi, clusters, sensitivity, export_file")
 NEW_NOTEBOOK = '''# %% [markdown]
 # # {title}
 
@@ -1335,8 +1340,10 @@ def _patch_show():
 
 
 def _new_figures(before: set, pipeline=None) -> list:
-    """``(png, view)`` of each figure a cell made; ``view`` is the arguments of a ``show()`` of
-    ``pipeline`` (the notebook's), None for any other figure."""
+    """``(png, view, drawing)`` of each figure a cell made; ``view`` is the arguments of a
+    ``show()`` of ``pipeline`` (the notebook's) or of numbers the cell computed (``"own": True``),
+    None for any other figure; ``drawing`` what the GUI draws again for a comparison or such
+    numbers (:class:`ewald.views.Drawing`), else None."""
     plt = sys.modules.get("matplotlib.pyplot")
     if plt is None:
         return []
@@ -1349,7 +1356,13 @@ def _new_figures(before: set, pipeline=None) -> list:
         fig.savefig(buf, format="png", dpi="figure", bbox_inches="tight")
         plt.close(fig)
         source, args = getattr(fig, "_ewald_view", (None, None))
-        out.append((buf.getvalue(), args if pipeline is not None and source is pipeline else None))
+        drawing = getattr(fig, "_ewald_drawing", None)
+        if pipeline is not None and source is pipeline:
+            out.append((buf.getvalue(), args, drawing))
+        elif args is not None and drawing is not None and drawing.kind == "plot":
+            out.append((buf.getvalue(), {**args, "own": True}, drawing))
+        else:
+            out.append((buf.getvalue(), None, None))
     return out
 
 

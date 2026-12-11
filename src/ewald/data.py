@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -235,6 +236,11 @@ class Particles(dict):
         if column is not None and base in self and column < (*np.shape(self[base]), 0, 0)[1]:
             raise KeyError(f"no particle property {name!r}: {name} is how expressions name a component; "
                            f"in Python take the column, data[{base!r}][:, {column}]")
+        same = [k for k in self if isinstance(k, str) and k != name and re.sub(r"[^\w.]", "", k) == name]
+        if len(same) == 1:
+            # "ParticleType": how expressions spell "Particle Type", carried into Python (2026-12 probe)
+            raise KeyError(f"no particle property {name!r}: {name} is how expressions spell {same[0]!r}; "
+                           f"in Python use its name, data[{same[0]!r}]. Did you mean {same[0]!r}?")
         raise _no_such("particle property", name, self,
                        " A property that a step computes exists once that step is in the pipeline: "
                        "pipe.add(...) it, then read pipe.compute(frame).")
