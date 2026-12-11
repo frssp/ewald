@@ -795,6 +795,7 @@ class PreferencesDialog(PlotStylePage, CodesPage, AIPage, QtWidgets.QDialog):
         ok = self._save_plugin_pages()
         ok = self._save_style_form() and ok
         self._apply_api_key()
+        self._apply_code_switches()
         self.settings.update(self.work)
         try:
             self.settings.save()

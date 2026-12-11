@@ -64,7 +64,10 @@ Windows releases also carry installers that need no Python of your own
 - `ewald-X.Y.Z-win64-setup.exe` (or `-portable.zip`): the standalone app with everything
   inside, for PCs without internet. GPU compute on an NVIDIA card is installed later from the
   app: Preferences › Compute › Optional components › Install (about 1.5 GB download, needs only
-  the NVIDIA driver; [GPU compute](gpu.md)). `ewald --version` prints the
+  the NVIDIA driver; [GPU compute](gpu.md)). MP4, AVI and MOV movies need ffmpeg, which the app
+  also installs when asked: File › Export › Movie offers "Install ffmpeg" the first time (about
+  40 MB download), as do Preferences › Compute › Optional components and `ewald.exe movie
+  --install`; GIF and PNG sequences need nothing. `ewald --version` prints the
 installed version; what changed between versions is in
 [CHANGELOG.md](https://github.com/frssp/ewald/blob/main/CHANGELOG.md).
 

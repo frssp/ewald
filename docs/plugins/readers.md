@@ -175,6 +175,38 @@ the GUI file filter) as class attributes. The reader's `patterns` join the open 
 supported files filter, and it gets a filter of its own named after its `description` (the text before
 the first `:`, `;` or ` (`).
 
+## Files that hold a table: `@table_reader`
+
+Some files hold numbers and no structure: a code's own energy log, an analysis program's output.
+`load_table(path)` reads LAMMPS logs, OSZICAR and plain text tables itself; a table reader teaches
+it another format. It is a function of the path that returns `{column: values}` (the first column
+is x when plotted) or a `Table`:
+
+```python
+# <config dir>/plugins/xvg_table.py
+import numpy as np
+from ewald.plugin_api import table_reader
+
+@table_reader("gromacs-xvg", patterns=("*.xvg",))
+def read_xvg(path):
+    """GROMACS .xvg: '@' lines carry the legends, then columns of numbers."""
+    legends = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("@ s") and " legend " in line:
+                legends.append(line.split('"')[1])
+    data = np.loadtxt(path, comments=("#", "@"), ndmin=2, encoding="utf-8")
+    return {"Time": data[:, 0], **{name: data[:, k + 1] for k, name in enumerate(legends)}}   # ps
+```
+
+`patterns` (globs, case ignored) or `sniff=lambda path: ...` say which files it reads; a table
+reader that claims a file is tried before the built-in guesses, lowest `priority` first.
+`load(path)` on such a file then names `load_table` in its error. Name a column `Step` and
+`check_run(t)` checks the table for equilibration; give `Time` in ps so `show(t, y=...)` plots
+against time. `register_table_reader(name, function, patterns=..., sniff=..., priority=...)` does
+the same without the decorator, and the entry point group is `ewald.table_readers`. A whole
+example with a `sniff` is `examples/plugins/ipi_properties.py` (i-PI's properties output).
+
 ## Example
 
 `examples/plugins/npz_trajectory.py` is a complete reader for NumPy `.npz`

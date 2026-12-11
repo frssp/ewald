@@ -112,5 +112,27 @@ def register(self) -> None:
                         **{k: attrs[k] for k in ("energy_axis", "result", "levels") if k in attrs}})
         return out
 
+    @T("list_codes",
+       "The simulation codes EWALD knows here (VASP, LAMMPS, phonopy built in; Quantum ESPRESSO, CP2K, GPAW, "
+       "Gaussian and others from plugins): for each its files and marker files, the reader formats, what it "
+       "adds (hooks: run_info = time step, ensemble, temperature from the inputs for check_run; workflow_step "
+       "= its folders in list_workflows/describe_workflow; read_thermo = per-step tables joined to frames), "
+       "its Preferences > Codes settings and whether it is switched on. Use it before saying a code's files "
+       "or run parameters cannot be read; a code that is missing needs its plugin (Plugins side bar). "
+       "Read-only.",
+       _obj({"name": {"type": "string", "description": "one code (e.g. cp2k); default all"}}))
+    def list_codes(name=None):
+        from ... import codes
+
+        found = codes.codes(include_off=True)
+        if name:
+            key = str(name).strip().lower()
+            if key not in found:
+                raise ValueError(f"no simulation code {name!r} here; known: {', '.join(found)} (others come "
+                                 "as plugins: the Plugins side bar lists ewald-qe, ewald-cp2k, ewald-gpaw, "
+                                 "ewald-gaussian)")
+            found = {key: found[key]}
+        return {"codes": [c.as_dict() for c in found.values()]}
+
     for name in ("list_workflows", "describe_workflow", "open_workflow", "add_analysis"):
         self.tools[name].available = lambda: bool(plugins.workflow_sources())

@@ -118,7 +118,7 @@ class NotebookView(QtWidgets.QWidget):
         # cells dragged by their ⠿ grip
         self.drag = CellDrag(self.container, self.scroll, lambda: self.widgets,
                              lambda cid: next((c for c in self.notebook.cells if c.id == cid), None),
-                             self.drag_group, self.move_cells_to, self)
+                             self.drag_group, self.move_cells_to, self, adopt=self.adopt_cells)
         self.stack.addWidget(self.scroll)
         self.ai_follow = AiFollow(self)   # how the scroll follows the cells the AI chat writes
         bar = self.scroll.verticalScrollBar()
@@ -854,6 +854,14 @@ class NotebookView(QtWidgets.QWidget):
             elif self.current not in cells:
                 self.current = cells[0]
 
+    def adopt_cells(self, cell_id: str, before: int | None = None) -> bool:
+        """Move the cell ``cell_id`` of another notebook tab (and the selection it is part of
+        there) in front of cell ``before`` here (None: to the end), as a drop does."""
+        w = self.parentWidget()
+        while w is not None and not hasattr(w, "move_cells_between"):
+            w = w.parentWidget()
+        return bool(w is not None and w.move_cells_between(cell_id, self, before))
+
     def drag_group(self, cell) -> list:
         """The cells a drag by ``cell``'s grip moves: the selection when ``cell`` is in it."""
         return self._group(cell)
@@ -1165,6 +1173,7 @@ class NotebookPanel(QtWidgets.QWidget):
         self.tabs.newRequested.connect(lambda: self.new_notebook())
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.renameRequested.connect(self.rename)
+        self.tabs.cellDropped.connect(self._cell_dropped_on_tab)
         self.tabs.currentChanged.connect(self._tab_changed)
         lay.addWidget(self.tabs)
         from .welcome import WelcomePage
@@ -1196,6 +1205,38 @@ class NotebookPanel(QtWidgets.QWidget):
     @property
     def pipeline(self):
         return self.notebook.pipeline if self.notebook is not None else None
+
+    def move_cells_between(self, cell_id: str, target: NotebookView, before: int | None = None) -> bool:
+        """A cell dragged from one notebook tab into another (``target``, in front of cell
+        ``before``; None: at the end): it and the cells selected with it leave their notebook
+        (Z there brings them back) and land in ``target`` as pasted cells do. One undo entry
+        in each notebook; False when nothing moved (cells running, an untrusted notebook)."""
+        views = self.views()
+        source = next((v for v in views if any(c.id == cell_id for c in v.notebook.cells)), None)
+        if source is None or source is target or not any(v is target for v in views):
+            return False
+        for v in (source, target):
+            if v.running:
+                v.toolbar.status.setText("Cells are running: wait for them, or Interrupt")
+                return False
+        self.tabs.setCurrentWidget(target)
+        if not target._trusted():
+            return False
+        nb = source.notebook
+        cells = source.drag_group(next(c for c in nb.cells if c.id == cell_id))
+        snap = nb.snapshot()
+        entries = tuple(snap[nb.cells.index(c)] for c in cells)
+        here = target.notebook.snapshot()
+        k = len(here) if before is None else max(0, min(int(before), len(here)))
+        label = f"Move cell{'s' if len(cells) > 1 else ''} from {nb.name}"
+        target._splice(here[:k] + entries + here[k:], label, k, len(entries))
+        source.delete_cells(cells)
+        return True
+
+    def _cell_dropped_on_tab(self, index: int, cell_id: str):
+        target = self.tabs.widget(index)
+        if target is not None:
+            self.move_cells_between(cell_id, target)
 
     def views(self) -> list[NotebookView]:
         return [self.tabs.widget(i) for i in range(self.tabs.count())]

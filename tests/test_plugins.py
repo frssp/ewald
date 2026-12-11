@@ -832,3 +832,63 @@ def test_installed_plugins_name_workflow_and_code_kinds(tmp_path):
     shutil.copy(EXAMPLE.parent / "qe_code.py", folder)
     entry = next(i for i in plugin_catalog.installed() if i.id == "qe_code")
     assert "simulation_code" in entry.provides and "simulation_code" in entry.kinds   # was "code", not a kind
+
+
+# ---------------------------------------------------------------- table readers (load_table)
+IPI = EXAMPLE.parent / "ipi_properties.py"
+
+
+def _ipi(path, rows=40):
+    lines = ["#  column   1     --> step : The current simulation time step.",
+             "#  column   2     --> time{picosecond} : The elapsed simulation time.",
+             "#  column   3     --> temperature{kelvin} : The current temperature.",
+             "#  column   4     --> potential{electronvolt} : The physical system potential energy."]
+    for k in range(rows):
+        lines.append(f"{k:8d} {k * 0.0005:12.6f} {300 + (k % 3):10.4f} {-100.0 - 1e-4 * k:14.6f}")
+    path.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))     # CRLF, as written on Windows
+    return path
+
+
+def test_table_reader_plugin_reads_its_files_for_load_table(tmp_path):
+    from ewald import load, load_table
+    from ewald.runinfo import check_run
+
+    folder = plugins.plugin_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    shutil.copy(IPI, folder)
+    out = _ipi(tmp_path / "simulation.out")
+    t = load_table(out)
+    assert t.columns == ["Time", "temperature", "potential", "Step"] and len(t.x) == 40
+    assert t["Time"][2] == pytest.approx(0.001) and t.path == str(out)
+    assert plugins.table_reader_for(out).name == "ipi-properties"
+    assert "ipi-properties" in [r["name"] for r in plugins.status()["table_readers"]]
+    assert check_run(t).table is not None                  # the table's Step column is enough for the checks
+    with pytest.raises(ValueError, match=r"load_table\("):
+        load(out)                                          # load() names load_table for it
+    plain = tmp_path / "other.out"
+    plain.write_text("1 2\n3 4\n", encoding="utf-8", newline="\n")
+    assert plugins.table_reader_for(plain) is None         # the sniffer does not claim other files
+
+
+def test_table_reader_registration_sniff_priority_and_errors(tmp_path):
+    from ewald import load_table
+    from ewald.verbs import Table
+
+    f = tmp_path / "out.dat"
+    f.write_text("1 2\n3 4\n", encoding="utf-8", newline="\n")
+    assert load_table(f).columns == ["column 1", "column 2"]
+    plugins.register_table_reader("late", lambda p: {"b": [1]}, sniff=lambda p: True, priority=90)
+    plugins.register_table_reader("early", lambda p: Table("mine", {"a": [1, 2]}), sniff=lambda p: str(p).endswith(".dat"),
+                                  priority=10)
+    plugins.register_table_reader("broken-sniff", lambda p: {"c": [1]}, sniff=lambda p: 1 / 0, priority=0)
+    t = load_table(f)
+    assert t.name == "mine" and t.columns == ["a"] and t.path == str(f)
+    assert load_table(tmp_path / "x.txt" if (tmp_path / "x.txt").write_text("5 6\n", encoding="utf-8") else f).columns == ["b"]
+    with pytest.raises(ValueError, match="patterns"):
+        plugins.register_table_reader("nothing", lambda p: {})
+    with pytest.raises(TypeError):
+        plugins.register_table_reader("not-a-function", 3, patterns=("*.x",))
+    plugins.register_table_reader("empty", lambda p: {}, patterns=("*.empty",), priority=0)
+    (tmp_path / "a.empty").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="read no columns"):
+        load_table(tmp_path / "a.empty")

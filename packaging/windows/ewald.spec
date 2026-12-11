@@ -1,11 +1,12 @@
 # PyInstaller spec for the Windows app: one folder with ewald.exe (console CLI) and
 # ewald-gui.exe (windowed), sharing one _internal/ directory.
 #
-#   pip install ".[gui,movie,mcp]" pyinstaller setuptools
+#   pip install ".[gui,mcp]" pyinstaller setuptools
 #   pyinstaller --noconfirm packaging/windows/ewald.spec
 #
-# CuPy is never bundled: GPU compute is installed from the app (Preferences › Compute › Optional
-# components › Install, or ewald.exe gpu --install) into the add-on folder (D80).
+# CuPy and ffmpeg are never bundled: GPU compute and movie export's ffmpeg are installed from the
+# app (Preferences › Compute › Optional components › Install, ewald.exe gpu --install, ewald.exe
+# movie --install, or the Install button of Export movie) into the add-on folder (D80).
 import importlib.metadata
 import importlib.util
 import os
@@ -14,6 +15,9 @@ import sys
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 HERE = os.path.dirname(os.path.abspath(SPEC))
+sys.path.insert(0, os.path.join(HERE, ".."))
+from bundle_excludes import ON_DEMAND, QT_UNUSED, VTK_UNUSED, drop_unused_qt  # noqa: E402  (packaging/bundle_excludes.py)
+
 # the app icon rendered by src/ewald/assets/icon/make_icons.py; EWALD_ICON overrides it
 ICON = os.environ.get("EWALD_ICON") or os.path.join(HERE, "..", "..", "src", "ewald", "assets", "icon", "ewald.ico")
 
@@ -32,7 +36,7 @@ datas += collect_data_files("pip") + collect_data_files("setuptools")
 BUILD_ONLY = {"pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "pefile", "pywin32-ctypes", "macholib", "delvewheel"}
 for dist in importlib.metadata.distributions():
     name = dist.metadata["Name"]
-    if name and name.lower().replace("_", "-") not in BUILD_ONLY:
+    if name and name.lower().replace("_", "-") not in BUILD_ONLY | set(ON_DEMAND):
         try:
             datas += copy_metadata(name)
         except Exception as exc:  # noqa: BLE001  a broken dist-info in the build env
@@ -49,10 +53,7 @@ binaries = []
 # debugpy: ipykernel imports it optionally, but its vendored pydevd tree breaks when frozen
 excludes = ["tkinter", "ovito", "torch", "tensorflow", "PyQt5", "PyQt6", "PySide2", "debugpy",
             "cupy", "cupyx", "cupy_backends", "nvidia"]
-sys.path.insert(0, os.path.join(HERE, ".."))
-from bundle_excludes import VTK_UNUSED  # noqa: E402  (packaging/bundle_excludes.py)
-
-excludes += VTK_UNUSED
+excludes += VTK_UNUSED + QT_UNUSED + list(ON_DEMAND.values())
 
 a = Analysis(
     [os.path.join(HERE, "launch_cli.py"), os.path.join(HERE, "launch_gui.py")],
@@ -68,6 +69,9 @@ a = Analysis(
     # in each of them (62 MB apiece on Windows with pymatgen and the standard library)
     noarchive=True,
 )
+# Qt Quick/QML, the virtual keyboard, Qt's translations: the Qt hooks collect them, nothing loads them
+a.binaries = drop_unused_qt(a.binaries)
+a.datas = drop_unused_qt(a.datas)
 pyz = PYZ(a.pure)
 
 common = dict(debug=False, bootloader_ignore_signals=False, strip=False, upx=False,

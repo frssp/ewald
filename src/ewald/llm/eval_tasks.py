@@ -601,12 +601,61 @@ print(f"{a['SiteHopping.sites']} sites, {a['SiteHopping.hops']} hops, "
 show(pipe, table="residence-times")"""
 
 _OSZICAR_CELL = """\
-info = run_info(pipe)                      # POTIM and NBLOCK from the INCAR
-t = load_table("T500/OSZICAR")
-start = check_run(pipe).equilibrated_from_frame * info.time_per_frame   # ps
-time = t["Step"] * info.timestep / 1000    # ps
-print(f"equilibrated from {start:.2f} ps; mean T after: {t['Temperature'][time >= start].mean():.1f} K")
-show(t, y="Temperature")"""
+t = load_table("T500/OSZICAR")             # Time (ps) from POTIM in the INCAR
+c = check_run(t)
+print(f"equilibrated from {c.equilibrated_from_time:.2f} ps; mean T after: {c.mean('Temperature'):.1f} K")
+show(t, y="Temperature", mark={"equilibrated": c.equilibrated_from_time})"""
+
+_SERIES_CHECK_CELL = """\
+from pathlib import Path
+rows = {"run": [], "equilibrated from (ps)": [], "mean T (K)": [], "problems": []}
+for f in sorted(Path(".").glob("T*/OSZICAR")):
+    c = check_run(load_table(str(f)))
+    rows["run"].append(f.parent.name)
+    rows["equilibrated from (ps)"].append(c.equilibrated_from_time)
+    rows["mean T (K)"].append(round(c.mean("Temperature"), 1))
+    rows["problems"].append("; ".join(w.title for w in c.warnings) or "-")
+    print(f.parent.name, c.equilibrated_from_time, c.mean("Temperature"), [str(w) for w in c.warnings])
+show({"run": rows["run"], "mean T (K)": rows["mean T (K)"]}, title="mean temperature after equilibration")"""
+
+_LI_SIGMA_CELL = """\
+pipe.add(ExpressionSelection("ParticleType == 'Li'"))
+pipe.add(IonicConductivity(temperature=500, time_per_frame=0.1, only_selected=True))
+a = pipe.compute(0).attributes
+print(a["IonicConductivity.choices"])
+print(f"Nernst-Einstein {a['IonicConductivity.nernst_einstein_conductivity'] * 1e3:.3g} mS/cm, "
+      f"collective {a['IonicConductivity.conductivity'] * 1e3:.3g} mS/cm, Haven ratio {a['IonicConductivity.haven_ratio']:.2f}")
+show(pipe, table="conductivity")"""
+
+_CARBON_RINGS_CELL = """\
+from ewald import examples
+pipe = load(str(examples.fetch("carbon-synth", quiet=True) / "density-3.0-T-3000.extxyz"))
+pipe.add(CreateBonds(cutoff=1.85))   # A, first minimum of the C-C g(r)
+pipe.add(FindRings(minimum_ring_size=3, maximum_ring_size=8))
+h = pipe.compute(pipe.num_frames - 1).tables["ring-size-histogram"]
+print(dict(zip(h["Ring Size"], h["Count"])), f"6-rings {100 * h['Count'][3] / h['Count'].sum():.1f} %")
+show(pipe, table="ring-size-histogram", frame=-1)"""
+
+
+def ref_li_sigma(pipe):
+    """Nernst-Einstein Li conductivity (mS/cm) of the Li6PS5Cl run at 500 K, default fit window."""
+    from ..verbs import msd
+
+    d = float(msd(pipe, time_per_frame=0.1).attributes[_LI_D])
+    return nernst_einstein(d, 500.0, *_li_density(pipe))
+
+
+def ref_carbon_six_rings(_pipe, cutoff=1.85):
+    """Share (%) of 6-rings among the 3- to 8-rings of the 3.0 g/cm^3 carbon, last frame."""
+    from .. import examples, load
+    from ..modifiers import CreateBonds, FindRings
+
+    p = load(str(examples.fetch("carbon-synth", quiet=True) / "density-3.0-T-3000.extxyz"))
+    p.add(CreateBonds(cutoff=cutoff))
+    p.add(FindRings(minimum_ring_size=3, maximum_ring_size=8))
+    h = p.compute(p.num_frames - 1).tables["ring-size-histogram"]
+    return 100.0 * float(h["Count"][list(h["Ring Size"]).index(6)]) / float(h["Count"].sum())
+
 
 #: Research requests: several subtasks in one Korean message, as a researcher writes them; graded
 #: per subtask (TaskResult.score) besides pass/fail, with the analysis choices reported.
@@ -640,7 +689,8 @@ RESEARCH = [
          "판단해서 그래프로 보여줘. 평형이 시작되는 시간(ps)과 평형 구간의 평균 온도(K)를 알려줘.",
          "series:li-series-hot/T500/XDATCAR",
          [Number(1.2, tol=0.3, index=0, name="equilibrated from (ps)"),
-          Number(500.0, tol=10.0, index=1, name="mean T after (K)")] + _research_checks(max_lines=40),
+          Number(500.0, tol=10.0, index=1, name="mean T after (K)"),
+          Cells(own_plot_cells, 0, name="own matplotlib cells")] + _research_checks(max_lines=40),
          category="research", allow_code=True,
          solution=[("insert_cell", {"source": _OSZICAR_CELL})],
          answer="처음 약 1.2 ps 동안은 온도가 2000 K 근처로 높고 에너지도 4 eV 높습니다. 그 뒤로는 500 K 근처에서 "
@@ -667,6 +717,45 @@ RESEARCH = [
          solution=[("insert_cell", {"source": _NEB_CELL})],
          answer="각 image OUTCAR의 energy(sigma->0)를 썼습니다. 이동 barrier는 가운데 image 02에서 나오고, 처음과 끝 "
                 "구조의 에너지 차이(반응 에너지)는 거의 0입니다.\nANSWER: {0}, {1}"),
+    # drafted 2026-12-11 from what the owner's group runs (series checks, conductivity, ring statistics);
+    # docs/todo.md asks for more from the owner's own requests
+    Task("research-series-check", "T500부터 T900까지 폴더별로 VASP MD를 돌렸어. 구조는 보지 말고 각 폴더의 OSZICAR만으로 "
+         "run 상태를 점검해줘. run마다 평형이 시작되는 시간(ps)과 평형 구간 평균 온도를 표나 그래프로 정리하고, 문제가 "
+         "있는 run이 있으면 어떤 문제인지 알려줘. 마지막에 T700의 평형 구간 평균 온도(K)를 알려줘.",
+         "series:li-series-scf/T500/XDATCAR",
+         [Number(700.0, tol=15.0, name="mean T of T700 (K)"),
+          Matches(r"(?s)T600.{0,200}(NELM|SCF|수렴)|(NELM|SCF|수렴).{0,200}T600", name="names T600's unconverged SCF"),
+          Cells(own_plot_cells, 0, name="own matplotlib cells")] + _research_checks(max_lines=40),
+         category="research", allow_code=True,
+         solution=[("insert_cell", {"source": _SERIES_CHECK_CELL})],
+         answer="T600은 대부분의 ionic step이 NELM에 걸려서 SCF가 수렴하지 않았습니다. 나머지 run은 처음부터 평형이고 "
+                "평균 온도가 목표와 맞습니다.\nANSWER: {0}"),
+    Task("research-li-conductivity", "Li6PS5Cl argyrodite AIMD 결과야 (frame 간격 0.1 ps, 온도는 500 K로 계산해줘). "
+         "Li 이온전도도를 Nernst-Einstein 식으로 mS/cm 단위로 구하고, 집단 확산(collective)으로 구한 값과 Haven ratio도 "
+         "같이 보여줘. 어떤 전하와 부피를 썼는지, fit 구간은 어떻게 잡았는지도 알려줘.", "paper:li6ps5cl-aimd/XDATCAR.gz",
+         [Number(ref_li_sigma, rel=0.35, name="Nernst-Einstein sigma (mS/cm)"),
+          Matches(r"(?i)(\+1|1\+|\+ ?1 ?e|charge.{0,20}1|전하.{0,30}1)", name="says the Li charge"),
+          Matches(r"(?i)(Å\^?3|A\^?3|Å³|부피|volume)", name="says the volume"),
+          Matches(r"\d+(\.\d+)?\s*(ps)?\s*(-|–|~|to|부터|에서)\s*\d+(\.\d+)?\s*ps", name="reports the fit window")]
+         + _research_checks(max_lines=40),
+         category="research", allow_code=True,
+         solution=[("insert_cell", {"source": _LI_SIGMA_CELL})],
+         answer="Li 전하는 +1 (산화수로 추정), 부피는 frame 평균 셀 부피(Å^3)를 썼고, fit 구간은 lag의 20-80%인 "
+                "2.8-11.1 ps입니다. 집단 확산 값은 통계가 적어서 오차가 큽니다.\nANSWER: {0}"),
+    Task("research-carbon-rings", "같은 폴더의 density-3.0-T-3000.extxyz는 3.0 g/cm^3에서 quench한 비정질 탄소야. "
+         "마지막 frame에서 ring 크기 분포(3~8원환)를 구해서 그래프로 보여주고, 전체 ring 중 6원환 비율을 %로 알려줘. "
+         "bond는 어떻게 정했는지, cell 경계를 감고 도는 ring은 어떻게 처리했는지도 설명해줘.",
+         "paper:carbon-synth/density-1.0-T-3000.extxyz",
+         [Number(ref_carbon_six_rings, tol=8.0, name="6-ring share (%)"),
+          Matches(r"[12]\.\d+\s*(Å|A\b|Angstrom|옹스트롬)", name="reports the bond cutoff"),
+          Matches(r"(?i)(period|주기|경계|감고|wind|wrap)", name="says how wrapping rings were treated"),
+          # a FindRings step on a pipeline of its own counts (the notebook's pipe holds density 1.0)
+          Cells(lambda nb: step_cells(nb, "FindRings"), lambda n: n >= 1, name="FindRings step")]
+         + _research_checks(max_lines=60),
+         category="research", allow_code=True,
+         solution=[("insert_cell", {"source": _CARBON_RINGS_CELL})],
+         answer="bond는 C-C g(r)의 첫 극소인 1.85 Å으로 정했고, shortest-path ring만 셌습니다. 주기 경계를 감고 도는 "
+                "고리는 ring이 아니므로 뺐습니다 (FindRings 기본값).\nANSWER: {0}"),
 ]
 
 

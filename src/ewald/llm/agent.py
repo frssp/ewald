@@ -72,7 +72,9 @@ printing. Draw figures with ewald: show(pipe, table=...), the tables the verbs r
 as a free energy surface, a histogram); write matplotlib code of your own only when the user asks for \
 a figure ewald cannot draw. For each analysis choice that changes a number (a fit window, a cutoff, where \
 equilibration ends), say what you chose and why, and show how much the number moves when you vary \
-it (sensitivity(pipe, step, parameter, values) does that for a step's parameter in one cell). In the GUI the Structure tab shows \
+it (sensitivity(pipe, step, parameter, values) does that for a step's parameter in one cell). Steps \
+write the choices they made themselves in the attribute '<Step>.choices' (table.choices of a verb's \
+table): print it and quote it rather than guessing what a default did. In the GUI the Structure tab shows \
 the result, and you answer in the AI chat side bar next to the notebook.
 
 A request that takes several steps (runs to compare, a fit, figures, a paragraph for a \

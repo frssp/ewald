@@ -360,6 +360,28 @@ def test_preferences_codes_page_is_drawn_from_the_registry(app, tmp_path):
     finally:
         plugins._registry.codes.pop("toycode", None)
 
+def test_preferences_codes_page_switches_a_code_off(app, tmp_path):
+    """The switch on a code's card turns the code off on Apply; its readers stay."""
+    from ewald import codes, plugins, settings
+    from ewald.gui.preferences import PreferencesDialog
+
+    dlg = PreferencesDialog(settings.Settings({}, tmp_path / "s.json"), page="Codes")
+    switch, was_on = dlg.code_switches["lammps"]
+    assert was_on and switch.isChecked() and "phonopy" in dlg.code_switches
+    switch.setChecked(False)
+    heading = next(c[0] for c in dlg.code_cards if c[0].text().startswith("LAMMPS"))
+    assert heading.text() == "LAMMPS  ·  OFF"
+    assert "lammps" in codes.codes()          # nothing changes before Apply
+    dlg.apply()
+    try:
+        assert codes.switched_off() == {"lammps"} and "lammps-dump" in plugins.readers()
+        dlg.close()
+        dlg = PreferencesDialog(settings.Settings({}, tmp_path / "s.json"), page="Codes")
+        assert not dlg.code_switches["lammps"][0].isChecked()
+        dlg.close()
+    finally:
+        codes.set_enabled("lammps", True)
+
 def test_remote_file_dialog_browse_and_open(app, server):
     from ewald.gui import remote_dialog
     from ewald.gui.remote_dialog import RemoteFileDialog

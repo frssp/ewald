@@ -107,8 +107,11 @@ show(pipe, table="coordination-rdf", y=["Cu-Cu", "Cu-Zr"], layout="offset")   # 
 
 Frames take colors along viridis (early dark, late light) and columns the plot style's colors.
 A column is named as in the table or by its legend label (`"Cu-Cu"` for `"g(r) Cu-Cu"`). With
-several frames, pick one column with `y=` when the table has more. A comparison stays a fixed
-figure under the cell in the GUI: it does not follow the frame or link to the 3D view.
+several frames, pick one column with `y=` when the table has more. In the GUI a comparison is a
+live plot under the cell (or in the Plots panel with `panel=True`): its curves stay those of the
+frames it names, the wheel and a drag zoom it, and the range goes into the call (`xlim=`,
+`ylim=`). On a comparison of a linked table or histogram (g(r), `Coordination`), a dragged range
+selects the atoms of the frame the 3D view shows, as on the plot of one frame.
 
 Numbers a cell computed are drawn with `show` too, in the same plot style, so a notebook needs
 no matplotlib code for them. Pass a dict of columns (the first one is x) or a pandas DataFrame;
@@ -123,16 +126,18 @@ show({"Cluster size": sizes}, histogram="Cluster size")                   # hist
 
 A column named `"<name> err"` (or `error`, `std`, `sem`) is drawn as the error bars of `<name>`;
 text in the first column names one bar per row; a 2D column over two 1D ones is drawn as filled
-contours with a color bar (free energy surfaces, density maps). Such a plot is a picture under
-the cell, not a live plot linked to the 3D view.
+contours with a color bar (free energy surfaces, density maps). In the GUI such a plot is a live
+plot under the cell: zooming and panning write `xlim=`/`ylim=` into the call. It is not linked to
+the 3D view, since its numbers are the cell's own.
 
 `show(pipe, ...)` anywhere else in a code cell (after other code, several in one cell, with
 arguments from variables) is a live plot too, under the cell where it was called: it follows
-the frame and is linked to the Structure view the same way. Only a cell that is nothing but the
-`show` call writes zooming back into its arguments. A `show` of something other than the
-notebook's pipeline (`show(pipe.compute(5), ...)`, another pipeline) and figures you draw with
-matplotlib yourself stay images of the moment the cell ran. Saved notebooks keep the image as
-well, so Jupyter and GitHub show the plot.
+the frame and is linked to the Structure view the same way. Zooming writes the range into that
+`show` call when the cell's `show` calls and its plots match one to one (no `show` in a loop). A
+`show` of something other than the notebook's pipeline (`show(pipe.compute(5), ...)`, another
+pipeline) and figures you draw with matplotlib yourself stay images of the moment the cell ran.
+Saved notebooks keep the image as well, so Jupyter and GitHub show the plot; a comparison or a
+cell's own numbers opened from a file is that image until the cell runs again.
 
 **Where a plot appears.** By default a plot sits under the cell that made it, as in Jupyter.
 Plots that change with the frame or are linked to the Structure view open in the **Plots
@@ -189,6 +194,10 @@ def height_series(frames, data):
     data.tables["height"] = {"Frame": np.arange(len(z)), "Mean z": np.array(z)}
 pipe.add(height_series)
 ```
+
+A table written as a plain dict reads back as a table: `pipe.compute().tables["height"]`
+has `.x`, `.columns` and goes into `show(...)`, and a column it does not have names the ones
+it has.
 
 `frames` holds the data of every frame as it enters the step (all the steps above applied),
 read one at a time: `len(frames)`, `frames[k]`, `frames[::10]`, `for d in frames`. What the
@@ -276,7 +285,10 @@ box 20 lines tall, as Jupyter's scrolled output (a traceback shows its end, a ru
 follows the newest line until you scroll up). The thin rule left of the output is Jupyter's
 output prompt: click it (or press Shift+O on the selected cell) to show every line or scroll it
 again, also for a shorter output; a click on an output shorter than the box, a double-click, or
-O hides the outputs behind an *Output hidden* line, which a click brings back. Preferences ›
+O hides the outputs behind an *Output hidden* line, which a click brings back. Both are saved
+with the cell in `.ipynb` and `.ewd` as Jupyter's `scrolled` and `collapsed` metadata, so the
+notebook opens the same way here and in Jupyter (other cell metadata, such as tags, is kept as
+it was). Preferences ›
 Notebooks › Outputs sets both numbers (*Scroll outputs longer than* 0 scrolls nothing by itself).
 
 Cells are IPython cells, as in Jupyter: magics (`%time`, `%%timeit`, `%env`, `%who`),
@@ -432,7 +444,10 @@ above/below, Move up/down and Delete. Notebook › Clear cell output (Ctrl+Shift
 pipeline and its results stay, and the next save leaves the outputs out of the `.ipynb` or `.ewd`. Drag a cell by any spot that is not code, a button or an output (its left column with the run button and count, its margins or a step's title) to move it;
 a line shows where it lands, and holding the drag near the top or bottom edge scrolls the notebook. When the
 cell is part of a selection (Shift+click or Shift+Up/Down) the whole selection moves as one block, and one Undo
-puts it back. Steps move with their cells in the pipeline. The AI moves cells the same way, through its
+puts it back. Steps move with their cells in the pipeline. Held over another notebook's tab, the
+drag opens that tab, so the cells can be dropped among its cells (dropped on the tab itself they
+go to the end); they leave the first notebook (Z there brings them back) and land as pasted cells
+do, without their outputs, one Undo in each notebook. The AI moves cells the same way, through its
 `move_cell` tool (`count` moves a block). The `.py` button at the top shows the whole file.
 
 A notebook that loads several runs (`runs = load_runs("T*/XDATCAR")`) shows a run picker above its cells;
@@ -453,10 +468,20 @@ plotstyle.axis_label("Time", d.units["Time"])             # 'Time (ps)'
 ```
 
 Lengths and energies follow the frame's unit system, its `Units` attribute: a LAMMPS style from
-the dump (`ITEM: UNITS`) or from `load(path, units="real")`. Without one they are Angstrom and
-eV. The time axes of the trajectory analyses (MSD, VACF, Fs, NGP, site hopping, conductivity)
-are in ps when `time_per_frame` is known and in frames when it is not; a step records that in
-`data.units` (`data.units[("msd", "Time")]`, `data.units["MeanSquaredDisplacement.diffusion_coefficient"]`).
+the dump (`ITEM: UNITS`), from the `units` command a `log.lammps` next to it echoes, or from
+`load(path, units="real")`. Without one they are Angstrom and eV. The per-step table
+(`tables["Steps"]`: `PotEng`, `TotEng`, `Free Energy`, ...) is labeled the same way. The time
+axes of the trajectory analyses (MSD, VACF, Fs, NGP, site hopping, conductivity) are in ps when
+`time_per_frame` is known, in τ for a LAMMPS run in `lj` units and in frames when it is not;
+a step records that in `data.units` (`data.units[("msd", "Time")]`,
+`data.units["MeanSquaredDisplacement.diffusion_coefficient"]`). `run_info` takes the time
+between frames from a dump's own `ITEM: TIME` when it has one.
+
+A VACF from a `Velocity` property uses the velocities as read and labels the diffusion
+coefficient in their units: Å$^2$/fs for `vaspout.h5` and ASE files (Å/fs), Å$^2$/ps for a
+`metal` dump or MDAnalysis. Readers record a property's unit as
+`data.units[(ewald.units.PROPERTY, "Velocity")]`; `ewald.units.property_unit(data, "Velocity")`
+reads it, or the unit style's, or None when neither says.
 
 ## Notebook tabs
 
@@ -581,7 +606,8 @@ notebook (`.ipynb` and `.ewd`), and the kernel starts when a cell first runs; Re
 restart it, and closing the tab or the window stops it.
 
 The rules are the same as in the app: re-running a cell replaces the steps it added, and a new
-`pipe` re-runs the cells below. `pipe` in the app is a pipeline over the kernel's one: the
+`pipe` re-runs the cells below (the kernel says as each of them starts, so the running mark
+moves down the cells as it does in the app). `pipe` in the app is a pipeline over the kernel's one: the
 kernel computes each frame and sends back its particles, cell, bonds, tables, attributes,
 surfaces (polyhedra, isosurfaces), voxel grids, vector styles and the electronic structure
 (and phonon modes) behind DOS and band plots, so the viewport, view cells, plots and Display

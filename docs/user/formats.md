@@ -5,6 +5,13 @@ Pass `format=` to force one. Wildcards read a numbered series as one trajectory
 (`import_file("dump.*.lammpstrj")`), and the native readers read `.gz`, `.bz2` and `.xz`
 files directly.
 
+`frames=` keeps some of the frames, as ASE's `index=` does: `load("dump.lammpstrj",
+frames="::10")` every tenth frame, `frames="100:"` from frame 100 on, `frames=-1` the last
+one, `frames=[0, 50, 99]` those. The pipeline then counts only the frames kept (its frame 0 is
+the first one), sessions and the notebook's `load(...)` line keep the selection, and an open
+slice (`"::10"`) follows frames a running simulation adds. A phonon `band.yaml` keeps its own
+`frames=` (frames per period).
+
 ### Several files as one trajectory
 
 A wildcard is expanded in natural order, so `dump.200` comes before `dump.1000` and `run10/`
@@ -197,6 +204,12 @@ t = load_table("log.lammps")        # or "OSZICAR", "COLVAR", "runs.csv", "fes.d
 show(t, y="Temp")                   # the first column is x
 t["PotEng"].mean(), t.columns
 ```
+
+A LAMMPS log or OSZICAR gets a `Time` column (ps) in front when the run's input files give the
+MD time step (`timestep` and `units` in the log, POTIM in the INCAR next to the OSZICAR), so the
+plot runs against time; a log that prints its own time keeps it. `check_run(t)` checks such a
+table for equilibration (see [Runs](runs.md)). Plugins add formats with `@table_reader`
+([Reader plugins](../plugins/readers.md)).
 
 OUTCAR and vasprun.xml are indexed by searching only for the lines that matter, so a large
 OUTCAR opens about three times faster than with ASE and holds one ionic step in memory at a
