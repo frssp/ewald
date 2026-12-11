@@ -1,4 +1,5 @@
-"""Per-step results next to a trajectory: LAMMPS ``log.lammps`` thermo output, VASP OSZICAR.
+"""Per-step results next to a trajectory: LAMMPS ``log.lammps`` thermo output, VASP OSZICAR, and
+whatever a simulation code plugin reads (:mod:`ewald.codes` ``thermo`` / ``read_thermo``).
 
 A :class:`Thermo` is a table with a ``Step`` column. A pipeline source holding one
 copies the row whose ``Step`` equals a frame's ``Timestep`` into that frame's
@@ -13,6 +14,7 @@ import fnmatch
 import os
 import posixpath
 import re
+from pathlib import PureWindowsPath
 
 import numpy as np
 
@@ -123,25 +125,30 @@ def _is_number(tok: bytes) -> bool:
 
 
 def read_thermo(path) -> dict:
-    """Table from a per-step result file: the reader of the simulation code that names the file
-    as its ``thermo`` (:mod:`ewald.codes`), else a LAMMPS log or a VASP OSZICAR (by content,
-    then by trying both)."""
+    """Table from a per-step result file, read by the simulation code (:mod:`ewald.codes`) that
+    names the file in its ``thermo`` or knows it as its own (:func:`ewald.codes.code_of`: by name,
+    such as OSZICAR or log.lammps*, or by content, such as a log of any name that starts with
+    ``LAMMPS (``). ValueError when no code with a ``read_thermo`` reader claims the file."""
     from .. import codes
-    from .vasp_output import is_oszicar, read_oszicar
+    from .base import strip_compression
 
-    name = os.path.basename(str(path)) if not remote.is_remote(str(path)) else \
+    raw = os.path.basename(str(path)) if not remote.is_remote(str(path)) else \
         posixpath.basename(remote.parse_remote(str(path)).path)
-    for code in codes.codes().values():
-        if code.read_thermo is not None and any(fnmatch.fnmatchcase(name.lower(), n.lower())
-                                                for names in code.thermo.values() for n in names):
+    names = {raw.lower(), os.path.basename(strip_compression(raw)).lower()}
+    readers = [c for c in codes.by_priority() if c.read_thermo is not None]
+    for code in readers:
+        if any(fnmatch.fnmatchcase(name, n.lower()) for name in names
+               for pats in code.thermo.values() for n in pats):
             return code.hook("read_thermo")(path)
-
-    if is_oszicar(path):
-        return read_oszicar(path)
-    try:
-        return read_lammps_log(path)
-    except ValueError:
-        return read_oszicar(path)
+    if not remote.is_remote(str(path)) and not os.path.exists(str(path)):
+        raise FileNotFoundError(f"no such file: {path}")
+    owner = codes.code_of(path)
+    if owner is not None and owner.read_thermo is not None:
+        return owner.hook("read_thermo")(path)
+    known = ", ".join(f"{c.title} ({', '.join(n for pats in c.thermo.values() for n in pats) or 'its files'})"
+                      for c in readers)
+    raise ValueError(f"{raw}: no simulation code reads per-step results from this file"
+                     + (f"; known: {known}" if known else ""))
 
 
 def merge_tables(tables) -> dict:
@@ -218,17 +225,59 @@ def _siblings(kind: str) -> tuple:
     ``thermo`` (:mod:`ewald.codes`: OSZICAR for an XDATCAR, log.lammps for a LAMMPS dump)."""
     from .. import codes
 
-    return tuple(n for c in codes.codes().values() for n in c.thermo.get(kind, ()))
+    return tuple(dict.fromkeys(n for c in codes.codes().values() for n in c.thermo.get(kind, ())))
 
 
 def sibling_files(path, kind: str) -> list[str]:
     """Result files next to ``path`` that belong to the same run (OSZICAR next to an
-    XDATCAR, log.lammps next to a dump), local or remote."""
+    XDATCAR, log.lammps next to a dump, a CP2K ``*-1.ener`` next to its ``-pos-1.xyz``), local
+    or remote. A name with ``*``, ``?`` or ``[`` is a pattern, matched ignoring case; when it
+    matches several files, the ones whose names start most like ``path``'s are kept."""
     path = str(path)
     names = _siblings(kind) if kind else ()
+    plain = [n for n in names if not _is_pattern(n)]
+    patterns = [n.lower() for n in names if _is_pattern(n)]
     if remote.is_remote(path):
         rp = remote.parse_remote(path)
-        cands = [str(rp.with_path(posixpath.join(posixpath.dirname(rp.path), n))) for n in names]
-        return [c for c in cands if remote.exists(c)]
+        folder = posixpath.dirname(rp.path)
+        cands = [str(rp.with_path(posixpath.join(folder, n))) for n in plain]
+        found = [c for c in cands if remote.exists(c)]
+        if patterns:
+            listed = [name for name, is_dir, *_ in remote.listdir(str(rp.with_path(folder))) if not is_dir]
+            matched = [str(rp.with_path(posixpath.join(folder, n))) for n in sorted(listed) if _matches(n, patterns)]
+            found += _closest([m for m in matched if m not in found], posixpath.basename(rp.path))
+        return found
     folder = os.path.dirname(os.path.abspath(path))
-    return [os.path.join(folder, n) for n in names if os.path.isfile(os.path.join(folder, n))]
+    found = [os.path.join(folder, n) for n in plain if os.path.isfile(os.path.join(folder, n))]
+    if patterns:
+        try:
+            listed = sorted(os.listdir(folder))
+        except OSError:
+            listed = []
+        matched = [os.path.join(folder, n) for n in listed if _matches(n, patterns)
+                   and os.path.join(folder, n) not in found and os.path.isfile(os.path.join(folder, n))]
+        found += _closest(matched, os.path.basename(path))
+    return found
+
+
+def _closest(paths: list, name: str) -> list:
+    """Of the files a pattern found, those whose names share the longest start with ``name``
+    (``h2o-1.ener``, not ``ice-1.ener``, for ``h2o-pos-1.xyz``)."""
+    if len(paths) < 2:
+        return paths
+    name = name.lower()
+
+    def common(p):
+        other = PureWindowsPath(p).name.lower()   # local or host:/path, "/" or "\\"
+        return len(os.path.commonprefix([name, other]))
+
+    best = max(common(p) for p in paths)
+    return [p for p in paths if common(p) == best]
+
+
+def _is_pattern(name: str) -> bool:
+    return any(c in name for c in "*?[")
+
+
+def _matches(name: str, patterns) -> bool:
+    return any(fnmatch.fnmatchcase(name.lower(), p) for p in patterns)

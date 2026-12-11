@@ -84,7 +84,7 @@ def test_one_calculation_and_restarts_alone(tmp_path, vasp_dir):
 
 def test_folder_without_calculations(tmp_path):
     (tmp_path / "empty" / "sub").mkdir(parents=True)
-    with pytest.raises(LookupError, match="no VASP, LAMMPS, NEB or phonopy calculation"):
+    with pytest.raises(LookupError, match="no calculation found.*phonopy, VASP, LAMMPS"):
         describe_folder(tmp_path / "empty")
     with pytest.raises(LookupError, match="not a folder"):
         describe_folder(tmp_path / "missing")

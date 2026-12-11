@@ -344,7 +344,7 @@ def option(key: str, load_plugins: bool = True) -> Option | None:
     opt = codes.builtin_option(key)
     if opt is None and load_plugins:
         name = key.split(".")[1] if key.count(".") >= 2 else ""
-        code = codes.codes().get(name)
+        code = codes.codes(include_off=True).get(name)
         opt = next((o for o in code.options if o.key == key), None) if code else None
     return opt
 
@@ -353,7 +353,7 @@ def all_options() -> list[Option]:
     """:data:`OPTIONS` plus every registered simulation code's options (Preferences › Codes)."""
     from . import codes
 
-    return [*OPTIONS, *(o for c in codes.codes().values() for o in c.options)]
+    return [*OPTIONS, *(o for c in codes.codes(include_off=True).values() for o in c.options)]
 
 
 # ---------------------------------------------------------------- devices / optional components
