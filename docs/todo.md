@@ -93,13 +93,16 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   without tests or an index entry; not planned until the owner asks. Open for it: 3-10/pi helices
   and bulges, ligands and nucleic acids, picking a residue on the cartoon, and a lighter vector
   output (a 214-residue cartoon is a 9.7 MB SVG).
-- Simulation codes (`ewald.codes`, Preferences › Codes): only VASP and LAMMPS are built in and the
-  Quantum ESPRESSO entry is an example plugin; CP2K, GPAW, Gaussian and QE as real first-party
-  plugins are open. NEB and phonopy folders are still recognized outside the registry
-  (`workflow_folder._neb_step`, `_phonopy_step`), `read_thermo` falls back to trying the LAMMPS log
-  and OSZICAR parsers, the GUI's open filter groups formats by reader category rather than by
-  code, the Codes page cannot switch a built-in code off (the Plugins side bar does), and no AI
-  tool lists the codes yet.
+- Simulation codes (`ewald.codes`, Preferences › Codes): the first-party `qe`, `cp2k`, `gpaw` and
+  `gaussian` plugins (frssp/ewald-plugins) are tested on synthetic files only; check them against
+  real outputs (pw.x 7.x MD and vc-relax, CP2K 2024 MD with `.ener`, GPAW 24 relax with an ASE MD
+  log, Gaussian 16 opt freq and a failed job). ABINIT, ORCA, NWChem, SIESTA and FHI-aims have no
+  code entry. The GUI's open filter groups formats by reader category rather than by code. QE
+  MD output and CP2K `.ener` are not joined to ASE-read pw.x frames (`Timestep` is the frame index
+  there), only CP2K `-pos-1.xyz` frames carry the MD step.
+- Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
+  Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
+  keep metadata), and so is a hidden output (Jupyter's `collapsed`).
 - Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
   (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
   takes its units from its column names, not from `data.units`; the GUI's File › Open has no
@@ -180,8 +183,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   list says nothing yet about other step kinds (a phonon step, NEB images, a MD run vs a relaxation)
   beyond frames and the electronic structure.
 - Workflow folders (`ewald/workflow_folder.py`, docs/user/workflows.md): a killed VASP or LAMMPS
-  step shows as running (no mtime or queue check); Quantum ESPRESSO, CP2K, ABINIT folders are not
-  recognized; no "remove from list" in the Workflows side bar; a large tree on an SSH host is
+  step shows as running (no mtime or queue check); ABINIT folders are not recognized (QE, CP2K,
+  GPAW and Gaussian come with their plugins); no "remove from list" in the Workflows side bar; a
+  large tree on an SSH host is
   listed one folder at a time (no `find` in one round trip); `load_runs` over the steps of a
   workflow (several MD temperatures as one `Runs`).
 
@@ -550,7 +554,7 @@ Runs (`ewald/runinfo.py`, `ewald/runs.py`; manual page docs/user/runs.md)
   its configurations by frame or by ionic step; both are handled, only the first is tested),
   MDALGO 3 NPT, real LAMMPS logs with `variable`-substituted commands, `include` files and several
   `run`s with different fixes (the last thermostat wins now), and `thermo_modify line yaml`.
-- Quantum ESPRESSO, CP2K and ABINIT inputs (`run_info` knows VASP and LAMMPS only).
+- ABINIT inputs (`run_info` knows VASP and LAMMPS, and QE, CP2K, GPAW and Gaussian with their plugins).
 - Use `check.equilibrated` as the default `start=` of MSD, time averaging and the transport
   modifiers (now the user passes it); the transport modifiers still default
   `time_per_frame` to 0 (frames) instead of the run's value.
@@ -860,7 +864,8 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   polling; resume a growing vasprun.xml from its last step instead of indexing it again.
 - P2: Unfinished calculations, rest: a persistent "running" badge on the timeline (the note is a
   status-bar message and a log line now); the GUI's AI chat and `ewald ask` could mention
-  `reader.incomplete`; QE, CP2K, ABINIT outputs go through ASE, which fails on a cut file.
+  `reader.incomplete`; QE, CP2K, ABINIT outputs go through ASE, which fails on a cut file (the
+  code plugins' `check_run` says a run has not finished, but the frames still fail to open).
 - P2: More HDF5 output: Quantum ESPRESSO `charge-density.hdf5` (G-space, needs an FFT to the
   real-space grid), ABINIT netCDF-4 `*_HIST.nc` trajectories and `*_DEN.nc` densities, VASP
   `vaspout.h5` `/results/partial_charges` (PARCHG).

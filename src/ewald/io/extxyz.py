@@ -86,7 +86,13 @@ class ExtxyzReader(FrameReader):
             atoms = next(read_xyz(io.StringIO(text.decode()), 0))
         data = DataCollection.from_ase(atoms)
         _ovito_names(data, atoms)
-        data.attributes.setdefault("Timestep", index)
+        attrs = data.attributes
+        if "Timestep" not in attrs and {"i", "time", "E"} <= attrs.keys():
+            try:   # CP2K's -pos-1.xyz comment "i = 10, time = 5.000, E = -34.2": i is the MD step
+                attrs["Timestep"] = int(attrs["i"])
+            except (TypeError, ValueError):
+                pass
+        attrs.setdefault("Timestep", index)
         return data
 
 

@@ -483,9 +483,10 @@ copy into Open location.
 ## Preferences
 
 Edit › Preferences (Ctrl+, ; the application menu on macOS) has eleven pages: General, Codes
-(one section per simulation code: VASP, LAMMPS and codes added by [plugins](../plugins/codes.md),
-each with the files and formats it covers and its own settings, such as whether LAMMPS dumps ask for a
-type map), 3D view,
+(one section per simulation code: VASP, LAMMPS, phonopy and codes added by [plugins](../plugins/codes.md)
+such as Quantum ESPRESSO, CP2K, GPAW and Gaussian, each with the files and formats it covers, its own
+settings, such as whether LAMMPS dumps ask for a type map, and a switch that turns the code off while
+its files still open), 3D view,
 Atoms & bonds (per-element color and radius, Jmol, CPK or VESTA scheme, radius preset, bond search, VESTA
 `elements.ini` import), Rendering, Plots (the style of your own plots, saved plot size and font, and the form and *Open as text* button of your
 matplotlib style file, see [Notebooks](notebooks.md)),

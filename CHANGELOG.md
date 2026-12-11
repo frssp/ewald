@@ -13,7 +13,15 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 - The API snapshot (`python -m ewald api --signatures`, D104) lists the names of the core
   `settings.json` options (`settings['viewport.backend']`), so renaming or removing one has to
   be named here like a removed parameter. A Python step's `output=` is kept in sessions.
-
+- Simulation codes: first-party plugins for Quantum ESPRESSO, CP2K, GPAW and Gaussian
+  (frssp/ewald-plugins `ewald-qe`, `ewald-cp2k`, `ewald-gpaw`, `ewald-gaussian`; Plugins side bar):
+  run info from their inputs, `check_run` findings, Workflows side bar steps and `load_table` of
+  the energies per step. phonopy is a built-in code (folders recognized through the registry, tried
+  before VASP), VASP and LAMMPS NEB folders come from those codes' `workflow_step`.
+  Preferences › Codes switches any code off (`codes.set_enabled`, its readers stay), the AI has a
+  read-only `list_codes` tool, `SimulationCode(priority=)` orders folder and content detection,
+  `thermo` names may be patterns (`"*-1.ener"`), and CP2K `-pos-1.xyz` frames take their MD step
+  from the comment line (`i = ...`) as `Timestep`.
 - Unit labels (after D105): `run_info` reads a LAMMPS dump's own `ITEM: UNITS` and
   `ITEM: TIME` (the time between frames from it); a `log.lammps` `units` command gives the
   frames their `Units`, so `PotEng`/`TotEng` of the `Steps` table and the energy
@@ -212,6 +220,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `ewald.io.thermo.read_thermo(path)` no longer guesses: the simulation code that names the file
+  (its `thermo` names, its `files` or its `detect`, e.g. a LAMMPS log of any name that starts
+  with `LAMMPS (`) reads it, otherwise it raises ValueError; `load_table` then reads the file as a
+  plain text table as before.
 - `vacf(pipe)` takes the run's time per frame for every code and unit style, not only VASP and
   LAMMPS `metal`; from velocities in Å/fs (`vaspout.h5`, real units) its diffusion coefficient
   is in Å$^2$/fs (it was the same numbers integrated over ps and taken as Å$^2$/ps, 1000x off).

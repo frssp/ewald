@@ -394,6 +394,7 @@ Tools:
 | `open_workflow` *cell* | Open a workflow, one of its steps or one of its outputs as the pipeline (like load_structure: a pipe = load(...) cell at the end of the notebook, run at once). |
 | `describe_workflow` | Steps of a workflow (nested; restarts joined), their states, numbers (energies, gaps) and outputs, each with the path load_structure opens, and the analyses its plugin offers (add_analysis). |
 | `add_analysis` *cell* | Add one of a workflow's analyses (listed under 'analyses' by describe_workflow, e.g. the potential lineup of a band-offset workflow: potential, VBM, CBM and Fermi level on one axis) to the notebook and run it. |
+| `list_codes` | The simulation codes EWALD knows here (VASP, LAMMPS, phonopy built in; Quantum ESPRESSO, CP2K, GPAW, Gaussian and others from plugins): for each its files and marker files, the reader formats, what it adds (hooks: run_info = time step, ensemble, temperature from the inputs for check_run; workflow_step = its folders in list_workflows/describe_workflow; read_thermo = per-step tables joined to frames), its Preferences > Codes settings and whether it is switched on. |
 | `optimade_search` | Search a public crystal-structure database through OPTIMADE (read-only; no key). |
 | `list_cells` *notebook* | The cells of the user's notebook: index, id, kind (code, step = one pipe.add(...), view = one show(pipe, ...), markdown), state (new = not run, ok, error, stale = out of date), phase (running or queued, only while a run is under way), first line and output kinds. |
 | `read_cell` *notebook* | One notebook cell: its full source and outputs (printed text, errors, values; plots come back as images). |
@@ -446,6 +447,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 |---|---|---|
 | `vasp` VASP | `XDATCAR*`, `OUTCAR*`, `vasprun*`, `OSZICAR*`, `POSCAR*`, `CONTCAR*`, `vaspout*` | run_info, check, frame_steps, workflow_step, read_thermo |
 | `lammps` LAMMPS | `*.lammpstrj`, `*.lammpstrj.gz`, `*.dump`, `*.dump.gz`, `dump*`, `log.lammps*`, `*.data` | run_info, check, frame_steps, workflow_step, open_options, read_thermo, detect |
+| `phonopy` phonopy | `band.yaml`, `mesh.yaml`, `qpoints.yaml`, `phonopy*.yaml`, `FORCE_SETS`, `FORCE_CONSTANTS` | workflow_step |
 
 | Key | Label | Default |
 |---|---|---|
