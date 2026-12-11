@@ -283,7 +283,9 @@ load into `data.grids`. `CreateIsosurface(isolevel, property)` draws a surface a
 (the mean of |values| when None); `signed=True` adds the negative surface in `negative_color`,
 the usual view of spin densities and density differences. `GridSlice(miller, distance)` cuts
 an (hkl) plane at a fractional `distance` and maps the values through `cmap`
-(`scale="log"` for valence densities), with its own color legend. `GridDifference(["A/CHGCAR",
+(`scale="log"` for valence densities), with its own color legend. The same section is a 2D
+table too (`data.tables["slice"]`: `u`, `v` in Å and the values, NaN outside the cell), so a
+view cell draws it as a contour map: `show(pipe, table="slice")`. `GridDifference(["A/CHGCAR",
 "B/CHGCAR"])` subtracts other files' grids, e.g. rho(AB) − rho(A) − rho(B). Surfaces go into
 `data.surfaces` and are drawn by every renderer, including vector output.
 
@@ -291,6 +293,7 @@ an (hkl) plane at a fractional `distance` and maps the values through `cmap`
 pipe = import_file("CHGCAR")
 pipe.modifiers.append(CreateIsosurface(0.05, transparency=0.3))
 pipe.modifiers.append(GridSlice((0, 0, 1), 0.5, scale="log"))
+show(pipe, table="slice")   # the same slice as a 2D contour plot
 ```
 
 ## Structure identification (ported from OVITO)

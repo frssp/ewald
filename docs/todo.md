@@ -78,11 +78,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   draws several frames or columns, but in the GUI it stays a fixed image under the cell. Drawing
   it as a live plot there (zoom written back into the cell, a range selecting atoms in the frames
   it shows) needs the panel to hold several series and panels.
-- Left from the 2026-10-29 Ask AI probe: atoms hidden with `hide`/`isolate` keep the half-bonds of
-  their visible neighbours (stubs pointing at nothing) and their type stays in the legend, a
-  render change to show the owner as images; no primitive/standardized cell step (both models
-  wrote a spglib Python step; structure editing is deferred); a 2D contour plot of a grid slice
-  (`GridSlice` is a 3D cross-section only).
+- Left from the 2026-10-29 Ask AI probe: no primitive/standardized cell step (both models wrote a
+  spglib Python step; structure editing is deferred).
+- Grid slice contour map: the section is sampled on a (u, v) mesh, so the edge of an oblique cell
+  is a staircase at the mesh step; the 2D table has no unit for the grid values yet.
 
 - Cell drag: a cell cannot be dragged into another notebook tab yet (cut and paste with X / V
   works across tabs).

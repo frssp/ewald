@@ -66,14 +66,23 @@ def test_particles_leave_out_invisible_atoms_and_keep_opacity():
     assert ctx.particle_colors.shape == (data.count, 3)  # bonds and plugins reuse every atom's color
 
 
-def test_hidden_atoms_take_their_half_bonds_with_them():
+def test_hidden_atoms_take_their_bonds_with_them():
+    """A hidden atom (hide/isolate: Transparency 1) takes both halves of its bonds, so no stub points
+    from a visible neighbour at nothing; a faded atom keeps them."""
     data = _crystal()
     full = build(data, bonds=3.0)["bonds"].primitive
+    m = full.count // 2
+    gone = (full.owner[:m] == 0) | (full.owner[m:] == 0)    # every bond with atom 0 at either end
     t = np.zeros(data.count)
     t[0] = 1.0                                       # paint.hide(): Transparency 1
     data.particles["Transparency"] = t
     bonds = build(data, bonds=3.0)["bonds"].primitive
-    assert 0 not in bonds.owner and bonds.count == full.count - np.count_nonzero(full.owner == 0)
+    assert 0 not in bonds.owner and bonds.count == full.count - 2 * np.count_nonzero(gone)
+    partners = set(full.owner[m:][full.owner[:m] == 0]) | set(full.owner[:m][full.owner[m:] == 0])
+    assert partners and bonds.count % 2 == 0
+    t[0] = 0.5                                       # fade: the bonds stay, see-through
+    data.particles["Transparency"] = t
+    assert build(data, bonds=3.0)["bonds"].primitive.count == full.count
     data.particles["Transparency"] = np.ones(data.count)
     assert "bonds" not in [lay.name for lay in build(data, bonds=3.0).layers]
 

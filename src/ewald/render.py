@@ -1080,7 +1080,7 @@ def render(data: DataCollection, filename=None, *, size=(1600, 1200), direction=
         camera = region_camera(camera, region)
     overlays = {"text": text, "legend": legend, "type_legend": type_legend, "scale_bar": scale_bar,
                 "type_colors": scene_kwargs.get("type_colors"), "overlays": overlays,
-                "frame": scene_kwargs.get("frame", 0)}
+                "frame": scene_kwargs.get("frame", 0), "type_transparency": scene_kwargs.get("type_transparency")}
     if renderer == "vector":
         from .vector import render_vector
 
@@ -1092,7 +1092,8 @@ def render(data: DataCollection, filename=None, *, size=(1600, 1200), direction=
         return render_vector(data, filename, camera=camera, size=size, background=background,
                              transparent_background=transparent_background, radius_scale=radius_scale,
                              bonds=bonds, show_cell=show_cell, dpi=dpi, light=light, large_vector=large_vector,
-                             **{k: v for k, v in overlays.items() if k not in ("type_colors", "frame")},
+                             **{k: v for k, v in overlays.items()
+                                if k not in ("type_colors", "frame", "type_transparency")},
                              **{k: v for k, v in scene_kwargs.items() if k in takes})
     if renderer == "raytrace":
         return _render_raytraced(data, filename, size=size, direction=direction, orthographic=orthographic,

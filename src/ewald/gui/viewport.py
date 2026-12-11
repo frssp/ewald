@@ -1389,7 +1389,8 @@ class Viewport(HudMixin, QtWidgets.QWidget):
 
         ratio = self._vtk_ratio()
         rgba = type_legend_rgba(data, int(round(self.COLORBAR_FONT * ratio)), self.style.background,
-                                getattr(self.style, "type_colors", None) or None)
+                                getattr(self.style, "type_colors", None) or None,
+                                getattr(self.style, "type_transparency", None) or None)
         if rgba is None:
             return
         left, top = self._inset_px()
