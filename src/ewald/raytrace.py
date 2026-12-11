@@ -45,6 +45,8 @@ class Scene:
         # True: part of a surface mesh (isosurface, slice, polyhedra), traced through the BVH when
         # large; False: tessellated solids (glass spheres, arrow heads) that fill the volume
         self.tri_surface = np.zeros(0, bool)
+        # False: drawn in its own colour, no light, shadow or AO (SurfaceMesh.lit=False: grid slices)
+        self.tri_lit = np.zeros(0, bool)
         self.legends = []   # color bars of the elements (ewald.scene.Scene.legends), drawn as overlays
 
     def add_spheres(self, centers, radii, colors, cast_shadows=True):
@@ -65,11 +67,12 @@ class Scene:
         self.cyl_cast = np.concatenate([self.cyl_cast, np.full(len(a), bool(cast_shadows))])
 
     def add_triangles(self, a, b, c, colors, alpha=1.0, normals=None, vertex_colors=None, cast_shadows=True,
-                      surface=False):
+                      surface=False, lit=True):
         """Two-sided triangles; ``alpha`` < 1 makes them see-through (no shadows, no AO).
         ``normals``/``vertex_colors`` (M x 3 x 3, one row per corner) are interpolated across
         each triangle; without them it is flat-shaded in its face colour. ``surface``: the
-        triangles form a surface mesh (see :class:`Accel`)."""
+        triangles form a surface mesh (see :class:`Accel`). ``lit=False``: drawn in their own
+        colours with no light, shadow or AO (``SurfaceMesh.lit``), as the other renderers draw them."""
         a = np.asarray(a, float).reshape(-1, 3)
         b = np.asarray(b, float).reshape(-1, 3)
         c = np.asarray(c, float).reshape(-1, 3)
@@ -89,6 +92,7 @@ class Scene:
         self.tri_alpha = np.concatenate([self.tri_alpha, np.broadcast_to(np.asarray(alpha, float), (len(a),))])
         self.tri_cast = np.concatenate([self.tri_cast, np.full(len(a), bool(cast_shadows))])
         self.tri_surface = np.concatenate([self.tri_surface, np.full(len(a), bool(surface))])
+        self.tri_lit = np.concatenate([self.tri_lit, np.full(len(a), bool(lit))])
 
     def bounds(self):
         lo = np.full(3, np.inf); hi = np.full(3, -np.inf)
@@ -187,7 +191,8 @@ def scene_from_ir(scene, *, arrow_resolution=24, view_direction=None, ink=(0.0, 
                 vn, vc = mesh.vertex_properties.get("Normal"), mesh.vertex_properties.get("Color")
                 sc.add_triangles(v[f[:, 0]], v[f[:, 1]], v[f[:, 2]], np.clip(mesh.face_colors(), 0, 1),
                                  1.0 - mesh.transparency, None if vn is None else np.asarray(vn, float)[f],
-                                 None if vc is None else np.clip(np.asarray(vc, float), 0, 1)[f], surface=True)
+                                 None if vc is None else np.clip(np.asarray(vc, float), 0, 1)[f], surface=True,
+                                 lit=mesh.is_lit)
                 if mesh.edges is not None and len(mesh.edges):
                     e = mesh.edges
                     sc.add_cylinders(v[e[:, 0]], v[e[:, 1]], 0.5 * mesh.edge_width, _rgb(mesh.edge_color))
@@ -312,7 +317,8 @@ class Accel:
         # one row per primitive for the ray casts (fewer arrays per call, no row views)
         self.sph = np.ascontiguousarray(np.column_stack([scene.sph_c, scene.sph_r]))
         self.cyl = np.ascontiguousarray(np.column_stack([scene.cyl_a, scene.cyl_b, scene.cyl_r, scene.cyl_cap]))
-        self.tri = np.ascontiguousarray(np.column_stack([scene.tri_a, scene.tri_b, scene.tri_c, scene.tri_alpha]))
+        self.tri = np.ascontiguousarray(np.column_stack([scene.tri_a, scene.tri_b, scene.tri_c, scene.tri_alpha,
+                                                         scene.tri_lit]))
 
 
 def _fine_surface(scene: Scene):
@@ -584,7 +590,7 @@ def _hit_cylinder(o, d, cyl, i):
 
 @njit(cache=True, inline="always")
 def _hit_triangle(o, d, tri, i):
-    """Moller-Trumbore, two-sided; triangle ``i`` of ``tri`` (rows: corners a, b, c, alpha)."""
+    """Moller-Trumbore, two-sided; triangle ``i`` of ``tri`` (rows: corners a, b, c, alpha, lit)."""
     e1x, e1y, e1z = tri[i, 3] - tri[i, 0], tri[i, 4] - tri[i, 1], tri[i, 5] - tri[i, 2]
     e2x, e2y, e2z = tri[i, 6] - tri[i, 0], tri[i, 7] - tri[i, 1], tri[i, 8] - tri[i, 2]
     px, py, pz = d[1] * e2z - d[2] * e2y, d[2] * e2x - d[0] * e2z, d[0] * e2y - d[1] * e2x
@@ -964,8 +970,11 @@ def _render(width, height, eye, fwd, right, up, half_w, half_h, ortho, s1, sampl
                     eps = 1e-4 * (1.0 + abs(t))
                     for k in range(3):
                         p[k] += n[k] * eps
-                    sr, sg, sb = _shade(p, n, d, cr, cg, cb, light, ambient, diffuse, specular, shininess, shadows,
-                                        ao_samples, ao_dist, state, od, grid, starts, items, nodes, bvh_items, stack, stack_t, sph, cyl, tri, aos)
+                    if kind == 2 and tri[i, 10] < 0.5:  # unlit: its own colour, as OpenGL draws it
+                        sr, sg, sb = cr, cg, cb
+                    else:
+                        sr, sg, sb = _shade(p, n, d, cr, cg, cb, light, ambient, diffuse, specular, shininess, shadows,
+                                            ao_samples, ao_dist, state, od, grid, starts, items, nodes, bvh_items, stack, stack_t, sph, cyl, tri, aos)
                     w = trans * alpha
                     vr += w * sr; vg += w * sg; vb += w * sb; va += w
                     trans *= 1.0 - alpha

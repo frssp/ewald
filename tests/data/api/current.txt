@@ -39,6 +39,7 @@ ewald.DataCollection.apply(modifier)
 ewald.DataCollection.attributes
 ewald.DataCollection.bonds
 ewald.DataCollection.cell
+ewald.DataCollection.color_rule
 ewald.DataCollection.copy()
 ewald.DataCollection.count
 ewald.DataCollection.delete(mask)
@@ -143,8 +144,8 @@ ewald.each_frame(function)
 ewald.export_file(source, path, format=None, frames=None, **kwargs)
 ewald.get_backend(device=None)
 ewald.gpu_available()
-ewald.import_file(path, format=None, **kwargs)
-ewald.load(path, *args, **kwargs)
+ewald.import_file(path, format=None, frames=None, **kwargs)
+ewald.load(path, format=None, frames=None, **kwargs)
 ewald.load_runs(paths, label=None, sort=True, **kwargs)
 ewald.load_table(path)
 ewald.movie.render_animation(pipeline, filename, *, frames=None, fps=10, device=None, text=None, time_per_frame=None, progress=None, **kwargs)
@@ -386,7 +387,7 @@ ewald.plugin_api.element_masses(types, default=1.0)
 ewald.plugin_api.find_pairs(positions, cell, cutoff, backend=None, half=False, method='auto')
 ewald.plugin_api.floats(line)
 ewald.plugin_api.head_lines(path, n)
-ewald.plugin_api.load(path, *args, **kwargs)
+ewald.plugin_api.load(path, format=None, frames=None, **kwargs)
 ewald.plugin_api.make_arrows(base, tip, width=0.2, rgb=(0.85, 0.2, 0.2), alpha=1.0, shading='normal', name='')
 ewald.plugin_api.menu_item(fn=None, *, name=None, title='', menu='Tools', shortcut='', icon='', when='', description='')
 ewald.plugin_api.modifier(cls=None, *, name=None, category='Plugins', description='')

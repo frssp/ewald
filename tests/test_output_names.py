@@ -65,7 +65,7 @@ def test_cna_beside_ptm_keeps_both_structure_types(pipe):
     assert "CommonNeighborAnalysis.counts.FCC (cna)" in data.attributes
     assert "PolyhedralTemplateMatching.counts.FCC" in data.attributes
     # the colors are CNA's, and the color rule names the property they came from
-    assert data.attributes["Color.rule"]["property"] == "Structure Type (cna)"
+    assert data.color_rule["property"] == "Structure Type (cna)"
 
 
 def test_shared_names_and_equal_values_are_no_overwrite(pipe):

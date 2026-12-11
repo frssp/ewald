@@ -5,6 +5,13 @@ Pass `format=` to force one. Wildcards read a numbered series as one trajectory
 (`import_file("dump.*.lammpstrj")`), and the native readers read `.gz`, `.bz2` and `.xz`
 files directly.
 
+`frames=` keeps some of the frames, as ASE's `index=` does: `load("dump.lammpstrj",
+frames="::10")` every tenth frame, `frames="100:"` from frame 100 on, `frames=-1` the last
+one, `frames=[0, 50, 99]` those. The pipeline then counts only the frames kept (its frame 0 is
+the first one), sessions and the notebook's `load(...)` line keep the selection, and an open
+slice (`"::10"`) follows frames a running simulation adds. A phonon `band.yaml` keeps its own
+`frames=` (frames per period).
+
 ### Several files as one trajectory
 
 A wildcard is expanded in natural order, so `dump.200` comes before `dump.1000` and `run10/`

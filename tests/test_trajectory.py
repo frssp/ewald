@@ -362,10 +362,13 @@ def test_trajectory_lines_color_by_time_window_and_trail(rng):
     assert scene.legends == []
 
 
-def test_trajectory_lines_as_tubes(rng):
+def test_trajectory_lines_as_tubes(rng, monkeypatch):
     """style='tube' draws the lines as thin cylinders: one per piece in its color (the mean of its ends for
     a color map), round at both ends of a strip and at bent joints, of ``radius`` (default 0.08)."""
+    from ewald import scene
     from ewald.scene import Cylinders, TrajectoryLinesVis
+
+    monkeypatch.setattr(scene, "TUBE_TOLERANCE", 0.0)   # every piece (see the level-of-detail test)
 
     pipe, _ = _traced(rng)
     data = pipe.compute(5)
@@ -388,12 +391,36 @@ def test_trajectory_lines_as_tubes(rng):
         TrajectoryLinesVis(style="cylinder")
 
 
+def test_tubes_merge_nearly_straight_pieces():
+    """Level of detail: a smooth path of many short steps becomes a few cylinders that stay within a
+    fifth of the radius of every point; corners, strip ends and color changes are kept."""
+    from ewald.scene import Lines, line_tubes, simplify_lines
+
+    t = np.linspace(0, np.pi, 2001)
+    arc = np.column_stack([10 * np.cos(t), 10 * np.sin(t), np.zeros_like(t)])
+    lines = Lines(arc, [np.arange(len(t))], [(1, 0, 0)])
+    tubes = line_tubes(lines, 0.1)
+    assert 20 < tubes.count < 200                                   # from 2000 pieces
+    a, b = tubes.start, tubes.end
+    for p in arc[::37]:   # every point of the path is within 0.2 * radius of the drawn tube's axis
+        d = b - a
+        s = np.clip(np.einsum("ij,ij->i", p - a, d) / np.einsum("ij,ij->i", d, d), 0, 1)
+        assert np.linalg.norm(a + s[:, None] * d - p, axis=1).min() < 0.02 + 1e-9
+    np.testing.assert_allclose([a[0], b[-1]], [arc[0], arc[-1]])
+    assert line_tubes(lines, 0.1, tolerance=0).count == 2000
+    corner = Lines([[0, 0, 0], [1, 0, 0], [2, 0, 0], [2, 1, 0], [2, 2, 0]], [[0, 1, 2, 3, 4]])
+    assert simplify_lines(corner, 0.05).strips[0].tolist() == [0, 2, 4]
+    ramp = np.column_stack([np.linspace(0, 1, 5), np.zeros(5), np.zeros(5)])
+    colored = Lines(corner.points, [[0, 1, 2]], None, point_rgb=np.vstack([ramp[:3], ramp[:2]]))
+    assert simplify_lines(colored, 0.05).strips[0].tolist() == [0, 1, 2]   # a color map keeps its steps
+
+
 def test_line_tubes_round_only_bent_joints():
     """A straight run has no caps inside (no beads in the vector renderer); a bend gets a round one."""
     from ewald.scene import Lines, line_tubes
 
     pts = [[0, 0, 0], [1, 0, 0], [2, 0.1, 0], [3, 0.2, 0], [3, 1.2, 0]]
-    tubes = line_tubes(Lines(pts, [[0, 1, 2, 3, 4]], [(1, 0, 0)]), 0.1)
+    tubes = line_tubes(Lines(pts, [[0, 1, 2, 3, 4]], [(1, 0, 0)]), 0.1, tolerance=0)
     assert tubes.start_cap.tolist() == [2, 0, 0, 0] and tubes.end_cap.tolist() == [0, 0, 2, 2]
     assert np.allclose(tubes.rgb, (1, 0, 0))
 
@@ -504,15 +531,16 @@ def test_overlay_layout_stacks_color_bars():
     assert "colorbars" not in overlay_layout(d, (800, 600), legend=False, colorbars=bars)
 
 
-def test_wrapped_trajectory_lines_break_at_periodic_jumps():
-    """A wrapped path (``unwrapped=False``) jumps across the cell where the atom leaves it: the line
-    breaks there instead of drawing a piece (or a tube) through the whole box."""
+def test_wrapped_trajectory_lines_are_clipped_at_the_cell_faces():
+    """A wrapped path (``unwrapped=False``) jumps across the cell where the atom leaves it: as in OVITO
+    the step is cut at the face it leaves through and goes on from the opposite one, so there is
+    neither a piece (or a tube) through the whole box nor a gap."""
     from ewald.scene import TrajectoryLinesVis, build, SceneContext
 
     cell = Cell(np.eye(3) * BOX, pbc=(True, True, True))
     frames = []
-    for k in range(6):   # x walks 8.5 -> 11.0, wrapped back into the box after 10
-        x = (8.5 + 0.5 * k) % BOX
+    for k in range(6):   # x walks 8.75 -> 11.25, wrapped back into the box after 10
+        x = (8.75 + 0.5 * k) % BOX
         d = DataCollection(np.array([[x, 5.0, 5.0], [2.0, 2.0, 2.0 + 0.1 * k]]), np.array(["A", "A"]), cell)
         frames.append(d)
     for unwrapped, pieces in ((False, 2), (True, 1)):
@@ -520,12 +548,38 @@ def test_wrapped_trajectory_lines_break_at_periodic_jumps():
         pipe.add(GenerateTrajectoryLines(only_selected=False, unwrapped=unwrapped))
         data = pipe.compute(0)
         for style in ("line", "tube"):
-            prim = build(data, [TrajectoryLinesVis(style=style)], SceneContext())["trajectories"].primitive
+            prim = build(data, [TrajectoryLinesVis(style=style, color_by="Time")],
+                         SceneContext())["trajectories"].primitive
             if style == "line":
                 assert len(prim.strips) == pieces + 1                      # the moving atom, plus the other one
+                if not unwrapped:
+                    ends = [prim.points[s][[0, -1], 0].tolist() for s in prim.strips[:2]]
+                    assert sorted(ends) == [[0.0, 1.25], [8.75, 10.0]]     # out through x = 10, in at x = 0
+                    assert len(prim.point_rgb) == len(prim.points)         # the cut points have colors too
             else:
                 assert np.linalg.norm(prim.end - prim.start, axis=1).max() < 1.0   # no tube across the box
-                assert prim.count == 5 + 5 - (pieces - 1)
+                assert prim.count == 5 + 5 + (pieces - 1)                  # the cut step is two pieces
+                flat = (prim.start_cap == 1).sum() + (prim.end_cap == 1).sum()
+                assert flat == 2 * (pieces - 1)                            # cut ends are flat, the rest round
+
+
+def test_clip_step_through_an_edge_and_a_point_on_a_face():
+    """A step across an edge of the cell leaves through one face, crosses the corner image and comes
+    back from the opposite edge; a point lying on a face starts a new piece without a gap."""
+    from ewald.scene import _clip_run, _periodic_jumps
+
+    cell = Cell(np.eye(3) * 10.0)
+    pts = np.array([[8.5, 5, 5], [9.5, 5, 5], [0.0, 5, 5], [0.5, 5, 5], [9.6, 9.8, 5], [0.4, 0.6, 5]])
+    extra, where = [], []
+    strips = _clip_run(np.arange(len(pts)), pts, _periodic_jumps(pts, cell), cell, extra, where)
+    allp = np.vstack([pts, extra])
+    drawn = [allp[s].round(6).tolist() for s in strips]
+    assert drawn[0] == [[8.5, 5, 5], [9.5, 5, 5], [10, 5, 5]]
+    assert drawn[1][:2] == [[0, 5, 5], [0.5, 5, 5]]
+    for s in strips:   # every piece stays inside the cell and no step is longer than half of it
+        assert (allp[s] > -1e-9).all() and (allp[s] < 10 + 1e-9).all()
+        assert np.linalg.norm(np.diff(allp[s], axis=0), axis=1).max() < 5
+    assert drawn[-1][-1] == [0.4, 0.6, 5] and len(where) == len(extra)
 
 
 def test_clear_caches_forgets_frames_step_results_and_trajectories(rng):

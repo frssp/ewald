@@ -273,6 +273,8 @@ def source_to_dict(source, base_dir: str) -> dict:
                "kwargs": encode(source.kwargs)}
         if source.join != "timestep":
             out["join"] = source.join
+        if getattr(source, "frames", None) is not None:
+            out["frames"] = source.frames
         if source.thermo_arg != "auto":  # explicit log.lammps/OSZICAR files, or None
             arg = source.thermo_arg
             out["thermo"] = arg if arg is None or isinstance(arg, str) else [str(a) for a in arg] \
@@ -308,7 +310,7 @@ def source_from_dict(entry: dict, base_dir: str):
     from .io import remote
 
     options = dict(thermo=entry.get("thermo", "auto"), join=entry.get("join", "timestep"),
-                   **decode(entry.get("kwargs", {})))
+                   frames=entry.get("frames"), **decode(entry.get("kwargs", {})))
     if isinstance(path, list):  # several files: each next to the session, else where it was
         rel = entry.get("relative_path") or [None] * len(path)
         files = [os.path.normpath(os.path.join(base_dir, r)) if r and _exists(os.path.normpath(os.path.join(base_dir, r)))
