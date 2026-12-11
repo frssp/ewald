@@ -114,8 +114,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
   beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning; the
   attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,
-  `SelectExpression.`); a Python step saved in a session does not keep `output=`; the warning
-  is checked only on the frame being shown, not inside trajectory-wide sweeps.
+  `SelectExpression.`, OVITO's names); the warning is checked only on the frame being shown,
+  not inside trajectory-wide sweeps.
 - Unit labels, left after D105: a LAMMPS NEB (`lammps-neb`) gets no unit style from its logs,
   so its energies are labeled eV; covalent-radius bonds and `check_run` distances assume Å for
   non-Å styles; H5MD and MDAnalysis writers invent times; text output (`[Time]` labels,
@@ -124,10 +124,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   flagged; extxyz velocities written by other tools than ASE are taken as ASE's Å/fs.
 - API stability, left after D104: old names that still work (`XxxModifier`, `Modifier.ALIASES`)
   give no DeprecationWarning (decide at the 1.0 cleanup); the snapshot does not hold the names a
-  step writes into a frame, `settings.json` option names or the public attributes of classes
-  outside `ewald.__all__` and `ewald.plugin_api`; `ewald.load` shows as `(path, *args, **kwargs)`
-  because it is a wrapper; whether the snapshot text is identical on Windows, macOS and Python
-  3.10-3.13 is checked only when CI runs there.
+  step writes into a frame, the options plugins add to `settings.json` or the public attributes
+  of classes outside `ewald.__all__` and `ewald.plugin_api`; whether the snapshot text is
+  identical on Windows, macOS and Python 3.10-3.13 is checked only when CI runs there.
 - `data.with_structure`, left after D103: a `to_ase()` round trip does not carry text
   properties or types that are no element symbols when the atom count changes (ASE has no place
   for them), so they are dropped with the warning; surfaces (polyhedra) are kept as they were
