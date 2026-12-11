@@ -196,10 +196,13 @@ def scene_prims(scene, camera, size, pt, shading="gradient", ink="black", light=
     prims = []
     for layer in scene.layers:
         prim = layer.primitive
+        if layer.name == "trajectories" and layer.kind in ("cylinders", "lines"):
+            prim = _depth_chunks(prim, camera)
         if layer.kind == "spheres":
             prims += _sphere_prims(prim, camera, size, pt, shading, light)
         elif layer.kind == "cylinders":
-            prims += _cylinder_prims(prim, camera, size, pt, shading, light)
+            prims += _cylinder_prims(prim, camera, size, pt, shading, light,
+                                     joined=getattr(prim, "_joined", None))
         elif layer.kind == "arrows":
             prims += _arrow_prims(None, None, camera, size, pt, shading, arrow_sets=[prim])
         elif layer.kind == "mesh":
@@ -207,6 +210,60 @@ def scene_prims(scene, camera, size, pt, shading="gradient", ink="black", light=
         elif layer.kind == "lines":
             prims += _line_prims(prim, camera, size, ink)
     return prims
+
+
+# Trajectory pieces are painted in chunks at most this deep (Angstrom, along the view), at most
+# DEPTH_CHUNKS of them per piece: painted at its own depth, a chunk that is behind an atom goes
+# under it and one in front over it, where a whole piece painted at its start's depth could cover
+# an atom it runs into (painter's algorithm).
+DEPTH_STEP = 0.4
+DEPTH_CHUNKS = 64
+
+
+def _depth_chunks(prim, camera, step=DEPTH_STEP, most=DEPTH_CHUNKS):
+    """Trajectory ``prim`` (tubes as :class:`~ewald.scene.Cylinders` or :class:`~ewald.scene.Lines`) with
+    every piece cut into chunks at most ``step`` deep. Cylinders keep their caps at the piece's ends and
+    carry ``_joined`` (per chunk: whether its start and end continue another chunk, drawn without the
+    outline across the tube there)."""
+    from .scene import Cylinders, Lines
+
+    fwd = _basis(camera)[3]
+    if isinstance(prim, Lines):
+        seg = prim.segments()
+        if not len(seg):
+            return prim
+        a, b = prim.points[seg[:, 0]], prim.points[seg[:, 1]]
+        rgb = None if prim.rgb is None else prim.segment_colors()
+        if prim.point_rgb is not None:   # a color map along the line: each chunk its own color
+            rgb = (np.asarray(prim.point_rgb, float)[seg[:, 0]], np.asarray(prim.point_rgb, float)[seg[:, 1]])
+    else:
+        if not prim.count:
+            return prim
+        a, b = prim.start, prim.end
+    n = np.clip(np.ceil(np.abs((b - a) @ fwd) / step), 1, most).astype(int)
+    if (n == 1).all():
+        return prim
+    owner = np.repeat(np.arange(len(a)), n)
+    k = np.arange(n.sum()) - np.repeat(np.cumsum(n) - n, n)
+    t0, t1 = (k / n[owner])[:, None], ((k + 1) / n[owner])[:, None]
+    d = b - a
+    start, end = a[owner] + t0 * d[owner], a[owner] + t1 * d[owner]
+    first, last = k == 0, k == n[owner] - 1
+    if isinstance(prim, Lines):
+        pts = np.stack([start, end], 1).reshape(-1, 3)
+        strips = np.arange(len(pts)).reshape(-1, 2)
+        if isinstance(rgb, tuple):
+            mid = 0.5 * (t0 + t1)
+            colors = rgb[0][owner] + mid * (rgb[1] - rgb[0])[owner]
+        else:
+            colors = None if rgb is None else np.asarray(rgb, float)[owner]
+        return Lines(pts, strips, colors, prim.width, prim.radius)
+    out = Cylinders(start, end, prim.radius[owner], prim.rgb[owner], prim.alpha[owner],
+                    None if prim.owner is None else np.asarray(prim.owner)[owner],
+                    start_cap=np.where(first, prim.start_cap[owner], 0),
+                    end_cap=np.where(last, prim.end_cap[owner], 0))
+    out._joined = np.column_stack([~first, ~last])
+    return out
 
 
 def _highlight(light):
@@ -247,11 +304,12 @@ def _sphere_prims(sph, camera, size, pt, shading, light=None):
     return prims
 
 
-def _cylinder_prims(cyl, camera, size, pt, shading, light=None):
+def _cylinder_prims(cyl, camera, size, pt, shading, light=None, joined=None):
     """Projected sticks with a highlight stripe, each painted just before its start (a half-bond's
     own atom hides the stick's root), and their caps: a round cap is a disc of the stick radius, a
     flat cap the projected ellipse; one on the near end is painted over the stick, a round one on
-    the far end under it (a flat one there is hidden)."""
+    the far end under it (a flat one there is hidden). ``joined`` (M x 2, optional): ends where the
+    stick goes on as another one (a chunk of a longer piece), with no outline across it."""
     from matplotlib.patches import Circle, Ellipse, Polygon
 
     prims = []
@@ -274,6 +332,12 @@ def _cylinder_prims(cyl, camera, size, pt, shading, light=None):
         patches, fc, ec, lw = [Polygon(quad, closed=True)], [(*(c * 0.85), a)], [(*(c * 0.45), a)], \
             [max(0.3, 0.06 * r0) * pt]
         body = fc[0], ec[0], lw[0]   # caps match the stick
+        if joined is not None and shading != "flat" and joined[i].any():
+            # a chunk: the face color closes the seam, the outline runs along both sides only
+            ec[0], lw[0] = fc[0], 0.3 * pt
+            for side in ((quad[0], quad[1]), (quad[3], quad[2])):
+                patches.append(Polygon(side, closed=False))
+                fc.append("none"); ec.append(body[1]); lw.append(body[2])
         if shading == "flat":  # unlit, inside a dark outline 30 % of the radius wide (the OpenGL hull)
             w0, w1 = (1 + STICK_OUTLINE) * r0, (1 + STICK_OUTLINE) * r1
             hull = [(ax0[k] + nx * w0, ay0[k] + ny * w0), (ax1[k] + nx * w1, ay1[k] + ny * w1),

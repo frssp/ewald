@@ -88,26 +88,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Running-cell marks in a kernel notebook: when a cell rebinds `pipe` and the cells below run
   again inside the kernel, only the first cell is marked as running (the kernel reports the rest
   when they are all done); the kernel bridge could send a start message per cell.
-- Trajectory tubes (`trajectory_style="tube"`): the vector renderer paints each piece at the depth
-  of its start (painter's algorithm), so a piece that ends inside an atom nearer the camera than its
-  start can cover that atom, as lines do there; sorting by the far end or splitting pieces at atom
-  surfaces would fix both. Tubes are one cylinder per traced step, so very long paths of many atoms
-  make large meshes in the viewport (no LOD for them yet).
-- Trajectory tubes turning into dots (owner, 2026-11-06, Li6PS5Cl example: trajectory, color by
-  Time, Tube, then unwrapping): the dots were the tubes' round caps (`trajectories:caps`), which
-  no redraw removed, so they stayed after the tubes went (fixed: a redraw removes every actor
-  the last scene added; View › Redraw from scratch). What made the tubes themselves vanish at
-  the unwrap step did not reproduce on Linux (Mesa); check on the owner's Windows GPU. Wrapped
-  paths (`unwrapped=False`) now break where a step jumps across the cell; OVITO instead clips
-  the piece at the cell faces, which would leave no gap.
 - Proteins: a proof-of-concept `ewald-protein` plugin (PDB/mmCIF via gemmi, simplified DSSP,
   cartoon as one `SurfaceMesh`) sits on the ewald-plugins branch `claude/project-thread-v41ert`
   without tests or an index entry; not planned until the owner asks. Open for it: 3-10/pi helices
   and bulges, ligands and nucleic acids, picking a residue on the cartoon, and a lighter vector
   output (a 214-residue cartoon is a 9.7 MB SVG).
-- Mesh lighting: the ray tracer shades every triangle, so grid slices (vertex colours, unlit in
-  OpenGL, the legacy viewport and vector files) come out shaded there; an unlit triangle flag in
-  `raytrace.py` and `raytrace_gpu.py` would make `SurfaceMesh.lit=False` look the same everywhere.
 - Simulation codes (`ewald.codes`, Preferences › Codes): only VASP and LAMMPS are built in and the
   Quantum ESPRESSO entry is an example plugin; CP2K, GPAW, Gaussian and QE as real first-party
   plugins are open. NEB and phonopy folders are still recognized outside the registry
