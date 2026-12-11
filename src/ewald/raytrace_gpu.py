@@ -158,7 +158,7 @@ DEVFN REAL hit_cylinder(PRIV const REAL* o, PRIV const REAL* d, GLOBAL const REA
 
 DEVFN REAL hit_triangle(PRIV const REAL* o, PRIV const REAL* d, GLOBAL const REAL* tri, IX i)
 {
-    GLOBAL const REAL* T = tri + 10 * i;
+    GLOBAL const REAL* T = tri + 11 * i;
     REAL e1x = T[3] - T[0], e1y = T[4] - T[1], e1z = T[5] - T[2];
     REAL e2x = T[6] - T[0], e2y = T[7] - T[1], e2z = T[8] - T[2];
     REAL px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz = d[0] * e2y - d[1] * e2x;
@@ -182,7 +182,7 @@ DEVFN REAL hit_code(PRIV const REAL* o, PRIV const REAL* d, IX code, int any_hit
     IX i = code & INDEX_MASK;
     if (kind == 0) return hit_sphere(o, d, sph, i);
     if (kind == 1) return hit_cylinder(o, d, cyl, i);
-    if (any_hit && tri[10 * i + 9] < (REAL)0.999) return -1;
+    if (any_hit && tri[11 * i + 9] < (REAL)0.999) return -1;
     return hit_triangle(o, d, tri, i);
 }
 
@@ -484,7 +484,7 @@ DEVFN void raytrace_pixel(GLOBAL const REAL* grid, GLOBAL const IX* starts, GLOB
                 }
                 cr = cyl_rgb[3 * i]; cg = cyl_rgb[3 * i + 1]; cb = cyl_rgb[3 * i + 2];
             } else {
-                GLOBAL const REAL* T = tri + 10 * i;
+                GLOBAL const REAL* T = tri + 11 * i;
                 REAL e1x = T[3] - T[0], e1y = T[4] - T[1], e1z = T[5] - T[2];
                 REAL e2x = T[6] - T[0], e2y = T[7] - T[1], e2z = T[8] - T[2];
                 REAL qx = p[0] - T[0], qy = p[1] - T[1], qz = p[2] - T[2];
@@ -513,8 +513,12 @@ DEVFN void raytrace_pixel(GLOBAL const REAL* grid, GLOBAL const IX* starts, GLOB
                 for (int q = 0; q < 3; ++q) n[q] = -n[q];
             REAL eps = (REAL)1e-4 * (1 + fabs(t));
             for (int q = 0; q < 3; ++q) p[q] += n[q] * eps;
-            shade(p, n, d, cr, cg, cb, light, ambient, diffuse, specular, shininess, (int)shadows, ao_samples,
-                  ao_dist, &a, aos, sh);
+            if (kind == 2 && tri[11 * i + 10] < (REAL)0.5) {   /* unlit: its own colour, as OpenGL draws it */
+                sh[0] = cr; sh[1] = cg; sh[2] = cb;
+            } else {
+                shade(p, n, d, cr, cg, cb, light, ambient, diffuse, specular, shininess, (int)shadows, ao_samples,
+                      ao_dist, &a, aos, sh);
+            }
             WIDE w = trans * alpha;
             vr += w * sh[0]; vg += w * sh[1]; vb += w * sh[2]; va += w;
             trans *= 1.0 - alpha;
