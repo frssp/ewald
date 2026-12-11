@@ -263,12 +263,13 @@ def test_bond_caps_flat_where_cut_round_where_atoms_do_not_hide_the_end():
     assert start.tolist() == [24, 0, 24] and np.all(cyl.start_cap[cyl.owner < 4] == 2)
 
 
-def test_bond_caps_close_a_half_bond_whose_partner_is_gone():
+def test_bond_caps_after_a_hidden_atom_took_its_bonds():
     data = _crystal()
     data.particles["Transparency"] = np.where(np.arange(data.count) == 0, 1.0, 0.0)  # atom 0 hidden
     cyl, start, end = _caps(build(data, bonds=3.0))
-    # atom 0 takes 3 cut halves with it; the halves of its 3 in-cell partners are now cut too
-    assert cyl.count == 48 - 6 and end[1] == 24 - 3 + 3 and end[0] == 24 - 3 - 3
+    # atom 0 takes its 6 bonds whole: 3 cut by the cell (two flat halves each) and 3 met (two open
+    # halves each); no stub is left on a partner, so nothing else turns flat
+    assert cyl.count == 48 - 12 and end[1] == 24 - 6 and end[0] == 24 - 6
     cyl, _, end = _caps(build(_crystal(), bonds=3.0, boundary=((-0.01, 1.01),) * 3))
     assert end[1] > 24  # boundary half-bonds end flat at the cut
 
