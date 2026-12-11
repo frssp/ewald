@@ -63,11 +63,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## Next
 
-- Ideas from NVIDIA ALCHEMI's coding-agent setup (D109, all in): run `ewald eval --baseline` with
-  real models (what the API reference adds, per category, and the `own_plots`, `frame_loops` and
-  `in_place` counts with and without it) and `--analysis-cells` on the study tasks, and record both
-  in docs/developer/ai-eval.md; decide whether Write analysis cells should be on by default; try
-  the agent skill (`ewald setup`) in Claude Code and Codex on the research tasks' prompts.
+- Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): measured 2026-12-11 (docs/developer/ai-eval.md).
+  Left: decide whether Write analysis cells should be on by default (same accuracy, +26-32% cost on
+  studies for Opus/Sonnet); try the agent skill in Codex (not installed in the cloud container).
 
 - ASE/pymatgen as the main tools inside steps (owner, 2026-10-29: record only): keep the pipeline
   and OVITO names, but teach the AI (llms.txt recipes) to do structure changes and crystallography
