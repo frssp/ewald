@@ -10,6 +10,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- The API snapshot (`python -m ewald api --signatures`, D104) lists the names of the core
+  `settings.json` options (`settings['viewport.backend']`), so renaming or removing one has to
+  be named here like a removed parameter. A Python step's `output=` is kept in sessions.
+
 - Unit labels (after D105): `run_info` reads a LAMMPS dump's own `ITEM: UNITS` and
   `ITEM: TIME` (the time between frames from it); a `log.lammps` `units` command gives the
   frames their `Units`, so `PotEng`/`TotEng` of the `Steps` table and the energy
