@@ -28,11 +28,13 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   new frame (2026-11-03); left on the GUI thread: the stick input (`render.stick_data`, 0.1 s at
   108k atoms with bonds), the actors and the upload.
 
-- A smaller Windows standalone app (D80 follow-up): setup.exe 204 MB and zip 322 MB (were 294 and
-  396) after leaving out unused VTK modules (`packaging/bundle_excludes.py`) and sharing the
-  bytecode (`noarchive`). The `Size` step of `windows-release.yml` lists what is still big
-  (llvmlite 115 MB, ffmpeg 84 MB, VTK 230 MB, Qt 105 MB). Next candidates: Qt Quick/QML, which
-  nothing uses, and making movie export's ffmpeg an installable component like GPU compute.
+- A smaller Windows standalone app (D80, D128): setup.exe 204 MB and zip 322 MB before D128,
+  which took out ffmpeg (84 MB, now installed on demand) and Qt Quick/QML, Qt PDF and Qt's
+  translations (about 27 MB). Open: read the new sizes from the `Size` step of the next
+  `windows-release.yml` run and put them in docs/developer/windows-release.md; check there that
+  the `smoke_movie.py` step passes and the windowed GUI starts without the Qt pieces. Further
+  candidates: plotly (34 MB, only pymatgen's plotting modules), the same exclusions in the macOS
+  app (`packaging/macos/ewald.spec`).
 
 - Ask AI analysis design (D84): a second probe (16 whole research analyses, Opus and Sonnet 5.5)
   found notebooks of 80-170 hand-written lines where steps exist (`SiteHopping`, `fes_from_hills`)
@@ -84,11 +86,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   wrote a spglib Python step; structure editing is deferred); a 2D contour plot of a grid slice
   (`GridSlice` is a 3D cross-section only).
 
-- Cell drag: a cell cannot be dragged into another notebook tab yet (cut and paste with X / V
-  works across tabs).
-- Running-cell marks in a kernel notebook: when a cell rebinds `pipe` and the cells below run
-  again inside the kernel, only the first cell is marked as running (the kernel reports the rest
-  when they are all done); the kernel bridge could send a start message per cell.
+- Cells dragged into another notebook tab land without their outputs (as cut and paste does),
+  so a code cell shows its results there only after it runs again.
 - Proteins: a proof-of-concept `ewald-protein` plugin (PDB/mmCIF via gemmi, simplified DSSP,
   cartoon as one `SurfaceMesh`) sits on the ewald-plugins branch `claude/project-thread-v41ert`
   without tests or an index entry; not planned until the owner asks. Open for it: 3-10/pi helices
@@ -101,9 +100,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   and OSZICAR parsers, the GUI's open filter groups formats by reader category rather than by
   code, the Codes page cannot switch a built-in code off (the Plugins side bar does), and no AI
   tool lists the codes yet.
-- Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
-  Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
-  keep metadata), and so is a hidden output (Jupyter's `collapsed`).
 - Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
   (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
   takes its units from its column names, not from `data.units`; the GUI's File › Open has no

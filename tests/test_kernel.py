@@ -252,3 +252,30 @@ def test_shutdown_while_the_kernel_starts_or_runs_returns_at_once(kernel):
     t.join(30)
     assert time.monotonic() - t0 < 10 and not t.is_alive()
     assert errors and not kernel.alive and kernel._km is None
+
+
+def test_cells_that_run_again_in_the_kernel_report_their_start_and_end(kernel, lammps_dir):
+    """A cell that makes a new ``pipe`` runs the cells below again in the kernel: each one is told
+    as it starts and ends, in order, not all at once when the kernel is done."""
+    nb = _notebook(lammps_dir / "dump.custom.lammpstrj")
+    nb.cells[0].source = nb.cells[0].source.replace("import os; print(os.getpid())", "print('a line')")
+    nb.set_kernel(kernel)
+    assert nb.run_all()
+    events = []
+    nb.on_cell = lambda cell, running: events.append((nb.cells.index(cell), running))
+    assert nb.run_cell(0)                       # new pipe: cells 1 and 2 run again there
+    assert events[0] == (0, True) and events[-1] == (0, False)
+    below = [e for e in events[1:-1] if e[0] != 0]
+    assert below == [(1, True), (1, False), (2, True), (2, False)]
+    assert nb.cells[0].outputs[0].data.strip() == "a line"   # printed text keeps out the marks
+
+
+def test_cell_marks_are_taken_out_of_printed_text():
+    from ewald.kernel import _cell_mark
+    from ewald.kernel_bridge import CELL_MARK
+
+    seen = []
+    assert _cell_mark(CELL_MARK + '{"id": "ab12", "running": true}', lambda *a: seen.append(a))
+    assert not _cell_mark("plain text", lambda *a: seen.append(a))
+    assert _cell_mark(CELL_MARK + "not json", lambda *a: seen.append(a))   # taken, ignored
+    assert seen == [("ab12", True)]

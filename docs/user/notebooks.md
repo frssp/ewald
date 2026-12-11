@@ -280,7 +280,10 @@ box 20 lines tall, as Jupyter's scrolled output (a traceback shows its end, a ru
 follows the newest line until you scroll up). The thin rule left of the output is Jupyter's
 output prompt: click it (or press Shift+O on the selected cell) to show every line or scroll it
 again, also for a shorter output; a click on an output shorter than the box, a double-click, or
-O hides the outputs behind an *Output hidden* line, which a click brings back. Preferences ›
+O hides the outputs behind an *Output hidden* line, which a click brings back. Both are saved
+with the cell in `.ipynb` and `.ewd` as Jupyter's `scrolled` and `collapsed` metadata, so the
+notebook opens the same way here and in Jupyter (other cell metadata, such as tags, is kept as
+it was). Preferences ›
 Notebooks › Outputs sets both numbers (*Scroll outputs longer than* 0 scrolls nothing by itself).
 
 Cells are IPython cells, as in Jupyter: magics (`%time`, `%%timeit`, `%env`, `%who`),
@@ -436,7 +439,10 @@ above/below, Move up/down and Delete. Notebook › Clear cell output (Ctrl+Shift
 pipeline and its results stay, and the next save leaves the outputs out of the `.ipynb` or `.ewd`. Drag a cell by any spot that is not code, a button or an output (its left column with the run button and count, its margins or a step's title) to move it;
 a line shows where it lands, and holding the drag near the top or bottom edge scrolls the notebook. When the
 cell is part of a selection (Shift+click or Shift+Up/Down) the whole selection moves as one block, and one Undo
-puts it back. Steps move with their cells in the pipeline. The AI moves cells the same way, through its
+puts it back. Steps move with their cells in the pipeline. Held over another notebook's tab, the
+drag opens that tab, so the cells can be dropped among its cells (dropped on the tab itself they
+go to the end); they leave the first notebook (Z there brings them back) and land as pasted cells
+do, without their outputs, one Undo in each notebook. The AI moves cells the same way, through its
 `move_cell` tool (`count` moves a block). The `.py` button at the top shows the whole file.
 
 A notebook that loads several runs (`runs = load_runs("T*/XDATCAR")`) shows a run picker above its cells;
@@ -595,7 +601,8 @@ notebook (`.ipynb` and `.ewd`), and the kernel starts when a cell first runs; Re
 restart it, and closing the tab or the window stops it.
 
 The rules are the same as in the app: re-running a cell replaces the steps it added, and a new
-`pipe` re-runs the cells below. `pipe` in the app is a pipeline over the kernel's one: the
+`pipe` re-runs the cells below (the kernel says as each of them starts, so the running mark
+moves down the cells as it does in the app). `pipe` in the app is a pipeline over the kernel's one: the
 kernel computes each frame and sends back its particles, cell, bonds, tables, attributes,
 surfaces (polyhedra, isosurfaces), voxel grids, vector styles and the electronic structure
 (and phonon modes) behind DOS and band plots, so the viewport, view cells, plots and Display
