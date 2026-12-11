@@ -66,14 +66,23 @@ def test_particles_leave_out_invisible_atoms_and_keep_opacity():
     assert ctx.particle_colors.shape == (data.count, 3)  # bonds and plugins reuse every atom's color
 
 
-def test_hidden_atoms_take_their_half_bonds_with_them():
+def test_hidden_atoms_take_their_bonds_with_them():
+    """A hidden atom (hide/isolate: Transparency 1) takes both halves of its bonds, so no stub points
+    from a visible neighbour at nothing; a faded atom keeps them."""
     data = _crystal()
     full = build(data, bonds=3.0)["bonds"].primitive
+    m = full.count // 2
+    gone = (full.owner[:m] == 0) | (full.owner[m:] == 0)    # every bond with atom 0 at either end
     t = np.zeros(data.count)
     t[0] = 1.0                                       # paint.hide(): Transparency 1
     data.particles["Transparency"] = t
     bonds = build(data, bonds=3.0)["bonds"].primitive
-    assert 0 not in bonds.owner and bonds.count == full.count - np.count_nonzero(full.owner == 0)
+    assert 0 not in bonds.owner and bonds.count == full.count - 2 * np.count_nonzero(gone)
+    partners = set(full.owner[m:][full.owner[:m] == 0]) | set(full.owner[:m][full.owner[m:] == 0])
+    assert partners and bonds.count % 2 == 0
+    t[0] = 0.5                                       # fade: the bonds stay, see-through
+    data.particles["Transparency"] = t
+    assert build(data, bonds=3.0)["bonds"].primitive.count == full.count
     data.particles["Transparency"] = np.ones(data.count)
     assert "bonds" not in [lay.name for lay in build(data, bonds=3.0).layers]
 
@@ -254,12 +263,13 @@ def test_bond_caps_flat_where_cut_round_where_atoms_do_not_hide_the_end():
     assert start.tolist() == [24, 0, 24] and np.all(cyl.start_cap[cyl.owner < 4] == 2)
 
 
-def test_bond_caps_close_a_half_bond_whose_partner_is_gone():
+def test_bond_caps_after_a_hidden_atom_took_its_bonds():
     data = _crystal()
     data.particles["Transparency"] = np.where(np.arange(data.count) == 0, 1.0, 0.0)  # atom 0 hidden
     cyl, start, end = _caps(build(data, bonds=3.0))
-    # atom 0 takes 3 cut halves with it; the halves of its 3 in-cell partners are now cut too
-    assert cyl.count == 48 - 6 and end[1] == 24 - 3 + 3 and end[0] == 24 - 3 - 3
+    # atom 0 takes its 6 bonds whole: 3 cut by the cell (two flat halves each) and 3 met (two open
+    # halves each); no stub is left on a partner, so nothing else turns flat
+    assert cyl.count == 48 - 12 and end[1] == 24 - 6 and end[0] == 24 - 6
     cyl, _, end = _caps(build(_crystal(), bonds=3.0, boundary=((-0.01, 1.01),) * 3))
     assert end[1] > 24  # boundary half-bonds end flat at the cut
 

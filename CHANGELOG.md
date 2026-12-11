@@ -10,6 +10,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `GridSlice` also writes its section as a 2D table (`data.tables["slice"]`: `u`, `v` in Å and the
+  values, NaN outside the cell), so `show(pipe, table="slice")` draws a contour map with equal axes.
 - In the GUI, `show()` of numbers a cell computed (a dict, a DataFrame) and comparisons
   (`frame=[...]`, `y=[...]`, `layout=`) are live plots instead of pictures: wheel and drag zoom,
   the range goes into the `show` call, `panel=True` puts them in the Plots panel, and a range on a
@@ -411,13 +413,15 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 - `show(pipe, table=result)` with the `Table` a verb returned plots that result instead of raising
   `TypeError: unhashable type: 'Table'` (seen in the 2026-12-11 eval runs).
+- Atoms hidden with `hide`/`isolate` (Transparency 1) take both halves of their bonds with them, so
+  visible neighbours keep no stubs pointing at nothing, and a type whose atoms are all hidden (or
+  whose view `transparency` is 1) leaves the type legend, in every renderer and both viewports.
 - Wrapped trajectory paths (`unwrapped=False`) are cut at the cell faces, as OVITO does, instead
   of breaking with a gap where a step crosses the cell; tubes end flat there.
 - SVG/PDF paint trajectory tubes and lines in short pieces at their own depths, so a path that runs
   behind an atom no longer covers it.
 - The ray tracer (CPU and GPU) draws unlit meshes (`SurfaceMesh.lit=False`, grid slices) in their
   own colors without light, shadows or ambient occlusion, as the other renderers do.
-
 - Closing a notebook frees its IPython shell and the data in its namespace: IPython's exit hook kept
   every shell alive until quit, then cleared and garbage-collected each one, so quitting after many
   notebooks took long.

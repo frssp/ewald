@@ -297,8 +297,11 @@ def _draw_grid(ax, columns: dict, units: dict, cmap: str = "viridis"):
         z = z.T
     if z.shape != (len(x), len(y)):
         raise ValueError(f"{zn} has shape {z.shape}; it must be ({xn}, {yn}) = ({len(x)}, {len(y)})")
+    z = np.ma.masked_invalid(z)   # NaN: outside the section (grid slices of oblique cells)
     filled = ax.contourf(x, y, z.T, levels=20, cmap=get_colormap(cmap))
     ax.contour(x, y, z.T, levels=filled.levels[::4], colors="k", linewidths=0.3, alpha=0.5)
+    if units.get(xn) and units.get(xn) == units.get(yn) and units.get(xn) in ("Å", "nm", "bohr"):
+        ax.set_aspect("equal")   # a map in space: one Angstrom is as long on both axes
     ax.figure.colorbar(filled, ax=ax, label=axis_label(zn, units.get(zn)))
     ax.set_xlabel(axis_label(xn, units.get(xn)))
     ax.set_ylabel(axis_label(yn, units.get(yn)))

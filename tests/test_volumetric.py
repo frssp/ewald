@@ -180,6 +180,39 @@ def test_grid_slice_values_and_legend(chgcar):
         pipe.compute()
 
 
+def test_grid_slice_is_a_2d_table_for_a_contour_plot(chgcar, tmp_path):
+    """GridSlice also writes the section as a 2D table (u, v in Angstrom, NaN outside the cell), which a
+    view cell draws as a contour map with equal axes."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from ewald.views import show
+
+    path, rho, _ = chgcar
+    pipe = import_file(path)
+    pipe.add(GridSlice((0, 0, 1), 0.5))
+    data = pipe.compute()
+    t = data.tables["slice"]
+    u, v, z = t["u"], t["v"], t["Charge Density"]
+    assert z.shape == (len(u), len(v)) and u[0] == v[0] == 0
+    assert data.units[("slice", "u")] == data.units[("slice", "v")] == "Å"
+    # (001) of a cell with a along x: u along a, v along y; the parallelogram spans 9 x 8 A
+    assert u[-1] == pytest.approx(9.0, abs=1e-6) and v[-1] == pytest.approx(8.0, abs=1e-6)
+    assert np.isnan(z).any() and np.isfinite(z).mean() == pytest.approx(64 / 72, abs=0.03)
+    assert np.nanmax(z) == pytest.approx(data.attributes["slice.range"][1], rel=0.1)   # a mesh of its own
+    # the Si Gaussian at fractional (0.5, 0.5): Cartesian (4.5, 4) from the corner at (0, 0)
+    i, j = np.unravel_index(np.nanargmax(z), z.shape)
+    assert (u[i], v[j]) == (pytest.approx(4.5, abs=0.4), pytest.approx(4.0, abs=0.4))
+    fig = show(pipe, table="slice")
+    ax = fig.axes[0]
+    assert ax.get_aspect() == 1.0 and "u" in ax.get_xlabel() and "Å" in ax.get_xlabel()
+    fig.savefig(tmp_path / "slice.png")
+    # log scale and an oblique plane
+    pipe.modifiers[0] = GridSlice((1, 1, 0), 1.0, scale="log", identifier="diag")
+    t = pipe.compute().tables["diag"]
+    assert "log10 Charge Density" in t and np.isfinite(t["log10 Charge Density"]).any()
+
+
 def test_grid_difference(chgcar, tmp_path):
     path, rho, _ = chgcar
     a = gaussians(centers=CENTERS[:1])

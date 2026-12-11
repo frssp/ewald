@@ -281,7 +281,8 @@ class LegacyViewport(Viewport):
                 self._has_colorbar = True
         if self.show_type_legend:
             rgba = type_legend_rgba(data, int(round(unit)), self.style.background,
-                                    getattr(self.style, "type_colors", None) or None)
+                                    getattr(self.style, "type_colors", None) or None,
+                                    getattr(self.style, "type_transparency", None) or None)
             if rgba is not None:
                 cards.append((rgba, "tl", 4 * ratio, 4 * ratio))
                 below = 4 * ratio + rgba.shape[0] + 8 * ratio

@@ -72,11 +72,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   them so): telling the model's calls from a plugin's would let the first get the "write a cell"
   hint. Single cases the models fixed themselves: `show(..., columns=[...])`,
   `data.particles.types`/`.bonds`, `Table.to_dataframe()`, `ParticleIdentifier` in Python.
-- Left from the 2026-10-29 Ask AI probe: atoms hidden with `hide`/`isolate` keep the half-bonds of
-  their visible neighbours (stubs pointing at nothing) and their type stays in the legend, a
-  render change to show the owner as images; no primitive/standardized cell step (both models
-  wrote a spglib Python step; structure editing is deferred); a 2D contour plot of a grid slice
-  (`GridSlice` is a 3D cross-section only).
+- Left from the 2026-10-29 Ask AI probe: no primitive/standardized cell step (both models wrote a
+  spglib Python step; structure editing is deferred).
+- Grid slice contour map: the section is sampled on a (u, v) mesh, so the edge of an oblique cell
+  is a staircase at the mesh step; the 2D table has no unit for the grid values yet.
 
 - Cells dragged into another notebook tab land without their outputs (as cut and paste does),
   so a code cell shows its results there only after it runs again.
