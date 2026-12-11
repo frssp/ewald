@@ -190,6 +190,10 @@ def height_series(frames, data):
 pipe.add(height_series)
 ```
 
+A table written as a plain dict reads back as a table: `pipe.compute().tables["height"]`
+has `.x`, `.columns` and goes into `show(...)`, and a column it does not have names the ones
+it has.
+
 `frames` holds the data of every frame as it enters the step (all the steps above applied),
 read one at a time: `len(frames)`, `frames[k]`, `frames[::10]`, `for d in frames`. What the
 function sets on `data` (tables, attributes, per-particle properties) is kept and given to

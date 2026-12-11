@@ -119,10 +119,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
   Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
   keep metadata), and so is a hidden output (Jupyter's `collapsed`).
-- Library API, rest of the audit: frame selection when loading (`load(path, frames=...)` like ASE's
-  `index=":"`); internal state (`Color.rule`) out of `data.attributes`; `data.tables` values as
-  `verbs.Table` (a column missing from a table a step wrote as a plain dict is still a bare
-  KeyError).
+- Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
+  (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
+  takes its units from its column names, not from `data.units`; the GUI's File › Open has no
+  frame selection field (`load(..., frames=)` in the cell).
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
   beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning; the
   attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,

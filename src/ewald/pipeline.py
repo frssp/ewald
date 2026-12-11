@@ -617,7 +617,7 @@ def _keep_upstream(mod, upstream: tuple, data: DataCollection):
 #: overwrite to warn about (D106).
 SHARED_NAMES = frozenset({
     "Position", "Particle Type", "Particle Identifier", "Periodic Image", "Velocity", "Force", "Mass",
-    "Charge", "Color", "Selection", "Transparency", "Radius", "Color.rule",
+    "Charge", "Color", "Selection", "Transparency", "Radius",
 })
 
 
@@ -627,7 +627,8 @@ def _shared(name: str) -> bool:
 
 def _refs(data: DataCollection) -> tuple:
     """What a collection holds before a step (the arrays themselves, not copies)."""
-    return (data.count, dict(data.particles), dict(data.attributes), dict(data.tables), dict(data.units))
+    return (data.count, dict(data.particles), dict(data.attributes), dict(data.tables), dict(data.units),
+            getattr(data, "color_rule", None))
 
 
 def _differs(old, new) -> bool:
@@ -660,7 +661,7 @@ def _apply_output(mod, refs: tuple, data: DataCollection) -> dict:
     "tables": {old: new}}``."""
     from .units import rename_table
 
-    count, props, attrs, tables, units = refs
+    count, props, attrs, tables, units, rule_before = refs
     tag = f" ({mod.output})"
     same = data.count == count     # a step that changed the atom count replaced every array
     moved = {"properties": {}, "attributes": {}, "tables": {}}
@@ -687,9 +688,9 @@ def _apply_output(mod, refs: tuple, data: DataCollection) -> dict:
                 data.units[new] = data.units.pop(name)
                 if name in units:
                     data.units[name] = units[name]
-    rule = data.attributes.get("Color.rule")
-    if isinstance(rule, dict) and rule is not attrs.get("Color.rule") and rule.get("property") in moved["properties"]:
-        data.attributes["Color.rule"] = {**rule, "property": moved["properties"][rule["property"]]}
+    rule = getattr(data, "color_rule", None)
+    if isinstance(rule, dict) and rule is not rule_before and rule.get("property") in moved["properties"]:
+        data.color_rule = {**rule, "property": moved["properties"][rule["property"]]}
     mod._output_names = moved
     return moved
 
@@ -709,7 +710,7 @@ def _check_overwrite(mod, refs: tuple, data: DataCollection, writers: dict):
     write the names they mean to, are not checked."""
     if mod.output is not None or isinstance(mod, PythonModifier) or data.count != refs[0]:
         return
-    _, props, attrs, tables, _ = refs
+    _, props, attrs, tables, _, _ = refs
     lost = []
     for kind, label, before, now in (("properties", "property", props, data.particles),
                                      ("attributes", "attribute", attrs, data.attributes),
