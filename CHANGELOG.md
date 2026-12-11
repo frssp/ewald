@@ -10,6 +10,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- The API snapshot (`python -m ewald api --signatures`, D104) lists the names of the core
+  `settings.json` options (`settings['viewport.backend']`), so renaming or removing one has to
+  be named here like a removed parameter. A Python step's `output=` is kept in sessions.
 - Simulation codes: first-party plugins for Quantum ESPRESSO, CP2K, GPAW and Gaussian
   (frssp/ewald-plugins `ewald-qe`, `ewald-cp2k`, `ewald-gpaw`, `ewald-gaussian`; Plugins side bar):
   run info from their inputs, `check_run` findings, Workflows side bar steps and `load_table` of

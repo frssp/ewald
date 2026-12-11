@@ -3,7 +3,8 @@
 What a notebook, a script or a plugin may rely on is listed here with its call signature:
 the names of ``ewald.__all__``, the functions ``llms.txt`` documents, every modifier of
 ``ewald.modifiers.__all__``, the plugin surface ``ewald.plugin_api``, the keywords of
-``render()``, the settings of the 3D view and the options of ``ewald.display``. Two snapshots
+``render()``, the settings of the 3D view, the options of ``ewald.display`` and the option names
+``settings.json`` keeps (core options, without their defaults). Two snapshots
 of this text live in ``tests/data/api/`` and ``tests/test_api_stability.py`` reads them:
 
 - ``current.txt`` is the API of the checked-out code. A change to a signature makes the test
@@ -190,10 +191,14 @@ def public_api() -> dict:
         lines[f"View.{name}"] = f"View.{name} = {_value(setting.default)}"
     for name in sorted(display._BASE):
         lines[f"ewald.display.options[{name!r}]"] = f"ewald.display.options[{name!r}]"
+    from .settings import OPTIONS
+
+    for option in OPTIONS:   # the names settings.json keeps (defaults left out: some are per platform)
+        lines[f"settings[{option.key!r}]"] = f"settings[{option.key!r}]"
     return dict(sorted(lines.items(), key=lambda item: _order(item[0])))
 
 
-_SECTIONS = ("ewald.modifiers.", "ewald.plugin_api.", "render(", "View.", "ewald.display.")
+_SECTIONS = ("ewald.modifiers.", "ewald.plugin_api.", "render(", "View.", "ewald.display.", "settings[")
 
 
 def _order(key: str) -> tuple:
@@ -319,7 +324,9 @@ def unrecorded(old: str, new: str, changelog: str) -> list:
     out = []
     for name, parameter, what in breaking(old, new):
         option = re.fullmatch(r"ewald\.display\.options\['(.+)'\]", name)
-        words = ["options", option.group(1)] if option else [re.split(r"[.(]", name.rstrip("=)"))[-1], parameter]
+        setting = re.fullmatch(r"settings\['(.+)'\]", name)
+        words = (["options", option.group(1)] if option else [setting.group(1)] if setting
+                 else [re.split(r"[.(]", name.rstrip("=)"))[-1], parameter])
         if not all(named(w) for w in words if w):
             out.append((name, parameter, what))
     return out
