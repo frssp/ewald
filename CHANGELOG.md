@@ -10,6 +10,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Trajectory tubes merge nearly straight runs of steps into one cylinder (within a fifth of the
+  radius, color maps kept), so long smooth paths draw with far fewer cylinders in every renderer.
 - `load(path, frames=...)` / `import_file(path, frames=...)` keep some of the frames, as ASE's
   `index=`: `"::10"`, `"100:"`, `-1`, `[0, 50, 99]` or a `slice`; sessions and the notebook's
   `load(...)` line keep it, an open slice follows a running simulation. A phonon `band.yaml`
@@ -335,6 +337,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- Wrapped trajectory paths (`unwrapped=False`) are cut at the cell faces, as OVITO does, instead
+  of breaking with a gap where a step crosses the cell; tubes end flat there.
+- SVG/PDF paint trajectory tubes and lines in short pieces at their own depths, so a path that runs
+  behind an atom no longer covers it.
+- The ray tracer (CPU and GPU) draws unlit meshes (`SurfaceMesh.lit=False`, grid slices) in their
+  own colors without light, shadows or ambient occlusion, as the other renderers do.
 
 - Closing a notebook frees its IPython shell and the data in its namespace: IPython's exit hook kept
   every shell alive until quit, then cleared and garbage-collected each one, so quitting after many
