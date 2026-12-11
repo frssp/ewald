@@ -81,7 +81,7 @@ from .io.base import FrameReader
 from .plugin_kinds import (  # noqa: F401 (part of this module's API)
     ColormapPlugin, ListReader, ModifierPlugin, OverlayPlugin, MenuItemPlugin, PanelPlugin, PlotTarget, ReaderPlugin, SettingsField,
     SettingsPagePlugin,
-    ThemePlugin, ToolPlugin, FunctionPlugin, UiThemePlugin, VisualPlugin, WorkflowSourcePlugin, WriterPlugin, _builtin_ai_providers, _builtin_codes, _builtin_panels, _builtin_workflows, _builtin_overlays, _builtin_readers,
+    TableReaderPlugin, ThemePlugin, ToolPlugin, FunctionPlugin, UiThemePlugin, VisualPlugin, WorkflowSourcePlugin, WriterPlugin, _builtin_ai_providers, _builtin_codes, _builtin_panels, _builtin_workflows, _builtin_overlays, _builtin_readers,
     _builtin_themes, _builtin_ui_themes, _builtin_visuals, _builtin_writers, path_scheme, MENU_WHEN, MENUS, PANEL_AREAS,
     TARGET_MENUS)
 from .plugin_manifest import (  # noqa: F401 (part of this module's API)
@@ -104,6 +104,7 @@ MENU_ITEM_GROUP = "ewald.menu_items"
 SETTINGS_PAGE_GROUP = "ewald.settings_pages"
 WORKFLOW_GROUP = "ewald.workflows"
 CODE_GROUP = "ewald.codes"
+TABLE_READER_GROUP = "ewald.table_readers"
 PLUGIN_GROUP = "ewald.plugins"      # names the package that holds ewald-plugin.toml
 MANIFEST_NAME = "ewald-plugin.toml"
 
@@ -126,6 +127,7 @@ class _Registry:
     settings_pages: dict = field(default_factory=dict)
     workflows: dict = field(default_factory=_builtin_workflows)
     codes: dict = field(default_factory=_builtin_codes)
+    table_readers: dict = field(default_factory=dict)
     errors: dict = field(default_factory=dict)      # origin -> message
     plugins: dict = field(default_factory=dict)     # id -> Plugin
     loaded: bool = False
@@ -192,6 +194,8 @@ PLUGIN_KINDS = (
                _row("name", "title", "schemes", "description", "origin", lists=("schemes",))),
     PluginKind("codes", "simulation_code", CODE_GROUP, lambda n, o: register_simulation_code(o, name=n),
                lambda c: c.as_dict()),
+    PluginKind("table_readers", "table_reader", TABLE_READER_GROUP, lambda n, o: register_table_reader(n, o),
+               _row("name", "patterns", "description", "origin", "priority", lists=("patterns",)), _by_priority),
 )
 _REGISTRIES = tuple(k.key for k in PLUGIN_KINDS)
 
@@ -856,6 +860,73 @@ def register_workflow_source(name: str | None, source, title: str = "", schemes=
     _registry.workflows[name] = plugin
     _contribute("workflows", name)
     return plugin
+
+
+def table_reader(name: str | None = None, patterns=(), sniff: Callable | None = None, description: str = "",
+                 priority: int = 50):
+    """Decorator registering a reader of files that hold a table and no structure, for
+    :func:`ewald.load_table` (and the ``load()`` hint that names it)::
+
+        from ewald.plugin_api import table_reader
+
+        @table_reader("cp2k-ener", patterns=("*.ener",))
+        def read_ener(path):
+            "CP2K MD energy file: step, time, kinetic, temperature, potential, conserved."
+            data = np.loadtxt(path)
+            return {"Step": data[:, 0], "Time": data[:, 1] / 1000, "Temp": data[:, 3], "PotEng": data[:, 4]}
+
+    The function takes the path and returns ``{column: values}`` (the first column is x when
+    plotted) or a :class:`ewald.verbs.Table`. It is used when the file name matches one of
+    ``patterns`` (globs, case ignored) or ``sniff(path)`` is true, before the built-in thermo
+    logs and plain text tables; ``priority`` orders plugins that both match (lower first).
+    ``name`` defaults to the function name. Name a column ``Step`` and ``check_run`` can
+    check the table for equilibration; give ``Time`` in ps so plots run against time."""
+
+    def deco(fn):
+        register_table_reader(name or fn.__name__, fn, patterns=patterns, sniff=sniff, description=description,
+                              priority=priority)
+        return fn
+
+    return deco
+
+
+def register_table_reader(name: str, function: Callable, patterns=(), sniff: Callable | None = None,
+                          description: str = "", priority: int = 50, origin: str = "python") -> TableReaderPlugin:
+    """Register ``function(path) -> {column: values}`` as the table reader ``name``."""
+    if not callable(function):
+        raise TypeError(f"table reader {name!r}: {function!r} is not a function of the path")
+    if isinstance(patterns, str):
+        patterns = (patterns,)
+    patterns = tuple(patterns or getattr(function, "patterns", ()))
+    if not patterns and sniff is None and getattr(function, "sniff", None) is None:
+        raise ValueError(f"table reader {name!r} needs patterns=(...) or sniff= to know its files")
+    doc = (getattr(function, "__doc__", None) or "").strip().splitlines()
+    plugin = TableReaderPlugin(name, function, patterns, sniff or getattr(function, "sniff", None),
+                               description or (doc[0] if doc else ""),
+                               getattr(_loading, "origin", None) or origin, int(priority))
+    _registry.table_readers[name] = plugin
+    _contribute("table_readers", name)
+    return plugin
+
+
+def table_readers() -> dict[str, TableReaderPlugin]:
+    """Plugin table readers by name (:func:`ewald.load_table` tries them first)."""
+    load_plugins()
+    return dict(_registry.table_readers)
+
+
+def table_reader_for(path) -> TableReaderPlugin | None:
+    """The plugin table reader that claims ``path`` (by name or sniff), lowest priority first."""
+    import posixpath
+
+    from .io import remote
+
+    path = str(path)
+    name = posixpath.basename(remote.parse_remote(path).path) if remote.is_remote(path) else os.path.basename(path)
+    for plugin in sorted(table_readers().values(), key=_by_priority):
+        if plugin.matches(path, name):
+            return plugin
+    return None
 
 
 def workflow_sources() -> dict[str, WorkflowSourcePlugin]:

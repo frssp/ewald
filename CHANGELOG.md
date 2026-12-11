@@ -10,6 +10,25 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `load_table` on a LAMMPS log or OSZICAR puts a `Time` column (ps, from the input files' MD time
+  step) in front and labels temperatures (K) and OSZICAR energies (eV). `check_run` takes such a
+  table or the file's path, and every `RunCheck` has `equilibrated_from_time` (ps),
+  `equilibrated_step`, `mean(column)` and `std(column)` over the equilibrated part.
+  `show(..., mark=x or {label: x})` draws dashed lines at x values. Ask AI's research request on
+  an OSZICAR went from 90 hand-written lines (its own equilibration test) to 27.
+- Steps record the analysis choices they make themselves as the text attribute `"<Step>.choices"`
+  (`ewald.choices`; `Table.choices` for a verb's table): MSD's fit window and where its time
+  per frame came from, VACF's velocity source and averaging window, IonicConductivity's charges
+  (given, a property or guessed oxidation states) and fit window, SiteHopping's site and hop
+  definitions, StructureFactor's `"auto"` method, CreateIsosurface's automatic level and
+  GrainSegmentation's automatic merge threshold. Ask AI is told to quote them.
+- `@table_reader` plugins (`ewald.plugin_api.table_reader`, entry point group
+  `ewald.table_readers`): readers of files that hold a table, which `load_table` tries first;
+  example `examples/plugins/cp2k_ener.py` (CP2K `.ener`).
+- `ewald eval --category research` has three more tasks: a series checked from its OSZICARs
+  alone, Li6PS5Cl Nernst-Einstein and collective conductivity with the charges, volume and fit
+  window used, and ring statistics of amorphous carbon.
+
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
@@ -179,6 +198,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   Ask AI is told to use it when it reports how a number depends on a choice. (D84, #113)
 
 ### Changed
+
+- The table `load_table` makes of a LAMMPS log or OSZICAR starts with `Time` (ps) when the time
+  step is known, so `t.x` and `show(t, y=...)` run against time; `t["Step"]` is still there.
+- `check_run` fits the energy drift over the equilibrated part, so a hot start no longer reads
+  as drift.
 
 - The type legend (D127): `type_legend=True` writes the types' names in bold in their colors on
   a quiet panel, without the round swatches, and the 3D view shows it too.

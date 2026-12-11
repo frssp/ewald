@@ -422,7 +422,8 @@ def _limit(ax, xlim, ylim):
 
 def show(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None,
          frame: int | list = 0, bins: int = 50, xlim: tuple | None = None, ylim: tuple | None = None,
-         layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None):
+         layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None,
+         mark=None):
     """Show ``source`` (a Pipeline or a DataCollection) at ``frame``.
 
     ``show(pipe)`` alone (a Pipeline or DataCollection; a table still plots) is a picture of the structure, drawn with the pipeline's view settings (a
@@ -453,7 +454,11 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     (``{"phi": phi, "psi": psi, "F (kJ/mol)": F}``, ``F[i, j]`` at ``(phi[i], psi[j])``) draws
     filled contours with a color bar; ``histogram="Cluster size"`` the histogram of a column;
     ``y=[...]`` and ``layout`` pick and arrange columns as for a table. ``title`` puts a title over
-    the figure (the GUI's live plot of a pipeline table keeps its own)."""
+    the figure (the GUI's live plot of a pipeline table keeps its own).
+
+    ``mark`` draws dashed vertical lines at x values a cell found: a number, a list, or
+    ``{label: x}`` (``mark={"equilibrated": check.equilibrated_from_time}``); a plot with marks is
+    a fixed figure in the GUI."""
     own = source is not None and not _is_structure(source)
     source = as_table(source)
     comparison = is_comparison({"frame": frame, "y": y, "layout": layout})
@@ -470,6 +475,9 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
             fig = plt.figure(figsize=(w, h * max(1.0, 0.6 * n)) if layout == "stack" else (w, h),
                              layout="constrained")
             name = _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim)
+            for ax in fig.axes:
+                if ax.get_label() != "<colorbar>":
+                    _draw_marks(ax, mark)
             if title:
                 fig.suptitle(title)
         if save is not None:
@@ -480,6 +488,7 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     with plotstyle.context():
         fig, ax = plt.subplots(figsize=plotstyle.figsize(), layout="constrained")
         _draw(ax, name, columns, histogram, own=own)
+        _draw_marks(ax, mark)
         _limit(ax, xlim, ylim)
         if title:
             ax.set_title(title)
@@ -488,11 +497,44 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
             "xlim": None if xlim is None else [float(v) for v in xlim],
             "ylim": None if ylim is None else [float(v) for v in ylim],
             "panel": None if panel is None else bool(panel)}
-    fig._ewald_view = (source, {k: v for k, v in args.items() if v is not None})
+    if _marks(mark):   # the GUI's live plot has no marks: keep the picture with them
+        fig._ewald_view = (None, None)
+    else:
+        fig._ewald_view = (source, {k: v for k, v in args.items() if v is not None})
     if save is not None:
         plotstyle.save(fig, save)
     plt.show()
     return Plot(fig, title or name)
+
+
+def _marks(mark) -> list:
+    """``[(label or None, x)]`` from ``show(mark=...)``: a number, a list of numbers or ``{label: x}``;
+    None values (a check that found nothing) are left out."""
+    if mark is None:
+        return []
+    if isinstance(mark, dict):
+        items = list(mark.items())
+    elif isinstance(mark, (list, tuple, np.ndarray)):
+        items = [(None, v) for v in mark]
+    else:
+        items = [(None, mark)]
+    out = []
+    for label, x in items:
+        if x is None:
+            continue
+        try:
+            out.append((None if label is None else str(label), float(x)))
+        except (TypeError, ValueError):
+            raise TypeError(f"mark= takes numbers (x values) or {{label: x}}, not {x!r}") from None
+    return out
+
+
+def _draw_marks(ax, mark):
+    items = _marks(mark)
+    for label, x in items:
+        ax.axvline(x, color="0.35", linestyle="--", linewidth=0.9, label=label, zorder=1)
+    if any(label for label, _ in items):
+        ax.legend()
 
 
 # ------------------------------------------------------------------ comparison plots

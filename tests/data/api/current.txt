@@ -158,24 +158,26 @@ ewald.ptm(pipe, frame=0, **kwargs)
 ewald.rdf(pipe, cutoff=6.0, bins=200, partial=False, frame=0)
 ewald.run_info(source, refresh=False)
 ewald.sensitivity(pipe, step, parameter, values, attributes=None, frame=0)
-ewald.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None)
+ewald.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None)
 ewald.sq(pipe, q_max=10.0, bins=200, frame=0, **kwargs)
 ewald.vacf(pipe, frame=0, time_per_frame=None, **kwargs)
-ewald.verbs.Table(name, columns, pipe=None, frame=0, labels=None, attributes=None, units=None)
+ewald.verbs.Table(name, columns, pipe=None, frame=0, labels=None, attributes=None, units=None, path=None)
 ewald.verbs.Table.attribute(name)
 ewald.verbs.Table.attributes
+ewald.verbs.Table.choices
 ewald.verbs.Table.columns
 ewald.verbs.Table.counts
 ewald.verbs.Table.frame
 ewald.verbs.Table.labels
 ewald.verbs.Table.name
+ewald.verbs.Table.path
 ewald.verbs.Table.pipe
 ewald.verbs.Table.plot(y=None)
 ewald.verbs.Table.units
 ewald.verbs.Table.x
 ewald.view(pipe, tab=None, **settings)
 ewald.views.figure(source, table=None, y=None, histogram=None, frame=0, bins=50, size=None, title=False, xlim=None, ylim=None, layout=None)
-ewald.views.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None)
+ewald.views.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None)
 ewald.views.snapshot(source, frame=None, tab=None, **kwargs)
 ewald.voronoi(pipe, frame=0, **kwargs)
 ewald.workflow_table(*workflows, labels=None, columns=None, align='name')
@@ -396,6 +398,7 @@ ewald.plugin_api.reader(name, patterns=(), sniff=None, description='', priority=
 ewald.plugin_api.settings_page(name=None, title='', fields=None, description='', actions=None)
 ewald.plugin_api.simulation_code(fn=None)
 ewald.plugin_api.strip_compression(path)
+ewald.plugin_api.table_reader(name=None, patterns=(), sniff=None, description='', priority=50)
 ewald.plugin_api.theme(fn=None, *, name=None, description='')
 ewald.plugin_api.ui_theme(fn=None, *, name=None, base='paper', description='')
 ewald.plugin_api.visual(cls=None, *, name=None, category='Plugins', description='')

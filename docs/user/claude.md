@@ -350,8 +350,10 @@ The `research` tasks are long requests in Korean, as a researcher writes them, e
 subtasks: Li diffusion coefficients along x, y and z with the fit window and how much it moves, sp,
 sp2 and sp3 fractions of six amorphous carbon densities with the bond cutoff used, Li site hops with
 how sites and hops were defined, an NEB barrier and
-reaction energy with the energy taken from the OUTCARs, and when an MD run is equilibrated from its
-OSZICAR alone. Each result also has a score, the share of
+reaction energy with the energy taken from the OUTCARs, when an MD run is equilibrated from its
+OSZICAR alone, the state of a whole series of runs from their OSZICARs, Li6PS5Cl's Nernst-Einstein
+and collective conductivity with the charges, volume and fit window used, and the ring statistics of
+amorphous carbon with the bond cutoff and how rings that wind around the cell were treated. Each result also has a score, the share of
 its checks that passed, so a long analysis that gets four of five subtasks right is told apart from
 one that gets none, and the number of code lines the model left in the notebook (without the
 import header and comments): the code a reader has to review.

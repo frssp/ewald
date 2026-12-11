@@ -93,7 +93,8 @@ def test_step_cell_shows_written_arguments_and_result_chips(app, pipe):
     assert written == {"cutoff": 3.0} and defaults == len(mods.CoordinationAnalysis().parameters()) - 1
     assert written_params(mods.CoordinationAnalysis())[0] == {}
     out = {"count": 4, "count_before": 4, "properties": ["MSD"], "tables": ["msd"],
-           "attributes": ["MeanSquaredDisplacement.fit_start", "Other.value"]}
+           "attributes": ["MeanSquaredDisplacement.choices", "MeanSquaredDisplacement.fit_start", "Other.value"]}
+    # the step's choices (a sentence, ewald.choices) are no chip
     assert result_chips(out, None, "MeanSquaredDisplacement") == ["+ MSD", "fit_start", "Other.value", "table msd"]
 
     w, view = _window(app, pipe, [])

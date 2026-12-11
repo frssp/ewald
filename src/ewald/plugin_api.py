@@ -53,7 +53,7 @@ _NAMES = {
     # settings pages
     "settings_page": "ewald.plugins", "SettingsField": "ewald.plugins", "plugin_settings": "ewald.plugins",
     # workflows (ewald.workflow)
-    "workflow_source": "ewald.plugins", "Workflow": "ewald.workflow", "Analysis": "ewald.workflow", "WorkflowStep": "ewald.workflow",
+    "workflow_source": "ewald.plugins", "table_reader": "ewald.plugins", "Workflow": "ewald.workflow", "Analysis": "ewald.workflow", "WorkflowStep": "ewald.workflow",
     "WorkflowOutput": "ewald.workflow", "WorkflowPage": "ewald.workflow", "workflow_panel": "ewald.workflow",
     # simulation codes (ewald.codes) and their settings rows
     "simulation_code": "ewald.plugins", "SimulationCode": "ewald.codes", "Option": "ewald.settings",

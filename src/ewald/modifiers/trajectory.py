@@ -181,7 +181,8 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
     (``.<type>`` per type) from a linear fit over ``fit_range`` (fraction of the lags), or over
     the lags between ``fit_time=(t0, t1)`` (units of ``time_per_frame``, frames without it) when
     given: use it to compare runs of different length, whose fractions are different times.
-    ``.fit_start`` and ``.fit_end`` are the first and last lag time of the fit.
+    ``.fit_start`` and ``.fit_end`` are the first and last lag time of the fit, and
+    ``.choices`` says them in words (:mod:`ewald.choices`).
     ``time_per_frame`` is the time between stored frames (e.g. ps, giving D in A^2/ps;
     1 A^2/ps = 1e-4 cm^2/s); 0 reports lags in frames. ``subtract_drift`` removes the
     center-of-mass motion; ``only_selected`` uses the particles selected at frame ``start``.
@@ -251,6 +252,12 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
             if col == "MSD":
                 table["MSD fit"] = 6.0 * d * table["Time"] + icpt
                 attrs["MeanSquaredDisplacement.fit_start"], attrs["MeanSquaredDisplacement.fit_end"] = t0, t1
+                from .. import choices
+                from ..units import time_unit
+
+                choices.note(attrs, "MeanSquaredDisplacement",
+                             choices.window(t0, t1, time_unit(self.time_per_frame), choices.fit_how(self.fit_range, fit_time)),
+                             choices.time_per_frame(self.time_per_frame))
         index = {k: traj[k] for k in ("Particle Identifier", "Index")}
         return table, attrs, index, per_particle
 
@@ -263,7 +270,8 @@ class VelocityAutocorrelation(_TrajectoryModifier):
     ``tables['vacf']`` with ``Time``, ``VACF``, ``VACF (normalized)``, per-type ``VACF <type>`` and
     the running integral ``D(t)`` = (1/3) int VACF dt, and the attribute
     ``VelocityAutocorrelation.diffusion_coefficient``: ``D(t)`` averaged over the second half of
-    ``0 .. max_lag_fraction`` of the lags. Velocities must be in length per unit of ``time_per_frame``.
+    ``0 .. max_lag_fraction`` of the lags, and ``.choices`` (where the velocities came from, the
+    averaging window; :mod:`ewald.choices`). Velocities must be in length per unit of ``time_per_frame``.
     """
 
     reads_only = True
@@ -318,7 +326,18 @@ class VelocityAutocorrelation(_TrajectoryModifier):
         table["D(t)"] = running
         hi = max(2, int(self.max_lag_fraction * len(running)))
         d = float(np.mean(running[hi // 2:hi])) if len(running) > 1 else float("nan")
-        return table, {"VelocityAutocorrelation.diffusion_coefficient": d}
+        attrs = {"VelocityAutocorrelation.diffusion_coefficient": d}
+        from .. import choices
+        from ..units import time_unit
+
+        how = {"property": "from the 'Velocity' property", "positions": "from finite differences of unwrapped positions"}
+        if len(running) > 1:
+            choices.note(attrs, "VelocityAutocorrelation",
+                         f"velocities {how[source]}" + (" (velocities='auto')" if self.velocities == "auto" else ""),
+                         f"D averaged over D(t) at {t[hi // 2]:.3g}-{t[min(hi, len(t)) - 1]:.3g} "
+                         f"{time_unit(self.time_per_frame)} (max_lag_fraction {self.max_lag_fraction:g})",
+                         choices.time_per_frame(self.time_per_frame))
+        return table, attrs
 
 
 class TimeAveraging(_TrajectoryModifier):

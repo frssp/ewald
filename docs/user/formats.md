@@ -198,6 +198,12 @@ show(t, y="Temp")                   # the first column is x
 t["PotEng"].mean(), t.columns
 ```
 
+A LAMMPS log or OSZICAR gets a `Time` column (ps) in front when the run's input files give the
+MD time step (`timestep` and `units` in the log, POTIM in the INCAR next to the OSZICAR), so the
+plot runs against time; a log that prints its own time keeps it. `check_run(t)` checks such a
+table for equilibration (see [Runs](runs.md)). Plugins add formats with `@table_reader`
+([Reader plugins](../plugins/readers.md)).
+
 OUTCAR and vasprun.xml are indexed by searching only for the lines that matter, so a large
 OUTCAR opens about three times faster than with ASE and holds one ionic step in memory at a
 time; over SSH the search runs as `grep` on the host. `format="vasp-out"` / `"vasp-xml"`

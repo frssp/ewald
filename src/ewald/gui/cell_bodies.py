@@ -67,7 +67,8 @@ def result_chips(out: dict | None, data, name: str = "") -> list[str]:
     if out.get("selected") is not None:
         chips.append(f"{out['selected']:,} selected")
     chips += [f"+ {k}" for k in out["properties"] if k != "Selection"]
-    for k in out["attributes"][:3]:
+    # the choices a step made are a sentence, not a result: they stay in the attributes (ewald.choices)
+    for k in [a for a in out["attributes"] if not a.endswith(".choices")][:3]:
         v = None if data is None else data.attributes.get(k)
         short = k[len(name) + 1:] if name and k.startswith(name + ".") else k
         chips.append(f"{short} = {_fmt(v)}" if np.isscalar(v) else short)

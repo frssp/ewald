@@ -58,7 +58,13 @@ def load_table(path) -> Table:
     a log with several runs is one table joined by ``Step``), or a plain text table (columns of
     numbers, whitespace or comma separated, named by a header line or the last ``#`` comment
     with one word per column, as in ``#! FIELDS time phi psi``: CV and energy logs, analysis
-    output, a table of runs). Relative paths are found as :func:`ewald.load` finds them."""
+    output, a table of runs). Relative paths are found as :func:`ewald.load` finds them. A
+    plugin's table reader (:func:`ewald.plugins.table_reader`) that claims the file is used first.
+
+    A thermo log gets a ``Time`` column (ps) in front when the run's input files give the MD time
+    step (POTIM in the INCAR next to an OSZICAR, ``timestep`` and ``units`` in a LAMMPS log), so
+    ``show(t, y="Temperature")`` plots against time. :func:`ewald.runinfo.check_run` takes the
+    table too: ``check_run(t).equilibrated_from_time`` and ``check_run(t).mean("Temperature")``."""
     import os
 
     from .io.text_table import read_text_table
@@ -66,13 +72,53 @@ def load_table(path) -> Table:
     from .notebook import resolve_data_path
 
     path = resolve_data_path(path)
+    from .plugins import table_reader_for
+
+    plugin = table_reader_for(path)
+    if plugin is not None:     # a plugin's format (@table_reader) wins over the guesses below
+        out = plugin.function(str(path))
+        if isinstance(out, Table):
+            out.path = out.path or str(path)
+            return out
+        columns = {k: np.asarray(v) for k, v in dict(out).items()}
+        if not columns:
+            raise ValueError(f"table reader {plugin.name!r} read no columns from {path}")
+        return Table(os.path.basename(str(path)), columns, path=path)
     try:
         columns = read_thermo(path)
     except Exception:          # not a thermo log: a plain table (raises if it is not one either)
         columns = None
-    if not columns:
+    units = None
+    if columns:
+        columns, units = _with_time(columns, path)
+    else:
         columns = read_text_table(path)
-    return Table(os.path.basename(str(path)), columns)
+    table = Table(os.path.basename(str(path)), columns, path=path)
+    table.units.update(units or {})
+    return table
+
+
+def _with_time(columns: dict, path) -> tuple[dict, dict]:
+    """``columns`` of a thermo log with a ``Time`` column (ps) in front, from ``Step`` and the
+    run's MD time step (unchanged when the log has a time column or the time step is not known),
+    and the units of the columns the run's code tells."""
+    if "Step" not in columns or any(c.lower() == "time" for c in columns):
+        return columns, {}
+    from .runinfo import run_info
+
+    try:
+        info = run_info(str(path))
+    except Exception:   # noqa: BLE001 - the time column is a convenience; the table reads without it
+        return columns, {}
+    units = {}
+    if info.units != "lj":
+        units.update({c: "K" for c in ("Temp", "Temperature") if c in columns})
+    if info.code == "vasp":   # OSZICAR: every other column is an energy
+        units.update({c: "eV" for c in columns if c not in ("Step", "Temperature")})
+    if info.kind not in ("md", None) or not info.timestep:
+        return columns, units
+    time = np.asarray(columns["Step"], float) * info.timestep / 1000.0
+    return {"Time": time, **columns}, {"Time": "ps", **units}
 
 
 __all__ = ["Table", "bond_angles", "clusters", "cna", "load_table", "msd", "ptm", "rdf", "sensitivity", "sq", "vacf",
@@ -85,12 +131,14 @@ class Table(dict):
     ``units`` maps columns and attributes to their unit (``{"Time": "ps", "MSD": "Å$^2$",
     "MeanSquaredDisplacement.diffusion_coefficient": "Å$^2$/ps"}``; :mod:`ewald.units`): labels
     only, the numbers are as the step computed them. Without it, the units the column names
-    tell (Angstrom and eV) are taken."""
+    tell (Angstrom and eV) are taken. ``path`` is the file a table read with :func:`load_table`
+    came from (:func:`ewald.runinfo.check_run` reads the run's input files next to it)."""
 
     def __init__(self, name: str, columns: dict, pipe=None, frame: int = 0, labels=None, attributes=None,
-                 units=None):
+                 units=None, path=None):
         super().__init__((k, np.asarray(v)) for k, v in columns.items())
         self.name, self.pipe, self.frame = name, pipe, frame
+        self.path = None if path is None else str(path)
         self.labels = None if labels is None else list(labels)  # names of the rows (structure types)
         self.attributes = dict(attributes or {})  # global results of the step (diffusion coefficient, ...)
         if units is None:
@@ -100,7 +148,7 @@ class Table(dict):
         self.units = dict(units)
 
     def __copy__(self):   # DataCollection.copy(): new containers, shared arrays, as for a plain table
-        return Table(self.name, self, self.pipe, self.frame, self.labels, self.attributes, self.units)
+        return Table(self.name, self, self.pipe, self.frame, self.labels, self.attributes, self.units, self.path)
 
     def __missing__(self, key):   # table["g"]: say which columns there are ("in" and .get never come here)
         from .data import _no_column
@@ -116,6 +164,15 @@ class Table(dict):
             raise KeyError(f"{self.name!r} has no Count column")
         keys = self.labels if self.labels is not None else [k.item() for k in self.x]
         return {k: int(v) for k, v in zip(keys, self[col])}
+
+    @property
+    def choices(self) -> list:
+        """What the step chose by itself (a fit window, where sites or charges came from, an
+        ``"auto"`` method), one ``"<Step>: ..."`` line per step: quote them with the numbers
+        (:mod:`ewald.choices`)."""
+        from . import choices
+
+        return choices.lines(self.attributes)
 
     def attribute(self, name: str):
         """One of the step's global results in :attr:`attributes` (as ``Runs.attribute`` names them)."""
@@ -187,10 +244,13 @@ def _verb(pipe, cls, table: str, frame: int, labels=None, **params) -> Table:
     if isinstance(pipe, Runs):
         with _atomic(pipe.pipes):    # a run that fails takes the step back from the runs before it too
             return RunTables(table, {r.label: _verb(r.pipe, cls, table, frame, labels, **params) for r in pipe}, pipe)
+    timing = None
     if "time_per_frame" in params and params["time_per_frame"] is None:
         from .runinfo import run_info
 
-        params["time_per_frame"] = run_info(pipe).time_per_frame or 0.0
+        info = run_info(pipe)
+        params["time_per_frame"] = info.time_per_frame or 0.0
+        timing = _timing_note(info)
     mod = cls(**params)
     mod._verb = cls.__name__
     mod._verb_name = VERB_OF.get(cls.__name__, cls.__name__)
@@ -216,7 +276,20 @@ def _verb(pipe, cls, table: str, frame: int, labels=None, **params) -> Table:
     from .units import attribute_units, table_units
 
     units = {**table_units(data, table_name), **attribute_units(data, attrs)}
+    if timing:
+        from . import choices
+
+        tpf = params["time_per_frame"]
+        choices.amend(attrs, cls.__name__, choices.time_per_frame(tpf), f"{choices.time_per_frame(tpf)} {timing}")
     return Table(table_name, columns, pipe, frame, labels, attrs, units)
+
+
+def _timing_note(info) -> str:
+    """Where a verb's ``time_per_frame`` came from (:mod:`ewald.choices`)."""
+    if info.time_per_frame:
+        how = next((n for n in info.notes if "between stored frames" in n), "")
+        return "from the run's input files" + (f" ({how})" if how else "")
+    return "(the run's input files give none)"
 
 
 def rdf(pipe, cutoff: float = 6.0, bins: int = 200, partial: bool = False, frame: int = 0) -> Table:
@@ -251,11 +324,19 @@ def vacf(pipe, frame: int = 0, time_per_frame: float | None = None, **kwargs) ->
     if isinstance(pipe, Runs):
         with _atomic(pipe.pipes):
             return RunTables("vacf", {r.label: vacf(r.pipe, frame, time_per_frame, **kwargs) for r in pipe}, pipe)
+    note = None
     if time_per_frame is None:
         info = run_info(pipe)
         time_per_frame = (info.time_per_frame or 0.0) if info.code == "vasp" or info.units == "metal" else 0.0
+        note = _timing_note(info) if time_per_frame or not info.time_per_frame else \
+            "(the velocities are not in Å/ps, so the run's time per frame is not used)"
+    table = _verb(pipe, VelocityAutocorrelation, "vacf", frame, time_per_frame=time_per_frame, **kwargs)
+    if note:
+        from . import choices
 
-    return _verb(pipe, VelocityAutocorrelation, "vacf", frame, time_per_frame=time_per_frame, **kwargs)
+        old = choices.time_per_frame(time_per_frame)
+        choices.amend(table.attributes, "VelocityAutocorrelation", old, f"{old} {note}")
+    return table
 
 
 def sq(pipe, q_max: float = 10.0, bins: int = 200, frame: int = 0, **kwargs) -> Table:
@@ -354,7 +435,8 @@ def sensitivity(pipe, step, parameter: str, values, attributes=None, frame: int 
             setattr(trial, parameter, value)
             pipe.modifiers[index] = trial
             data = pipe.compute(frame)
-            names = wanted or [k for k in data.attributes if k.startswith(prefix)]
+            names = wanted or [k for k, v in data.attributes.items() if k.startswith(prefix)   # numbers, not .choices
+                               and isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool)]
             missing = [n for n in names if n not in data.attributes]
             if missing:
                 raise KeyError(f"no attribute {missing[0]!r} after {type(original).__name__}; it wrote "

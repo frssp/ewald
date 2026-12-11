@@ -233,7 +233,7 @@ def test_load_table_reads_files_without_a_structure(thermo_dir, tmp_path, monkey
     monkeypatch.setattr(plt, "show", lambda *a, **k: None)     # an X display would open a window
 
     t = load_table(thermo_dir / "log.lammps")
-    assert t.name == "log.lammps" and t.columns[:2] == ["Step", "Temp"] and len(t.x) == 9
+    assert t.name == "log.lammps" and t.columns[:3] == ["Time", "Step", "Temp"] and len(t.x) == 9
     hills = tmp_path / "HILLS"
     hills.write_bytes(b"#! FIELDS time phi psi height\r\n#! SET multivariate false\r\n"
                       b"1.0 -1.4 2.8 1.2\r\n2.0 -2.5 2.79 1.2\r\n3.0 -2.4 2.7 1.1\r\n")   # CRLF, as from Windows
