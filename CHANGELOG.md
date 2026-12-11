@@ -409,6 +409,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- `show(pipe, table=result)` with the `Table` a verb returned plots that result instead of raising
+  `TypeError: unhashable type: 'Table'` (seen in the 2026-12-11 eval runs).
 - Wrapped trajectory paths (`unwrapped=False`) are cut at the cell faces, as OVITO does, instead
   of breaking with a gap where a step crosses the cell; tubes end flat there.
 - SVG/PDF paint trajectory tubes and lines in short pieces at their own depths, so a path that runs
