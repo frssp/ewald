@@ -3,6 +3,8 @@
 Watches the page that holds the cell widgets: a line shows where the dragged cells would go,
 the page scrolls while a cell is held near its top or bottom edge, and a drop moves the cell,
 or the selection it belongs to, as one block. The move itself is the view's (one undo entry).
+A cell of another notebook tab (held over that tab's name until it opens) goes to ``adopt``,
+which moves it between the notebooks.
 """
 
 from __future__ import annotations
@@ -15,12 +17,14 @@ from .cell_widget import CELL_MIME
 class CellDrag(QtCore.QObject):
     """Drops of cells onto ``container`` (the page inside ``scroll``). ``widgets()`` gives the
     cell widgets in order, ``cell_by_id(id)`` the dragged cell, ``group(cell)`` the cells that
-    move with it and ``move(cells, before)`` moves them."""
+    move with it and ``move(cells, before)`` moves them; ``adopt(cell_id, before)`` takes a cell
+    dragged from another notebook tab."""
 
     EDGE = 48   # px at the top and bottom of the cells where a dragged cell scrolls them
 
-    def __init__(self, container, scroll, widgets, cell_by_id, group, move, parent=None):
+    def __init__(self, container, scroll, widgets, cell_by_id, group, move, parent=None, adopt=None):
         super().__init__(parent)
+        self.adopt = adopt
         self.container = container
         self.scroll = scroll
         self.widgets = widgets
@@ -95,11 +99,15 @@ class CellDrag(QtCore.QObject):
             k = self.drop_index(y)
             if event.type() == QtCore.QEvent.Drop:
                 self.end()
-                cell = self.cell_by_id(bytes(event.mimeData().data(CELL_MIME)).decode())
+                cid = bytes(event.mimeData().data(CELL_MIME)).decode()
+                cell = self.cell_by_id(cid)
                 if cell is not None:
                     event.acceptProposedAction()
                     cells = self.group(cell)   # the selection moves as one block
                     QtCore.QTimer.singleShot(0, self, lambda: self.move(cells, k))  # not inside the drag
+                elif self.adopt is not None:   # from another notebook tab
+                    event.acceptProposedAction()
+                    QtCore.QTimer.singleShot(0, self, lambda: self.adopt(cid, k))
                 return True
             event.acceptProposedAction()
             self.show_line(y)

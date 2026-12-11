@@ -477,10 +477,11 @@ class AllFramesModifier(PythonModifier):
             if out is not None:
                 return out
             return None
-        tables, attributes, particles = cache[1]
+        tables, attributes, particles, units = (*cache[1], {})[:4]
         for k, v in tables.items():
-            data.tables[k] = dict(v)
+            data.tables[k] = _table_copy(v)
         data.attributes.update(attributes)
+        data.units.update(units)
         for k, v in particles.items():
             if len(v) != data.count:
                 raise ValueError(f"{self.name}: per-particle result '{k}' has {len(v)} values, but frame "
@@ -491,15 +492,25 @@ class AllFramesModifier(PythonModifier):
 
 def _contents(data) -> tuple:
     return ({k: _table_id(v) for k, v in data.tables.items()}, {k: id(v) for k, v in data.attributes.items()},
-            {k: id(v) for k, v in data.particles.items()})
+            {k: id(v) for k, v in data.particles.items()}, dict(getattr(data, "units", None) or {}))
 
 
 def _changes(before: tuple, data) -> tuple:
-    """Tables, attributes and particle properties of ``data`` that are new or replaced since ``before``."""
-    tables, attributes, particles = before
-    return ({k: dict(v) for k, v in data.tables.items() if tables.get(k) != _table_id(v)},
+    """Tables, attributes, particle properties and recorded units of ``data`` that are new or
+    replaced since ``before`` (a :class:`~ewald.verbs.Table` keeps its labels and units)."""
+    tables, attributes, particles, units = before
+    return ({k: _table_copy(v) for k, v in data.tables.items() if tables.get(k) != _table_id(v)},
             {k: v for k, v in data.attributes.items() if attributes.get(k) != id(v)},
-            {k: v for k, v in data.particles.items() if particles.get(k) != id(v)})
+            {k: v for k, v in data.particles.items() if particles.get(k) != id(v)},
+            {k: u for k, u in (getattr(data, "units", None) or {}).items() if units.get(k, _NOTHING) != u})
+
+
+def _table_copy(table):
+    """A table with new containers around the same columns: a plain dict, or a copy of a
+    :class:`~ewald.verbs.Table` (labels, attributes and units kept)."""
+    import copy
+
+    return dict(table) if type(table) is dict else copy.copy(table)
 
 
 def each_frame(function: Callable) -> Callable:
@@ -617,7 +628,7 @@ def _keep_upstream(mod, upstream: tuple, data: DataCollection):
 #: overwrite to warn about (D106).
 SHARED_NAMES = frozenset({
     "Position", "Particle Type", "Particle Identifier", "Periodic Image", "Velocity", "Force", "Mass",
-    "Charge", "Color", "Selection", "Transparency", "Radius", "Color.rule",
+    "Charge", "Color", "Selection", "Transparency", "Radius",
 })
 
 
@@ -627,7 +638,8 @@ def _shared(name: str) -> bool:
 
 def _refs(data: DataCollection) -> tuple:
     """What a collection holds before a step (the arrays themselves, not copies)."""
-    return (data.count, dict(data.particles), dict(data.attributes), dict(data.tables), dict(data.units))
+    return (data.count, dict(data.particles), dict(data.attributes), dict(data.tables), dict(data.units),
+            getattr(data, "color_rule", None))
 
 
 def _differs(old, new) -> bool:
@@ -660,13 +672,15 @@ def _apply_output(mod, refs: tuple, data: DataCollection) -> dict:
     "tables": {old: new}}``."""
     from .units import rename_table
 
-    count, props, attrs, tables, units = refs
+    count, props, attrs, tables, units, rule_before = refs
     tag = f" ({mod.output})"
     same = data.count == count     # a step that changed the atom count replaced every array
     moved = {"properties": {}, "attributes": {}, "tables": {}}
     for kind, before, now in (("properties", props, data.particles), ("attributes", attrs, data.attributes),
                               ("tables", tables, data.tables)):
-        for name in [k for k, v in now.items() if not _shared(k) and before.get(k) is not v]:
+        for name in [k for k, v in now.items() if not _shared(k) and before.get(k) is not v
+                     and not (kind == "tables" and k in before and _table_id(before[k]) == _table_id(v))]:
+            # (a table read by the step turns from a plain dict into a verbs.Table of the same columns)
             if kind == "properties" and name in before and not same:
                 continue
             new = name + tag
@@ -687,9 +701,9 @@ def _apply_output(mod, refs: tuple, data: DataCollection) -> dict:
                 data.units[new] = data.units.pop(name)
                 if name in units:
                     data.units[name] = units[name]
-    rule = data.attributes.get("Color.rule")
-    if isinstance(rule, dict) and rule is not attrs.get("Color.rule") and rule.get("property") in moved["properties"]:
-        data.attributes["Color.rule"] = {**rule, "property": moved["properties"][rule["property"]]}
+    rule = getattr(data, "color_rule", None)
+    if isinstance(rule, dict) and rule is not rule_before and rule.get("property") in moved["properties"]:
+        data.color_rule = {**rule, "property": moved["properties"][rule["property"]]}
     mod._output_names = moved
     return moved
 
@@ -709,7 +723,7 @@ def _check_overwrite(mod, refs: tuple, data: DataCollection, writers: dict):
     write the names they mean to, are not checked."""
     if mod.output is not None or isinstance(mod, PythonModifier) or data.count != refs[0]:
         return
-    _, props, attrs, tables, _ = refs
+    _, props, attrs, tables, _, _ = refs
     lost = []
     for kind, label, before, now in (("properties", "property", props, data.particles),
                                      ("attributes", "attribute", attrs, data.attributes),

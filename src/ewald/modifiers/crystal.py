@@ -245,6 +245,11 @@ class GrainSegmentation(Modifier):
                                          "Log geometric merge size": res["log_merge_size"]}
         if algorithm == 0:
             data.attributes["GrainSegmentation.auto_merge_threshold"] = float(res["suggested_threshold"])
+            from .. import choices
+
+            choices.note(data.attributes, "GrainSegmentation",
+                         f"merge threshold {float(res['suggested_threshold']):.3g} (suggested from the merge sequence; "
+                         "algorithm='auto')")
         data.attributes["GrainSegmentation.grain_count"] = int(grain.max()) if n else 0
         if self.output_bonds:
             topo = res["bond_topology"]

@@ -262,14 +262,45 @@ class Particles(dict):
 
 
 class Tables(dict):
-    """``DataCollection.tables``: a plain dict of table name -> columns, except that reading a
-    table the frame does not have names the ones it has."""
+    """``DataCollection.tables``: a dict of table name -> columns, except that reading a table the
+    frame does not have names the ones it has, and that a table a step wrote as a plain dict is
+    read as an :class:`ewald.verbs.Table` (``tables["rdf"]["g"]`` names the columns there are when
+    ``"g"`` is not one, ``.x``, ``.columns``, ``show(table)``). The plain dict is replaced in this
+    collection on first read; iterating (``items()``, ``values()``) gives what was stored."""
 
     __slots__ = ()
+
+    def __getitem__(self, name):
+        value = dict.__getitem__(self, name)
+        if type(value) is dict:
+            value = _as_table(name, value)
+            if value is not None:
+                dict.__setitem__(self, name, value)
+                return value
+            return dict.__getitem__(self, name)
+        return value
+
+    def get(self, name, default=None):
+        return self[name] if name in self else default
+
+    def setdefault(self, name, default=None):
+        dict.setdefault(self, name, default)
+        return self[name]
 
     def __missing__(self, name):
         raise _no_such("table", name, self, " Analysis steps write tables: pipe.add(...) one, then read "
                                             "pipe.compute(frame).tables.")
+
+
+def _as_table(name, columns: dict):
+    """A plain ``{column: values}`` dict as an :class:`ewald.verbs.Table` (the same arrays), or
+    None when it is no table of columns (values that make no array)."""
+    from .verbs import Table
+
+    try:
+        return Table(name, columns)
+    except Exception:  # noqa: BLE001 - ragged lists or objects: leave the dict as the step wrote it
+        return None
 
 
 class Attributes(dict):
@@ -296,6 +327,8 @@ class DataCollection:
     names to :class:`ewald.arrows.VectorStyle`: those properties are drawn as arrows (VectorVis).
     ``units`` maps ``(table, column)`` pairs and attribute names to the unit a step recorded for
     them where the name does not tell (a time axis in ps or in frames; :mod:`ewald.units`).
+    ``color_rule`` is how the steps chose the 'Color' property (:mod:`ewald.color_rule`; read it
+    with ``color_rule.rule(data)``); it is kept apart from ``attributes``, which hold results.
 
     Modifiers receive a shallow copy, so they must *replace* arrays instead of
     writing into them in place; this keeps cached source frames untouched.
@@ -310,6 +343,7 @@ class DataCollection:
         self.grids: dict[str, VoxelGrid] = {}
         self.vectors: dict = {}
         self.units: dict = {}
+        self.color_rule: dict | None = None
         self.cell = cell if cell is not None else Cell()
         if positions is not None:
             self.particles["Position"] = np.asarray(positions, dtype=float).reshape(-1, 3)
@@ -348,8 +382,12 @@ class DataCollection:
     def __setstate__(self, state):
         # through the setters: a frame pickled before tables and attributes were properties holds
         # them under their plain names, which the properties would hide
+        self.color_rule = None
         for name, value in state.items():
             setattr(self, name, value)
+        rule = self._attributes.pop("Color.rule", None)   # pickled before the rule left attributes
+        if isinstance(rule, dict) and self.color_rule is None:
+            self.color_rule = rule
 
     # ---- convenience accessors -------------------------------------------------
     @property
@@ -412,6 +450,7 @@ class DataCollection:
         new.grids = {k: v.copy() for k, v in getattr(self, "grids", {}).items()}
         new.vectors = dict(getattr(self, "vectors", {}))
         new.units = dict(getattr(self, "units", {}))
+        new.color_rule = getattr(self, "color_rule", None)
         new.cell = self.cell.copy()
         return new
 
@@ -561,6 +600,8 @@ class DataCollection:
         new.vectors = {name: style for name, style in new.vectors.items() if name in new.particles}
         new.attributes.update(other.attributes)
         new.units.update(getattr(other, "units", {}))
+        if getattr(other, "color_rule", None) is not None:
+            new.color_rule = other.color_rule
         for name, table in other.tables.items():
             new.tables[name] = dict(table) if type(table) is dict else copy.copy(table)
         if dropped:

@@ -18,6 +18,7 @@ import os
 import numpy as np
 
 from ..data import Cell, DataCollection
+from ..units import PROPERTY, TIME_IN_PS
 from .base import FrameReader, IncompleteFileError
 
 _ELEMENTS = {"position": "Position", "velocity": "Velocity", "force": "Force", "image": "Periodic Image",
@@ -88,6 +89,16 @@ def _scale(item) -> float:
     unit = unit.decode() if isinstance(unit, bytes) else str(unit)
     parts = unit.split()
     return _LENGTH.get(parts[0].lower(), 1.0) if parts else 1.0
+
+
+def _time_of(item) -> str | None:
+    """The time unit of a velocity's H5MD unit (``"nm ps-1"`` -> ``"ps"``), None when it has none."""
+    unit = item.attrs.get("unit", b"") if hasattr(item, "attrs") else b""
+    unit = unit.decode() if isinstance(unit, bytes) else str(unit)
+    parts = unit.split()
+    if len(parts) == 2 and parts[0].lower() in _LENGTH and parts[1].endswith("-1") and parts[1][:-2] in TIME_IN_PS:
+        return parts[1][:-2]
+    return None
 
 
 class H5mdReader(FrameReader):
@@ -169,6 +180,9 @@ class H5mdReader(FrameReader):
                     arr = np.array([self._type_name(t) for t in arr])
                 elif prop == "Velocity":
                     arr = arr * _scale(value)
+                    per = _time_of(value)
+                    if per is not None:
+                        data.units[(PROPERTY, "Velocity")] = f"Å/{per}"
                 data.particles[prop] = arr
             data.attributes["Timestep"] = int(self._steps[index])
             time = g["position"].get("time") if hasattr(g["position"], "keys") else None

@@ -65,7 +65,7 @@ def test_cna_beside_ptm_keeps_both_structure_types(pipe):
     assert "CommonNeighborAnalysis.counts.FCC (cna)" in data.attributes
     assert "PolyhedralTemplateMatching.counts.FCC" in data.attributes
     # the colors are CNA's, and the color rule names the property they came from
-    assert data.attributes["Color.rule"]["property"] == "Structure Type (cna)"
+    assert data.color_rule["property"] == "Structure Type (cna)"
 
 
 def test_shared_names_and_equal_values_are_no_overwrite(pipe):
@@ -115,3 +115,20 @@ def test_dataclass_steps_keep_their_generated_constructor():
             return None
 
     assert Scale(factor=3.0).factor == 3.0 and Scale().parameters() == {"factor": 2.0}
+
+
+def test_a_python_steps_output_name_survives_a_session(tmp_path, monkeypatch):
+    from ewald import session
+    from ewald.pipeline import PythonModifier
+
+    (tmp_path / "stepmod.py").write_text("def mark(frame, data):\n    data.attributes['m'] = 1.0\n",
+                                         encoding="utf-8", newline="\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    import stepmod
+
+    entry = session.modifier_to_dict(PythonModifier(stepmod.mark, output="x"))
+    assert entry["output"] == "x"
+    trusted, _ = session.modifier_from_dict(entry, allow_code=True)
+    kept, warning = session.modifier_from_dict(entry, allow_code=False)
+    assert trusted.output == kept.output == "x" and warning
+    assert session.modifier_to_dict(PythonModifier(stepmod.mark)).get("output") is None

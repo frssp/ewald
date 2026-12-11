@@ -200,3 +200,144 @@ def test_example_qe_plugin(qe_plugin, tmp_path):
     assert info.timestep == pytest.approx(40 * 4.8378e-2) and info.temperature == (800.0, 800.0)
     wf = describe_folder(tmp_path / "study")
     assert [s.scalars.get("code") for s in wf.steps] == ["qe"]
+
+
+# ------------------------------------------------------------------ phonopy, NEB, switches, thermo (2026-12)
+def test_phonopy_is_a_builtin_code_tried_before_vasp(tmp_path):
+    from ewald.workflow_folder import describe_folder
+
+    ph = codes.get("phonopy")
+    assert ph.origin == "built-in" and ph.plugin == "phonons" and ph.priority < codes.get("vasp").priority
+    assert codes.code_of("band.yaml").name == "phonopy" and codes.code_of("FORCE_SETS").name == "phonopy"
+    folder = tmp_path / "study" / "phonon"
+    folder.mkdir(parents=True)
+    for name in ("phonopy_disp.yaml", "INCAR", "POSCAR", "OSZICAR"):   # a VASP run sits in it too
+        (folder / name).write_text("x\n", encoding="utf-8")
+    (folder / "disp-001").mkdir()
+    step = describe_folder(tmp_path / "study").steps[0]
+    assert step.scalars["code"] == "phonopy" and step.scalars["displacements"] == 1
+    plugins.set_enabled("phonons", False)
+    try:
+        assert "phonopy" not in codes.codes()
+        assert describe_folder(tmp_path / "study").steps[0].scalars["code"] == "vasp"
+    finally:
+        plugins.set_enabled("phonons", True)
+
+
+def _vasp_neb(folder):
+    (folder / "INCAR").write_text("IMAGES = 1\n", encoding="utf-8")
+    for i in range(3):
+        image = folder / f"{i:02d}"
+        image.mkdir(parents=True)
+        (image / "POSCAR").write_text("x\n", encoding="utf-8")
+
+
+def test_neb_folders_come_from_the_vasp_code(tmp_path):
+    from ewald.workflow_folder import describe_folder
+
+    (tmp_path / "study" / "neb").mkdir(parents=True)
+    _vasp_neb(tmp_path / "study" / "neb")
+    step = describe_folder(tmp_path / "study").steps[0]
+    assert (step.scalars["code"], step.scalars["kind"], step.scalars["images"]) == ("vasp", "neb", 3)
+    codes.set_enabled("vasp", False)
+    try:
+        with pytest.raises(LookupError, match="phonopy, LAMMPS"):
+            describe_folder(tmp_path / "study")
+    finally:
+        codes.set_enabled("vasp", True)
+
+
+def test_switching_a_code_off_keeps_its_readers(tmp_path):
+    codes.set_enabled("VASP", False)
+    try:
+        assert codes.switched_off() == {"vasp"}
+        assert "vasp" not in codes.codes() and "vasp" in codes.codes(include_off=True)
+        assert codes.code_of("XDATCAR") is None and "xdatcar" in plugins.readers()
+        assert codes.codes(include_off=True)["vasp"].as_dict()["enabled"] is False
+        state = json.loads((tmp_path / "config" / "plugins.json").read_text(encoding="utf-8"))
+        assert state["codes_off"] == ["vasp"] and "vasp" not in state.get("disabled", [])
+        md = tmp_path / "md"
+        md.mkdir()
+        (md / "INCAR").write_text("IBRION = 0\nPOTIM = 2\n", encoding="utf-8")
+        assert run_info(str(md / "XDATCAR")).code is None
+        assert settings.option("codes.lammps.type_prompt") is not None
+    finally:
+        codes.set_enabled("vasp", True)
+    assert codes.code_of("XDATCAR").name == "vasp" and codes.switched_off() == set()
+
+
+LOG = ("LAMMPS (2 Aug 2023)\nunits metal\nthermo_style custom step temp pe\nrun 2\n"
+       "   Step          Temp          PotEng\n         0   300   -10.0\n         1   310   -10.5\n"
+       "Loop time of 0.1 on 1 procs for 2 steps\n")
+
+
+def test_read_thermo_asks_the_codes_and_never_guesses(tmp_path):
+    from ewald.io.thermo import read_thermo
+
+    log = tmp_path / "equil.log"          # not named log.lammps: known by its first line
+    log.write_bytes(LOG.replace("\n", "\r\n").encode())
+    table = read_thermo(log)
+    assert list(table["Temp"]) == [300.0, 310.0]
+    other = tmp_path / "notes.log"
+    other.write_text("Step Temp\n0 300\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="no simulation code reads"):
+        read_thermo(other)
+    with pytest.raises(FileNotFoundError):
+        read_thermo(tmp_path / "missing.log")
+    codes.set_enabled("lammps", False)
+    try:
+        with pytest.raises(ValueError, match="no simulation code reads"):
+            read_thermo(log)
+    finally:
+        codes.set_enabled("lammps", True)
+
+
+def test_thermo_sibling_patterns_ignore_case(tmp_path):
+    from ewald.io.thermo import read_thermo, sibling_files
+
+    def read(path):
+        return {"Step": [0, 1]}
+
+    plugins.register_simulation_code(SimulationCode("toy", thermo={"extxyz": ("*-1.ener",)}, read_thermo=read))
+    (tmp_path / "WATER-1.ENER").write_text("", encoding="utf-8")
+    (tmp_path / "water-2.ener").write_text("", encoding="utf-8")
+    (tmp_path / "ice-1.ener").write_text("", encoding="utf-8")      # another project in the same folder
+    assert sibling_files(tmp_path / "ice-pos-1.xyz", "extxyz") == [str(tmp_path / "ice-1.ener")]
+    assert sibling_files(tmp_path / "water-pos-1.xyz", "extxyz") == [str(tmp_path / "WATER-1.ENER")]
+    assert read_thermo(tmp_path / "WATER-1.ENER") == {"Step": [0, 1]}
+
+
+def test_thermo_sibling_patterns_on_an_ssh_host(server, ssh_env):
+    from ewald.io.thermo import sibling_files
+
+    plugins.register_simulation_code(SimulationCode("toy", thermo={"extxyz": ("*-1.ener",)}))
+    root = Path(server.root) / "data" / "cp2k"
+    root.mkdir()
+    (root / "h2o-1.ener").write_text("", encoding="utf-8")
+    (root / "h2o-pos-1.xyz").write_text("", encoding="utf-8")
+    found = sibling_files("hpc:/data/cp2k/h2o-pos-1.xyz", "extxyz")
+    assert [f.rsplit("/", 1)[-1] for f in found] == ["h2o-1.ener"]
+
+
+def test_list_codes_tool():
+    from ewald.llm.tools import Toolset
+
+    ts = Toolset()
+    out = ts.call("list_codes", {})
+    assert not out.is_error
+    names = [c["name"] for c in out.content["codes"]]
+    assert names[:3] == ["vasp", "lammps", "phonopy"]
+    one = ts.call("list_codes", {"name": "LAMMPS"}).content["codes"]
+    assert one[0]["name"] == "lammps" and "read_thermo" in one[0]["hooks"] and one[0]["enabled"]
+    missing = ts.call("list_codes", {"name": "cp2k"})
+    assert missing.is_error and "ewald-cp2k" in missing.content
+
+
+def test_cp2k_xyz_comment_gives_the_md_step(tmp_path):
+    from ewald import load
+
+    path = tmp_path / "h2-pos-1.xyz"
+    frame = "2\n i =       {i}, time =        {t:.3f}, E =       -1.1\nH 0 0 0\nH 0 0 0.74\n"
+    path.write_text(frame.format(i=5, t=2.5) + frame.format(i=10, t=5.0), encoding="utf-8")
+    pipe = load(str(path))
+    assert [pipe.compute(k).attributes["Timestep"] for k in range(2)] == [5, 10]

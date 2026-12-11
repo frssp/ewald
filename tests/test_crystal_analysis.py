@@ -131,6 +131,7 @@ def test_grain_segmentation_matches_ovito(ptm_systems, name, tag):
 
 def test_grain_segmentation_colors_and_bonds(ptm_systems):
     d = apply(ptm_systems["sphere_fcc"].copy(), GrainSegmentation(output_bonds=True))
+    assert d.attributes["GrainSegmentation.choices"].startswith("merge threshold ")      # ewald.choices
     colors = d.tables["grains"]["Color"]
     grain = d["Grain"]
     np.testing.assert_allclose(d["Color"][grain > 0], colors[grain[grain > 0] - 1])

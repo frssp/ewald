@@ -201,6 +201,41 @@ def test_folded_cells_round_trip_as_jupyter_hidden_cells():
     assert "jupyter" not in doc["cells"][0]["metadata"]
     back = notebook_io.from_ipynb(doc)
     assert [c.collapsed for c in back.cells] == [False, True]
+    assert not any(c.outputs_hidden for c in back.cells)   # a folded cell hides its outputs as part of it
+
+
+def test_scrolled_and_hidden_outputs_round_trip_as_jupyter_metadata():
+    nb = Notebook.from_py("# %%\nx = 1\n\n# %%\ny = 2\n\n# %%\nz = 3\n")
+    nb.cells[0].scrolled, nb.cells[1].scrolled = True, False
+    nb.cells[2].outputs_hidden = True
+    doc = notebook_io.to_ipynb(nb)
+    meta = [c["metadata"] for c in doc["cells"]]
+    assert meta[0] == {"scrolled": True} and meta[1] == {"scrolled": False}
+    assert meta[2] == {"collapsed": True, "jupyter": {"outputs_hidden": True}}
+    back = notebook_io.from_ipynb(notebook_io.to_ipynb_text(nb))
+    assert [c.scrolled for c in back.cells] == [True, False, None]
+    assert [c.outputs_hidden for c in back.cells] == [False, False, True]
+
+
+def test_cell_metadata_from_jupyter_is_kept():
+    """What Jupyter or other tools keep in a cell's metadata survives a save here; "auto"
+    scrolling (Jupyter's default) is the length rule."""
+    doc = {"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": [
+        {"id": "a1", "cell_type": "code", "source": "x = 1", "outputs": [], "execution_count": None,
+         "metadata": {"tags": ["parameters"], "scrolled": "auto", "jupyter": {"outputs_hidden": True},
+                      "ewald": {"frames": "each", "other": 1}, "ExecuteTime": {"end_time": "x"}}},
+        {"id": "b2", "cell_type": "markdown", "source": "# T", "metadata": {"slideshow": {"slide_type": "slide"}}}]}
+    nb = notebook_io.from_ipynb(doc)
+    code, text = nb.cells
+    assert code.scrolled is None and code.outputs_hidden and code.frames == "each"
+    assert code.metadata == {"tags": ["parameters"], "ewald": {"other": 1}, "ExecuteTime": {"end_time": "x"}}
+    meta = notebook_io.to_ipynb(nb)["cells"]
+    assert meta[0]["metadata"] == {"tags": ["parameters"], "ewald": {"other": 1, "frames": "each"},
+                                   "ExecuteTime": {"end_time": "x"}, "collapsed": True,
+                                   "jupyter": {"outputs_hidden": True}}
+    assert meta[1]["metadata"] == {"slideshow": {"slide_type": "slide"}}
+    code.outputs_hidden = False
+    assert "jupyter" not in notebook_io.to_ipynb(nb)["cells"][0]["metadata"]
 
 
 def test_rich_outputs_round_trip_through_ipynb(tmp_path):

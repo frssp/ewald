@@ -1044,7 +1044,7 @@ def test_failed_cells_lists_errors():
 READ_ONLY_TOOLS = {"describe_frame", "describe_selection", "describe_trajectory", "event_details", "list_modifiers",
                    "show_pipeline", "set_frame", "evaluate_expression", "compute_rdf", "analyze_symmetry",
                    "compute_diffraction", "compute_msd", "check_run", "render_image", "get_view", "list_visuals",
-                   "list_overlays", "list_styles", "get_script", "python_api", "search_api", "list_cells", "read_cell"}
+                   "list_overlays", "list_styles", "get_script", "python_api", "search_api", "list_cells", "read_cell", "list_codes"}
 WORKFLOW_TOOLS = {"list_workflows", "describe_workflow"}   # read-only; offered with a workflow source (test_workflow.py)
 CELL_WRITING_TOOLS = set(tools_mod.CELL_WRITERS)
 CELL_EDITING_TOOLS = {"insert_cell", "edit_cell", "move_cell", "delete_cell", "run_cell"}

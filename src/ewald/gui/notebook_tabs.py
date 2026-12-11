@@ -4,7 +4,9 @@ notebook, ``+`` for a new one, right-click to rename, show in folder or close.
 The tab row (:attr:`NotebookTabs.row`) is a separate widget so that it can be the Notebook dock's
 title bar (``DockTitleBar.embed``): dragging the empty part of the row moves the panel like any
 other panel header, while tabs keep their own clicks and reordering. Double-clicking the empty part
-opens a new notebook, as in VS Code.
+opens a new notebook, as in VS Code. A cell dragged over a tab opens that tab after a moment, so
+it can be dropped among the cells there; dropped on the tab itself it goes to the end
+(:attr:`NotebookTabs.cellDropped`).
 """
 from __future__ import annotations
 
@@ -13,11 +15,68 @@ import os
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from . import header
+from .cell_widget import CELL_MIME
 from .palette import native_text
 
 
 class _TabBar(QtWidgets.QTabBar):
     newRequested = QtCore.Signal()
+    cellDropped = QtCore.Signal(int, str)   # tab index, id of the dragged cell
+    HOVER_MS = 400   # a cell held this long over a tab opens it
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.setAcceptDrops(True)
+        self._hover = -1
+        self._hover_timer = QtCore.QTimer(self, singleShot=True, interval=self.HOVER_MS)
+        self._hover_timer.timeout.connect(self._open_hovered)
+
+    # --- a cell dragged over the tabs
+    @staticmethod
+    def _cell_drag(event) -> bool:
+        return event.mimeData().hasFormat(CELL_MIME)
+
+    def dragEnterEvent(self, event):
+        if not self._cell_drag(event):
+            return super().dragEnterEvent(event)
+        event.acceptProposedAction()
+        self._hovered(event.position().toPoint())
+
+    def dragMoveEvent(self, event):
+        if not self._cell_drag(event):
+            return super().dragMoveEvent(event)
+        event.acceptProposedAction()
+        self._hovered(event.position().toPoint())
+
+    def dragLeaveEvent(self, event):
+        self._hover = -1
+        self._hover_timer.stop()
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event):
+        if not self._cell_drag(event):
+            return super().dropEvent(event)
+        self._hover, _ = -1, self._hover_timer.stop()
+        index = self.tabAt(event.position().toPoint())
+        if index < 0:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        cid = bytes(event.mimeData().data(CELL_MIME)).decode()
+        QtCore.QTimer.singleShot(0, self, lambda: self.cellDropped.emit(index, cid))  # not inside the drag
+
+    def _hovered(self, pos):
+        index = self.tabAt(pos)
+        if index == self._hover:
+            return
+        self._hover = index
+        self._hover_timer.stop()
+        if index >= 0 and index != self.currentIndex():
+            self._hover_timer.start()
+
+    def _open_hovered(self):
+        if 0 <= self._hover < self.count():
+            self.setCurrentIndex(self._hover)
 
     def tabSizeHint(self, index):
         size = super().tabSizeHint(index)
@@ -80,6 +139,7 @@ class NotebookTabs(QtWidgets.QWidget):
     newRequested = QtCore.Signal()
     renameRequested = QtCore.Signal(int)
     tabsChanged = QtCore.Signal()   # a tab was added, closed, renamed, moved or made current
+    cellDropped = QtCore.Signal(int, str)   # a cell (by id) dropped on the tab at index
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -114,6 +174,7 @@ class NotebookTabs(QtWidgets.QWidget):
         bar.tabCloseRequested.connect(self.tabCloseRequested.emit)
         bar.tabMoved.connect(self._moved)
         bar.newRequested.connect(self.newRequested.emit)
+        bar.cellDropped.connect(self.cellDropped.emit)
         bar.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         bar.customContextMenuRequested.connect(self._menu)
         bar.tabBarDoubleClicked.connect(lambda i: i >= 0 and self.renameRequested.emit(i))

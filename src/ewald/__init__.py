@@ -25,9 +25,9 @@ from .workflow_table import workflow_table
 
 
 
-def load(path, *args, **kwargs) -> Pipeline:
-    """:func:`import_file` under the short name notebooks use (``pipe = load("XDATCAR")``).
-    In a notebook a relative path is also looked up next to the notebook file and in the data
+def load(path, format=None, frames=None, **kwargs) -> Pipeline:
+    """:func:`import_file` under the short name notebooks use (``pipe = load("XDATCAR")``), with
+    the same arguments (``frames="::10"`` imports every tenth frame). In a notebook a relative path is also looked up next to the notebook file and in the data
     an ``.ewd`` notebook carries, so a shared notebook finds its files. A file that holds a table
     and no structure (a LAMMPS log, a CV file) raises an error that names :func:`load_table`."""
     from .io import IncompleteFileError
@@ -35,7 +35,7 @@ def load(path, *args, **kwargs) -> Pipeline:
 
     path = resolve_data_path(path)
     try:
-        return import_file(path, *args, **kwargs)
+        return import_file(path, format, frames=frames, **kwargs)
     except Exception as exc:
         if isinstance(exc, IncompleteFileError) or getattr(exc, "reader_keyword", None):
             # A run that is still writing the file, or a keyword its reader does not take
@@ -49,7 +49,7 @@ def load(path, *args, **kwargs) -> Pipeline:
         # the hint is only true when the file fails as a structure by itself. With format= or
         # reader options the failure may be theirs (a keyword ASE rejects, the wrong format):
         # a file that opens without them keeps the error of the call.
-        if (args or kwargs) and _reads_as_structure(path):
+        if (format is not None or frames is not None or kwargs) and _reads_as_structure(path):
             raise
         hint = _table_hint(path)
         if hint:

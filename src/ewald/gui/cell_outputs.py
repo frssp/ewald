@@ -57,6 +57,14 @@ class OutputArea(QtWidgets.QWidget):
         self.panels = []     # (PlotsPanel, show() arguments) of the live plots
         self.slots = []      # PlotSlot of each live plot
         self._widgets = []   # one per output, so a running cell's outputs update in place
+        self.cell = None     # the Cell whose ``scrolled`` / ``outputs_hidden`` this area shows and keeps
+
+    def bind(self, cell):
+        """Show and keep how ``cell``'s outputs are shown (scrolled, hidden: saved in .ipynb as
+        Jupyter's ``scrolled`` and ``collapsed``); call before :meth:`set_outputs`."""
+        self.cell = cell
+        self.scrolled = getattr(cell, "scrolled", None)
+        self.hidden = bool(getattr(cell, "outputs_hidden", False))
 
     def set_outputs(self, outputs):
         outputs = list(outputs)
@@ -190,6 +198,8 @@ class OutputArea(QtWidgets.QWidget):
 
     def set_scrolled(self, on):
         self.scrolled = on
+        if self.cell is not None:
+            self.cell.scrolled = None if on is None else bool(on)
         for w in self.texts():
             w.set_scrolled(on)
         self._update_rule()
@@ -200,6 +210,8 @@ class OutputArea(QtWidgets.QWidget):
 
     def set_hidden(self, on: bool):
         self.hidden = bool(on) and bool(self._widgets)
+        if self.cell is not None:
+            self.cell.outputs_hidden = self.hidden
         for w in self._widgets:
             w.setVisible(not self.hidden)
         self._update_rule()

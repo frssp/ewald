@@ -133,6 +133,8 @@ def modifier_to_dict(m) -> dict:
             raise TypeError(f"source of Python function {m.name!r} is not available ({exc}); "
                             "use a PythonScript modifier to keep code in sessions") from exc
         out.update(function=m.function.__name__, source=src, parameters=encode(m.params))
+        if m.output is not None:   # the names its results go under (D106)
+            out["output"] = m.output
         return out
     params = dict(m.parameters())
     if hasattr(m, "params") and isinstance(m.params, dict):  # **kwargs passed through (PythonScript)
@@ -175,6 +177,9 @@ def modifier_from_dict(entry: dict, allow_code: bool = False):
     name = entry["type"]
     if name == "PythonModifier":
         params = decode(entry.get("parameters", {}), allow_code)
+        output = entry.get("output")
+        if output is not None:
+            params["output"] = str(output)
         if allow_code:
             ns = {"np": np, "__name__": "ewald_session"}
             exec(compile(entry["source"], f"<session:{entry['function']}>", "exec"), ns)
@@ -273,6 +278,8 @@ def source_to_dict(source, base_dir: str) -> dict:
                "kwargs": encode(source.kwargs)}
         if source.join != "timestep":
             out["join"] = source.join
+        if getattr(source, "frames", None) is not None:
+            out["frames"] = source.frames
         if source.thermo_arg != "auto":  # explicit log.lammps/OSZICAR files, or None
             arg = source.thermo_arg
             out["thermo"] = arg if arg is None or isinstance(arg, str) else [str(a) for a in arg] \
@@ -308,7 +315,7 @@ def source_from_dict(entry: dict, base_dir: str):
     from .io import remote
 
     options = dict(thermo=entry.get("thermo", "auto"), join=entry.get("join", "timestep"),
-                   **decode(entry.get("kwargs", {})))
+                   frames=entry.get("frames"), **decode(entry.get("kwargs", {})))
     if isinstance(path, list):  # several files: each next to the session, else where it was
         rel = entry.get("relative_path") or [None] * len(path)
         files = [os.path.normpath(os.path.join(base_dir, r)) if r and _exists(os.path.normpath(os.path.join(base_dir, r)))

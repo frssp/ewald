@@ -15,7 +15,10 @@ that (decision D104).
 - the constructor of every modifier in `ewald.modifiers.__all__`;
 - everything in `ewald.plugin_api`, the surface plugins import from;
 - the keywords of `render()`, the settings of the 3D view (`View.bonds = 'auto'`) and the
-  options of `ewald.display.options`.
+  options of `ewald.display.options`;
+- the names of the core options `settings.json` keeps (`settings['viewport.backend']`), without
+  their defaults, which differ between platforms: a renamed or removed option leaves users'
+  settings behind, so it is named in CHANGELOG.md like a removed parameter.
 
 Signatures are written without type annotations, and a default that is not a plain value is
 written as its type (`<factory>`, `<ndarray>`), so the text is the same on every Python

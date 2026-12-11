@@ -58,7 +58,7 @@ from ._tls import ssl_context
 from .trust import sha256, verify_sha256
 
 KINDS = ("modifier", "reader", "writer", "visual", "overlay", "colormap", "theme", "tool", "ui_theme", "ai_provider",
-         "settings_page", "panel", "menu_item", "workflow_source", "simulation_code")
+         "settings_page", "panel", "menu_item", "workflow_source", "simulation_code", "table_reader")
 _DECORATORS = {k: k for k in KINDS} | {f"register_{k}": k for k in KINDS} | {"claude_tool": "tool", "ai_tool": "tool"}
 DEFAULT_CATALOG = "https://raw.githubusercontent.com/frssp/ewald-plugins/main/index.json"
 TOKEN_HOSTS = ("raw.githubusercontent.com", "api.github.com")

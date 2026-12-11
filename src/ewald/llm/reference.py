@@ -162,13 +162,16 @@ check_run, run_info, arrhenius, bond_angles, cna, ptm, voronoi, clusters, sensit
 
 - load cell: `pipe = load("XDATCAR")`.
 - a file without a structure (`log.lammps`, OSZICAR, a CV or energy log, a text table of runs): `t = load_table(path)`,
-  a Table to plot with `show(t, y="Temp")` or read as `t["Temp"]`; `load()` refuses it and names `load_table`.
+  a Table to plot with `show(t, y="Temp")` or read as `t["Temp"]`; `load()` refuses it and names `load_table`. A thermo
+  log gets a `Time` column (ps, from the input files' time step) as x. Equilibration of such a log is `c = check_run(t)`
+  (no hand-written test): `c.equilibrated_from_time` (ps), `c.mean("Temperature")`/`c.std(...)` over the equilibrated
+  part, and `show(t, y="Temperature", mark={"equilibrated": c.equilibrated_from_time})` marks it.
 - step cell: exactly one `pipe.add(CoordinationAnalysis(cutoff=3.0))` with literal arguments (the GUI shows a form for
   it and edits the call); several steps are several cells. A Python step is a cell headed `# %% name [each frame]`
   (body sees `frame`, `data`) or `[all frames]` (`frames`, `data`), or a function under
   `@pipe.add` and `@each_frame` / `@all_frames` (also runs as a plain script).
 - view cell: exactly one `view(pipe, ...)` call (the 3D view, see below) or one `show(...)` call (a plot).
-- `show(pipe, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None)` plots any
+- `show(pipe, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None)` plots any
   `data.tables` key (`"coordination-rdf"`, `"structure-factor"`, `"diffraction"`, `"msd"`, `"DOS"`, `"Bands"`, `"Steps"`
   (thermo), ...; `y=` one column) or a histogram of a particle property (`histogram="Coordination"`). In the GUI it is a
   live plot linked to the 3D view; `panel=True`/`False` puts it in the Plots panel or under the cell. `xlim`/`ylim` set
@@ -204,7 +207,9 @@ check_run, run_info, arrhenius, bond_angles, cna, ptm, voronoi, clusters, sensit
 (md/relax/static/neb/phonon), `.ensemble`, `.temperature` (start, end), `.timestep` (fs), `.time_per_frame` (ps),
 `.notes` (what was assumed). `msd(pipe)`/`vacf(pipe)` use that `time_per_frame` unless given. `check_run(pipe)` lists
 findings (SCF hitting NELM, relaxation not converged, `.equilibrated` first equilibrated frame, temperature vs target,
-energy drift, LAMMPS warnings/errors, close contacts); `.ok`, `.to_dict()`. Several runs:
+energy drift, LAMMPS warnings/errors, close contacts); `.ok`, `.to_dict()`, `.equilibrated_from_time` (ps),
+`.mean(column)`/`.std(column)` of the thermo table over the equilibrated part; it also takes a `load_table` table or
+an OSZICAR/log.lammps path. `show(..., mark=x or {label: x})` draws dashed lines at x values a cell found. Several runs:
 `runs = load_runs("T*/XDATCAR", label=r"T(\\d+)")` (sorted by the label's number); `runs.pipe`, `runs["600"].pipe`,
 `runs.add(m)` (a copy per run); every verb takes `runs` and returns `RunTables` `{label: Table}` (`.plot()`,
 `.attribute(name)`); `msd(pipe, by_axis=True)` adds the MSD along x, y, z (`"MSD Li z"`) and 1D coefficients
@@ -214,7 +219,9 @@ from each run's thermostat (`attribute="MeanSquaredDisplacement.diffusion_coeffi
 A study over several runs (D(T), Ea, a comparison): `check_run` every run first and trim (`msd(pipe, start=check.equilibrated)`)
 or leave out the runs it flags, saying which and why; runs of different length fit the same time window only with
 `fit_time=(t0, t1)` (`fit_range` is a fraction of each run's lags; `.fit_start`/`.fit_end` say what was fitted);
-`sensitivity(pipe, step, "fit_time", [(1, 5), (2, 8)], attribute)` shows how much a result moves with a choice; take temperatures from the input files and say where a folder
+`sensitivity(pipe, step, "fit_time", [(1, 5), (2, 8)], attribute)` shows how much a result moves with a choice;
+steps record what they chose themselves (fit window, time per frame and where it came from, site definition, charges,
+an "auto" method) as the text attribute `"<Step>.choices"`, `table.choices` for a verb's table: quote it; take temperatures from the input files and say where a folder
 name disagrees; finish with a cell that prints every number the answer quotes.
 Workflows (a folder of calculations, `aiida:...`): `workflow_table(path, ...)` (`from ewald import workflow_table`)
 is a row per step and a column per number (energy, energy/atom, barrier, gap, max force, atoms, ...); several paths

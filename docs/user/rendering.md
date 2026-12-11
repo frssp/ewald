@@ -120,7 +120,13 @@ color.
 joints, the same solid tubes in the viewport, the OpenGL 1.x viewport, the ray tracer and SVG/PDF.
 `trajectory_radius` is their radius in Angstrom (default 0.08). With the default
 `trajectory_style="line"` it only sets the tube radius of ray-traced lines (default: as wide as
-the line in the other renderers).
+the line in the other renderers). Nearly straight runs of steps are drawn as one cylinder while
+every point stays within a fifth of the radius of it, so smooth paths of fine time steps need a
+small part of the cylinders and look the same (200k steps of 50 atoms became under 4k tubes).
+Wrapped paths (`GenerateTrajectoryLines(unwrapped=False)`) are cut at the cell faces, as in OVITO:
+a step that leaves the cell ends at the face it leaves through (a flat end on a tube) and goes on
+from the opposite face. SVG/PDF paint the tubes and lines in short pieces, each at its own depth,
+so a path that runs behind an atom goes under it.
 
 ```python
 view(pipe, trajectory_style="tube", trajectory_radius=0.1, trajectory_color_by="Time")
@@ -139,7 +145,8 @@ property: structure identification (`CommonNeighborAnalysis`, `PolyhedralTemplat
 `IdentifyDiamond`, `AcklandJones`, ... with `color_by_type=True`, the default) gives each structure
 type OVITO's color, `ColorCoding` maps a property through a color map, `paint` and `AssignColor`
 color where a condition holds, and `ClusterAnalysis`/`GrainSegmentation` give each cluster or
-grain a color. Each of them records its rule, which `ewald.color_rule` reads back:
+grain a color. Each of them records its rule in `data.color_rule` (apart from
+`data.attributes`, which hold results), and `ewald.color_rule` reads it back:
 
 ```python
 from ewald import color_rule
@@ -213,7 +220,9 @@ pipe.render("fig.png", renderer="raytrace", light=[0, 0, 1])     # head-on, one 
 
 Polyhedra, isosurfaces and grid slices are `data.surfaces` meshes made by a step
 (`CoordinationPolyhedra` makes `coordination-polyhedra`, `CreateIsosurface` its `identifier` and
-`identifier + "-"`). The view restyles them by that name without editing the step:
+`identifier + "-"`). A grid slice keeps the exact colors of its color map in every renderer: it is
+unlit (`SurfaceMesh.lit`), with no light, shadow or ambient occlusion in the ray tracer either. The
+view restyles them by that name without editing the step:
 
 ```python
 pipe.view.surface("coordination-polyhedra", color="teal", transparency=0.5, edges=False)
@@ -501,7 +510,9 @@ The extension picks the format: `.gif`, `.mp4` (H.264), `.avi` (Motion JPEG, pla
 PowerPoint), `.mov`, `.webm`, or `.png`/`.jpg`/`.tif` for a numbered image sequence
 (`frames.png` writes `frames_0000.png`, ...; `frame_%03d.png` also works). GIF and image
 sequences need nothing extra; video formats use the ffmpeg binary that
-imageio-ffmpeg (`pip install 'ewald[movie]'`, part of `[all]` and the standalone apps) brings, or one on your PATH. `progress=lambda i, n: ...` is called after
+imageio-ffmpeg (`pip install 'ewald[movie]'`, part of `[all]`) brings, or one on your PATH. The
+standalone Windows app installs it when asked (`ewald.exe movie --install`, Preferences › Compute ›
+Optional components, or the offer in File › Export › Movie). `progress=lambda i, n: ...` is called after
 each frame and stops early when it returns `False`. From the shell:
 
 ```bash

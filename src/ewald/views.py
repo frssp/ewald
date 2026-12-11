@@ -422,7 +422,8 @@ def _limit(ax, xlim, ylim):
 
 def show(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None,
          frame: int | list = 0, bins: int = 50, xlim: tuple | None = None, ylim: tuple | None = None,
-         layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None):
+         layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None,
+         mark=None):
     """Show ``source`` (a Pipeline or a DataCollection) at ``frame``.
 
     ``show(pipe)`` alone (a Pipeline or DataCollection; a table still plots) is a picture of the structure, drawn with the pipeline's view settings (a
@@ -455,7 +456,11 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     filled contours with a color bar; ``histogram="Cluster size"`` the histogram of a column;
     ``y=[...]`` and ``layout`` pick and arrange columns as for a table. ``title`` puts a title over
     the figure (the GUI's live plot of a pipeline table keeps its own). In the GUI these are live
-    plots too (zoom written back), not linked to the 3D view."""
+    plots too (zoom written back), not linked to the 3D view.
+
+    ``mark`` draws dashed vertical lines at x values a cell found: a number, a list, or
+    ``{label: x}`` (``mark={"equilibrated": check.equilibrated_from_time}``); the GUI's live plot of
+    a pipeline table has no marks, so such a plot stays a fixed figure there."""
     own = source is not None and not _is_structure(source)
     source = as_table(source)
     comparison = is_comparison({"frame": frame, "y": y, "layout": layout})
@@ -473,7 +478,7 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     if comparison:
         name, xname, series = compare_data(source, table, y, histogram, frame, bins)
         drawing = Drawing("compare", name, (xname, series), layout=layout or "overlay",
-                          frames=isinstance(frame, (list, tuple)) and len(frame) > 1, title=title)
+                          frames=isinstance(frame, (list, tuple)) and len(frame) > 1, title=title, mark=mark)
         with plotstyle.context():
             w, h = plotstyle.figsize()
             n = len(series)
@@ -483,18 +488,22 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
                 _limit(ax, xlim, ylim)
     else:
         name, columns = view_data(source, table, y, histogram, frame, bins)
-        drawing = Drawing("plot", name, columns, histogram=histogram, title=title) if own else None
+        drawing = Drawing("plot", name, columns, histogram=histogram, title=title, mark=mark) if own else None
         with plotstyle.context():
             fig = plt.figure(figsize=plotstyle.figsize(), layout="constrained")
             ax, = drawing.draw(fig) if drawing else [fig.add_subplot()]
             if drawing is None:
                 _draw(ax, name, columns, histogram, own=own)
+                _draw_marks(ax, mark)
                 if title:
                     ax.set_title(title)
             _limit(ax, xlim, ylim)
     # what was asked, for the GUI: a show() of the notebook's pipeline is a live plot there, and
     # so are a comparison and a cell's own numbers, drawn again from ``drawing`` (fixed numbers)
-    fig._ewald_view = (source, {k: v for k, v in args.items() if v is not None})
+    if drawing is None and _marks(mark):   # the live plot of a pipeline table has no marks: keep the picture
+        fig._ewald_view = (None, None)
+    else:
+        fig._ewald_view = (source, {k: v for k, v in args.items() if v is not None})
     fig._ewald_drawing = drawing
     if save is not None:
         plotstyle.save(fig, save)
@@ -510,26 +519,60 @@ class Drawing:
     :func:`view_data`). Kept with the cell's output while the notebook is open, not in files."""
 
     def __init__(self, kind: str, name: str, data, layout: str = "overlay", frames: bool = False,
-                 histogram: str | None = None, title: str | None = None):
+                 histogram: str | None = None, title: str | None = None, mark=None):
         self.kind, self.name, self.data = kind, name, data
         self.layout, self.frames, self.histogram, self.title = layout, frames, histogram, title
+        self.mark = mark   # show(mark=...): dashed lines at x values
 
     def draw(self, fig) -> list:
         """Draw into ``fig`` (in the active plot style); returns its axes, the first one on top."""
         if self.kind == "compare":
             xname, series = self.data
             axes = _draw_compare(fig, xname, series, self.layout, self.frames)
+            for ax in axes:
+                _draw_marks(ax, self.mark)
             if self.title:
                 fig.suptitle(self.title)
             return axes
         ax = fig.add_subplot()
         _draw(ax, self.name, self.data, self.histogram, own=True)
+        _draw_marks(ax, self.mark)
         if self.title:
             ax.set_title(self.title)
         return [ax]
 
     def __repr__(self):
         return f"<Drawing {self.kind} {self.name!r}>"
+
+
+def _marks(mark) -> list:
+    """``[(label or None, x)]`` from ``show(mark=...)``: a number, a list of numbers or ``{label: x}``;
+    None values (a check that found nothing) are left out."""
+    if mark is None:
+        return []
+    if isinstance(mark, dict):
+        items = list(mark.items())
+    elif isinstance(mark, (list, tuple, np.ndarray)):
+        items = [(None, v) for v in mark]
+    else:
+        items = [(None, mark)]
+    out = []
+    for label, x in items:
+        if x is None:
+            continue
+        try:
+            out.append((None if label is None else str(label), float(x)))
+        except (TypeError, ValueError):
+            raise TypeError(f"mark= takes numbers (x values) or {{label: x}}, not {x!r}") from None
+    return out
+
+
+def _draw_marks(ax, mark):
+    items = _marks(mark)
+    for label, x in items:
+        ax.axvline(x, color="0.35", linestyle="--", linewidth=0.9, label=label, zorder=1)
+    if any(label for label, _ in items):
+        ax.legend()
 
 
 # ------------------------------------------------------------------ comparison plots

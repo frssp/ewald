@@ -1,5 +1,9 @@
 """Example simulation code plugin: Quantum ESPRESSO (pw.x) next to the built-in VASP and LAMMPS.
 
+A short teaching example. The maintained plugin is ``ewald-qe`` in frssp/ewald-plugins (Plugins
+side bar: "Quantum ESPRESSO"), which also detects outputs by content, checks runs and reads the
+energies of every ionic step; install one or the other, both register the code ``qe``.
+
 Copy this file into ewald's plugin folder (``ewald plugins`` prints where it is). Then
 Preferences › Codes lists Quantum ESPRESSO, ``run_info("md/pw.out")`` reads the run's
 ``pw.in`` (kind, ensemble, time step, temperature), and folders holding a pw.x run show up as
