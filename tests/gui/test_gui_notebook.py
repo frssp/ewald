@@ -765,6 +765,15 @@ def test_cells_drag_into_another_notebook_tab(app, monkeypatch):
     from ewald.gui.app import MainWindow
     from ewald.gui.cell_widget import CELL_MIME
 
+    def wait_for(done, ms):
+        """Process events until ``done()`` (a busy machine runs the timers late)."""
+        import time
+
+        end = time.monotonic() + ms / 1000
+        while not done() and time.monotonic() < end:
+            QtTest.QTest.qWait(10)
+        return done()
+
     w = MainWindow()
     w.panel.new_notebook()
     w.resize(1200, 700)
@@ -794,15 +803,15 @@ def test_cells_drag_into_another_notebook_tab(app, monkeypatch):
     enter = QtGui.QDragEnterEvent(at.toPoint(), QtCore.Qt.MoveAction, mime, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier)
     QtWidgets.QApplication.sendEvent(bar, enter)
     assert enter.isAccepted()
-    QtTest.QTest.qWait(30)
-    assert w.panel.tabs.currentWidget() is first          # held over the tab: it opened
+    # held over the tab: it opens (wait for it rather than a fixed time: a busy machine is slow)
+    assert wait_for(lambda: w.panel.tabs.currentWidget() is first, 3000)
     w.panel.tabs.setCurrentWidget(second)
 
     before = len(second.notebook.cells)                   # dropped among the cells of the other notebook
     drop = QtGui.QDropEvent(QtCore.QPointF(20, 1), QtCore.Qt.MoveAction, mime, QtCore.Qt.LeftButton,
                             QtCore.Qt.NoModifier)
     assert second.drag.eventFilter(second.container, drop)
-    app.processEvents()
+    assert wait_for(lambda: len(second.notebook.cells) == before + 2, 3000)   # after the drop event
     dst = second.notebook
     assert [c.source for c in dst.cells[:2]] == moved and len(dst.cells) == before + 2
     assert [c.source for c in src.cells] == [x for x in start if x not in moved]
@@ -819,9 +828,9 @@ def test_cells_drag_into_another_notebook_tab(app, monkeypatch):
     at = QtCore.QPointF(bar.tabRect(1).center())
     QtWidgets.QApplication.sendEvent(bar, QtGui.QDropEvent(at, QtCore.Qt.MoveAction, one, QtCore.Qt.LeftButton,
                                                            QtCore.Qt.NoModifier))
-    QtTest.QTest.qWait(20)
+    assert wait_for(lambda: second.notebook.cells[-1].source == "a0 = 0", 3000)
     app.processEvents()
-    assert second.notebook.cells[-1].source == "a0 = 0" and len(first.notebook.cells) == len(start) - 1
+    assert len(first.notebook.cells) == len(start) - 1
     assert not w.panel.move_cells_between(second.notebook.cells[-1].id, second)   # same notebook: the drop moves it
     w.close()
 
