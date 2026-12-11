@@ -8,18 +8,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## In progress
 
-- Ask AI's own matplotlib and tool errors (follow-up of the 2026-10-29 probe): `show()` draws
-  numbers a cell computed (dicts, DataFrames, error bars, named rows, 2D contours, histograms of a
-  column), the prompt and reference say so, eval tasks `plot-own-errorbars` and `plot-own-map`
-  check it, a failed tool is marked in the chat and a Python name called as a tool is pointed to a
-  cell. The 28 probe prompts again with Sonnet 5.5 (2026-12-06): 28/28 passed, 0 tasks with own
-  matplotlib cells (4 on 2026-10-29), $2.77 against $3.69; the 9 tool errors were cells the model
-  fixed itself (the Python-name hint fired twice and worked). Seen there: `cna`/`ptm`/`voronoi`
-  are verbs the notebook's imports leave out (NameError), `hide(...)` passed to `pipe.add`,
-  `ParticleType` for "Particle Type" in Python, `ParticleIndex` in an expression. Left: the
-  research tasks and Opus with a live model; plots of a cell's numbers are fixed pictures in the
-  GUI, not live plots (no zoom write-back or linking).
-
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases
@@ -47,18 +35,22 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   hysteresis, because the reference cut the paragraph that explains it) and plugin functions
   marked `@api_function`. The steps and functions that match a question's words go into the
   question itself (`llm.related_steps`). The `research` eval category (long Korean requests, graded per subtask, with the reported analysis
-  choices and the code lines the model wrote) has five tasks; more should come from the
-  owner's own requests. With permission to run cells Ask AI works as a coding agent (few tools,
+  choices and the code lines the model wrote) is described below. With permission to run cells Ask AI works as a coding agent (few tools,
   reference searched; A/B on 15 research tasks 15/15 vs 13/15, full suite 65/69 vs 66/69 at 16%
   less cost, D85), and the OVITO habits seen in its cell errors read the same numbers (#118).
-  Next (review against related work, 2026-10-29): more steps could record the choices they make,
-  as the MSD records its fit window. Analysis metadata (temperature, time step) typed into several
-  cells, planned as variables at the top of the notebook, turned out rare in the coding-agent
-  notebooks (1 of 15 research runs), so nothing changed for it. Files without a structure open with
-  `load_table` (Sonnet used it in both `research-oszicar` runs, but then wrote its own
-  equilibration test and matplotlib figure, 25-34 lines, instead of `check_run` and `show(t, ...)`; a
-  time column in thermo tables may help); table readers from plugins (a `@table_reader` kind) are
-  still open. `StructureFactor` (direct) now goes through the atoms in
+  Analysis metadata (temperature, time step) typed into several cells, planned as variables at the
+  top of the notebook, turned out rare in the coding-agent notebooks (1 of 15 research runs), so
+  nothing changed for it. Since 2026-12-11 steps record the choices they make themselves
+  (`"<Step>.choices"`, `Table.choices`: fit windows, where a time per frame came from, site and
+  hop definitions, guessed charges, `"auto"` methods), thermo tables from `load_table` have a
+  `Time` column and go into `check_run` (`equilibrated_from_time`, `mean`), `show(mark=)` marks
+  x values, and plugins add table formats with `@table_reader`. Sonnet on `research-oszicar`:
+  90 hand-written lines and 2 tool errors before, 27 and none after (3 runs each). The
+  `research` category has eight tasks (series checked from OSZICARs, Li conductivity with its
+  charges and volume, carbon ring statistics added): Opus 8/8, Sonnet 15/16 (one conductivity run
+  without a figure). Open: more tasks from the owner's own requests; steps whose choices are not
+  recorded yet (CreateBonds' cutoffs by mode, CoordinationAnalysis, Voronoi, the PTM/CNA
+  thresholds). `StructureFactor` (direct) now goes through the atoms in
   chunks and sums only the part of each reciprocal plane inside `q_max` (100k atoms, x-ray,
   q_max 10 in the container: 96 s and 3.0 GB, now 67 s and 1.9 GB); the |g| grid, the amplitudes
   and the x-ray weight grids are still whole (about 0.8 GB there).
@@ -76,10 +68,12 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   (primitive cell, supercell, symmetry) with `to_pymatgen()`/`to_ase()` inside `@pipe.add` steps,
   add eval tasks that check such cells stay reproducible steps, and lead the README with "a pipeline
   you mix with ASE and pymatgen" rather than OVITO compatibility.
-- Comparison plots in the GUI's Plots panel (D82): `show(..., frame=[...], y=[...], layout=...)`
-  draws several frames or columns, but in the GUI it stays a fixed image under the cell. Drawing
-  it as a live plot there (zoom written back into the cell, a range selecting atoms in the frames
-  it shows) needs the panel to hold several series and panels.
+- Left from the 2026-12-11 Ask AI probe ([results](developer/ai-eval.md#2026-12-11-the-researcher-probes-again-opus-and-sonnet)):
+  Opus and Sonnet called `add_modifier`, which the coding agent is not offered, with made-up
+  arguments (seven times; `Toolset.call` runs built-in tools by name because plugin tools call
+  them so): telling the model's calls from a plugin's would let the first get the "write a cell"
+  hint. Single cases the models fixed themselves: `show(..., columns=[...])`,
+  `data.particles.types`/`.bonds`, `Table.to_dataframe()`, `ParticleIdentifier` in Python.
 - Left from the 2026-10-29 Ask AI probe: no primitive/standardized cell step (both models wrote a
   spglib Python step; structure editing is deferred).
 - Grid slice contour map: the section is sampled on a (u, v) mesh, so the edge of an oblique cell
@@ -92,13 +86,16 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   without tests or an index entry; not planned until the owner asks. Open for it: 3-10/pi helices
   and bulges, ligands and nucleic acids, picking a residue on the cartoon, and a lighter vector
   output (a 214-residue cartoon is a 9.7 MB SVG).
-- Simulation codes (`ewald.codes`, Preferences › Codes): only VASP and LAMMPS are built in and the
-  Quantum ESPRESSO entry is an example plugin; CP2K, GPAW, Gaussian and QE as real first-party
-  plugins are open. NEB and phonopy folders are still recognized outside the registry
-  (`workflow_folder._neb_step`, `_phonopy_step`), `read_thermo` falls back to trying the LAMMPS log
-  and OSZICAR parsers, the GUI's open filter groups formats by reader category rather than by
-  code, the Codes page cannot switch a built-in code off (the Plugins side bar does), and no AI
-  tool lists the codes yet.
+- Simulation codes (`ewald.codes`, Preferences › Codes): the first-party `qe`, `cp2k`, `gpaw` and
+  `gaussian` plugins (frssp/ewald-plugins) are tested on synthetic files only; check them against
+  real outputs (pw.x 7.x MD and vc-relax, CP2K 2024 MD with `.ener`, GPAW 24 relax with an ASE MD
+  log, Gaussian 16 opt freq and a failed job). ABINIT, ORCA, NWChem, SIESTA and FHI-aims have no
+  code entry. The GUI's open filter groups formats by reader category rather than by code. QE
+  MD output and CP2K `.ener` are not joined to ASE-read pw.x frames (`Timestep` is the frame index
+  there), only CP2K `-pos-1.xyz` frames carry the MD step.
+- Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
+  Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
+  keep metadata), and so is a hidden output (Jupyter's `collapsed`).
 - Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
   (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
   takes its units from its column names, not from `data.units`; the GUI's File › Open has no
@@ -106,23 +103,19 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
   beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning; the
   attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,
-  `SelectExpression.`); a Python step saved in a session does not keep `output=`; the warning
-  is checked only on the frame being shown, not inside trajectory-wide sweeps.
-- Unit labels, left after D105: `run_info` does not read a dump's own `ITEM: UNITS` or `ITEM:
-  TIME`, so `time_per_frame` from a `real` run's log is taken as ps; `lj` time (tau) is never
-  used; VACF from a velocity property mixes the property's units with ps, and vaspout.h5
-  velocities (Å/fs) make that D 1e3 off; thermo and NEB energies are labeled eV whatever the
-  style, as is the energy-drift check of `check_run`; covalent-radius bonds and `check_run`
-  distances assume Å for non-Å styles; H5MD and MDAnalysis writers invent times; text output
-  (`[Time]` labels, `describe`) does not carry units yet; the kernel bridge and
-  `TimeAveraging`/`@all_frames` tables drop `data.units` and Table metadata; the
-  trajectory-lines "Time" column is a step count.
+  `SelectExpression.`, OVITO's names); the warning is checked only on the frame being shown,
+  not inside trajectory-wide sweeps.
+- Unit labels, left after D105: a LAMMPS NEB (`lammps-neb`) gets no unit style from its logs,
+  so its energies are labeled eV; covalent-radius bonds and `check_run` distances assume Å for
+  non-Å styles; H5MD and MDAnalysis writers invent times; text output (`[Time]` labels,
+  `describe`) does not carry units yet; the trajectory-lines "Time" column is a step count;
+  the conductivity (S/cm) of `IonicConductivity` has no meaning in lj units and is not
+  flagged; extxyz velocities written by other tools than ASE are taken as ASE's Å/fs.
 - API stability, left after D104: old names that still work (`XxxModifier`, `Modifier.ALIASES`)
   give no DeprecationWarning (decide at the 1.0 cleanup); the snapshot does not hold the names a
-  step writes into a frame, `settings.json` option names or the public attributes of classes
-  outside `ewald.__all__` and `ewald.plugin_api`; `ewald.load` shows as `(path, *args, **kwargs)`
-  because it is a wrapper; whether the snapshot text is identical on Windows, macOS and Python
-  3.10-3.13 is checked only when CI runs there.
+  step writes into a frame, the options plugins add to `settings.json` or the public attributes
+  of classes outside `ewald.__all__` and `ewald.plugin_api`; whether the snapshot text is
+  identical on Windows, macOS and Python 3.10-3.13 is checked only when CI runs there.
 - `data.with_structure`, left after D103: a `to_ase()` round trip does not carry text
   properties or types that are no element symbols when the atom count changes (ASE has no place
   for them), so they are dropped with the warning; surfaces (polyhedra) are kept as they were
@@ -183,8 +176,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   list says nothing yet about other step kinds (a phonon step, NEB images, a MD run vs a relaxation)
   beyond frames and the electronic structure.
 - Workflow folders (`ewald/workflow_folder.py`, docs/user/workflows.md): a killed VASP or LAMMPS
-  step shows as running (no mtime or queue check); Quantum ESPRESSO, CP2K, ABINIT folders are not
-  recognized; no "remove from list" in the Workflows side bar; a large tree on an SSH host is
+  step shows as running (no mtime or queue check); ABINIT folders are not recognized (QE, CP2K,
+  GPAW and Gaussian come with their plugins); no "remove from list" in the Workflows side bar; a
+  large tree on an SSH host is
   listed one folder at a time (no `find` in one round trip); `load_runs` over the steps of a
   workflow (several MD temperatures as one `Runs`).
 
@@ -553,7 +547,7 @@ Runs (`ewald/runinfo.py`, `ewald/runs.py`; manual page docs/user/runs.md)
   its configurations by frame or by ionic step; both are handled, only the first is tested),
   MDALGO 3 NPT, real LAMMPS logs with `variable`-substituted commands, `include` files and several
   `run`s with different fixes (the last thermostat wins now), and `thermo_modify line yaml`.
-- Quantum ESPRESSO, CP2K and ABINIT inputs (`run_info` knows VASP and LAMMPS only).
+- ABINIT inputs (`run_info` knows VASP and LAMMPS, and QE, CP2K, GPAW and Gaussian with their plugins).
 - Use `check.equilibrated` as the default `start=` of MSD, time averaging and the transport
   modifiers (now the user passes it); the transport modifiers still default
   `time_per_frame` to 0 (frames) instead of the run's value.
@@ -863,7 +857,8 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   polling; resume a growing vasprun.xml from its last step instead of indexing it again.
 - P2: Unfinished calculations, rest: a persistent "running" badge on the timeline (the note is a
   status-bar message and a log line now); the GUI's AI chat and `ewald ask` could mention
-  `reader.incomplete`; QE, CP2K, ABINIT outputs go through ASE, which fails on a cut file.
+  `reader.incomplete`; QE, CP2K, ABINIT outputs go through ASE, which fails on a cut file (the
+  code plugins' `check_run` says a run has not finished, but the frames still fail to open).
 - P2: More HDF5 output: Quantum ESPRESSO `charge-density.hdf5` (G-space, needs an FFT to the
   real-space grid), ABINIT netCDF-4 `*_HIST.nc` trajectories and `*_DEN.nc` densities, VASP
   `vaspout.h5` `/results/partial_charges` (PARCHG).

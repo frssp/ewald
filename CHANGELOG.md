@@ -12,6 +12,52 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 - `GridSlice` also writes its section as a 2D table (`data.tables["slice"]`: `u`, `v` in Å and the
   values, NaN outside the cell), so `show(pipe, table="slice")` draws a contour map with equal axes.
+- In the GUI, `show()` of numbers a cell computed (a dict, a DataFrame) and comparisons
+  (`frame=[...]`, `y=[...]`, `layout=`) are live plots instead of pictures: wheel and drag zoom,
+  the range goes into the `show` call, `panel=True` puts them in the Plots panel, and a range on a
+  comparison of a linked table or histogram selects atoms of the 3D view's frame. Opened from a
+  file they are the saved picture until the cell runs again.
+- New notebooks import `bond_angles`, `cna`, `ptm`, `voronoi` and `clusters` with the other
+  analysis verbs (Ask AI's cells called `cna(...)` and failed with a NameError).
+- `load_table` on a LAMMPS log or OSZICAR puts a `Time` column (ps, from the input files' MD time
+  step) in front and labels temperatures (K) and OSZICAR energies (eV). `check_run` takes such a
+  table or the file's path, and every `RunCheck` has `equilibrated_from_time` (ps),
+  `equilibrated_step`, `mean(column)` and `std(column)` over the equilibrated part.
+  `show(..., mark=x or {label: x})` draws dashed lines at x values. Ask AI's research request on
+  an OSZICAR went from 90 hand-written lines (its own equilibration test) to 27.
+- Steps record the analysis choices they make themselves as the text attribute `"<Step>.choices"`
+  (`ewald.choices`; `Table.choices` for a verb's table): MSD's fit window and where its time
+  per frame came from, VACF's velocity source and averaging window, IonicConductivity's charges
+  (given, a property or guessed oxidation states) and fit window, SiteHopping's site and hop
+  definitions, StructureFactor's `"auto"` method, CreateIsosurface's automatic level and
+  GrainSegmentation's automatic merge threshold. Ask AI is told to quote them.
+- `@table_reader` plugins (`ewald.plugin_api.table_reader`, entry point group
+  `ewald.table_readers`): readers of files that hold a table, which `load_table` tries first;
+  example `examples/plugins/ipi_properties.py` (i-PI's properties output).
+- `ewald eval --category research` has three more tasks: a series checked from its OSZICARs
+  alone, Li6PS5Cl Nernst-Einstein and collective conductivity with the charges, volume and fit
+  window used, and ring statistics of amorphous carbon.
+- The API snapshot (`python -m ewald api --signatures`, D104) lists the names of the core
+  `settings.json` options (`settings['viewport.backend']`), so renaming or removing one has to
+  be named here like a removed parameter. A Python step's `output=` is kept in sessions.
+- Simulation codes: first-party plugins for Quantum ESPRESSO, CP2K, GPAW and Gaussian
+  (frssp/ewald-plugins `ewald-qe`, `ewald-cp2k`, `ewald-gpaw`, `ewald-gaussian`; Plugins side bar):
+  run info from their inputs, `check_run` findings, Workflows side bar steps and `load_table` of
+  the energies per step. phonopy is a built-in code (folders recognized through the registry, tried
+  before VASP), VASP and LAMMPS NEB folders come from those codes' `workflow_step`.
+  Preferences › Codes switches any code off (`codes.set_enabled`, its readers stay), the AI has a
+  read-only `list_codes` tool, `SimulationCode(priority=)` orders folder and content detection,
+  `thermo` names may be patterns (`"*-1.ener"`), and CP2K `-pos-1.xyz` frames take their MD step
+  from the comment line (`i = ...`) as `Timestep`.
+- Unit labels (after D105): `run_info` reads a LAMMPS dump's own `ITEM: UNITS` and
+  `ITEM: TIME` (the time between frames from it); a `log.lammps` `units` command gives the
+  frames their `Units`, so `PotEng`/`TotEng` of the `Steps` table and the energy
+  drift of `check_run` are in the run's units (kcal/mol for `real`; the drift limit is still
+  1 meV/atom/ps); the trajectory analyses label their time axes τ for a run in `lj` units and the
+  verbs take τ from the input; a VACF from a `Velocity` property labels D in the velocities'
+  units (Å$^2$/fs for `vaspout.h5` and ASE files, recorded by the readers as
+  `data.units[(ewald.units.PROPERTY, "Velocity")]`); kernel frames, `TimeAveraging` and
+  `@all_frames` steps keep `data.units` and a table's labels.
 - Cells can be dragged into another notebook tab: held over the tab's name it opens, and the
   cells (with the selection) move there; dropped on the tab they go to the end.
 - A long output's scrolled or shown-whole state and a hidden output are saved with the cell in
@@ -201,6 +247,21 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `paint`, `hide`, `isolate`, `fade` and `resize` called without the frame's data
+  (`pipe.add(hide("..."))`) say that they belong in an `[each frame]` cell, with an example;
+  `data["ParticleType"]` names "Particle Type" as the Python spelling; an expression with
+  HTML-escaped `&lt;`/`&gt;`/`&amp;` (as models sometimes write them) reads as `<`, `>`, `&`.
+- The table `load_table` makes of a LAMMPS log or OSZICAR starts with `Time` (ps) when the time
+  step is known, so `t.x` and `show(t, y=...)` run against time; `t["Step"]` is still there.
+- `check_run` fits the energy drift over the equilibrated part, so a hot start no longer reads
+  as drift.
+- `ewald.io.thermo.read_thermo(path)` no longer guesses: the simulation code that names the file
+  (its `thermo` names, its `files` or its `detect`, e.g. a LAMMPS log of any name that starts
+  with `LAMMPS (`) reads it, otherwise it raises ValueError; `load_table` then reads the file as a
+  plain text table as before.
+- `vacf(pipe)` takes the run's time per frame for every code and unit style, not only VASP and
+  LAMMPS `metal`; from velocities in Å/fs (`vaspout.h5`, real units) its diffusion coefficient
+  is in Å$^2$/fs (it was the same numbers integrated over ps and taken as Å$^2$/ps, 1000x off).
 - `ewald.load` (and `ewald.plugin_api.load`) shows `import_file`'s parameters,
   `load(path, format=None, frames=None, **kwargs)`, instead of `(path, *args, **kwargs)`:
   parameter `*args` removed; nothing positional past `format` was ever taken.

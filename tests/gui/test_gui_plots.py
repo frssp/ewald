@@ -532,6 +532,67 @@ def test_linked_plots_open_in_the_plots_panel_others_stay_under_the_cell(app, tm
     w.close()
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="main window needs an X display with OpenGL (xvfb-run)")
+def test_comparisons_and_a_cells_own_numbers_are_live_plots(app, tmp_path):
+    """show() of numbers a cell computed and comparisons of frames are live plots under the cell
+    (zoom written back into the call, a range on a linked comparison selects atoms); opened from
+    the file, without their numbers, they are the saved pictures."""
+    from ewald import examples, settings
+    from ewald.gui.app import MainWindow
+    from ewald.notebook import Notebook
+
+    path = tmp_path / "own.py"
+    path.write_text(
+        "# %%\nimport numpy as np\nfrom ewald import load\nfrom ewald.modifiers import *\n"
+        f"from ewald.views import show\npipe = load({str(examples.path('Cu_md.extxyz'))!r})\n\n"
+        "# %%\nrho = np.array([1.0, 2.0, 3.0])\n"
+        "show({'density': rho, 'sp3': rho ** 2, 'sp3 err': 0.1 * rho})\n\n"
+        "# %%\npipe.add(CalculateDisplacements(reference_frame=0))\n"
+        "show(pipe, histogram='Displacement Magnitude', frame=[1, -1], layout='stack')\n", encoding="utf-8")
+    w = MainWindow(settings=settings.Settings())
+    view = w.panel.open_notebook(str(path), trusted=True)
+    view.run_all()
+    app.processEvents()
+    own_cell, cmp_cell = view.widgets[1], view.widgets[2]
+    own, = own_cell.outputs.slots
+    cmp, = cmp_cell.outputs.slots
+    assert own.panel.drawing.kind == "plot" and cmp.panel.drawing.kind == "compare"
+    assert not own.docked and not cmp.docked                     # fixed numbers stay under the cell
+    assert own.panel.isVisibleTo(own_cell) and not own.panel.top_bar.isVisibleTo(own_cell)
+    assert len(cmp.panel.figure.axes) == 2                       # stacked, one per frame
+    assert own.panel.link is None and own.panel.data is None
+    assert cmp.panel.link is not None and cmp.panel.link.selects_atoms   # linked like the histogram itself
+
+    own.panel.set_view(xlim=(1.5, 2.5))                          # wheel, drag or pan: written into the call
+    app.processEvents()
+    assert "show({'density': rho, 'sp3': rho ** 2, 'sp3 err': 0.1 * rho}, xlim=(1.5, 2.5))" in own_cell.cell.source
+    assert own.panel._ax.get_xlim() == (1.5, 2.5)
+    cmp.panel.set_view(xlim=(0.0, 0.2))
+    app.processEvents()
+    assert "layout='stack', xlim=(0.0, 0.2))" in cmp_cell.cell.source
+    assert all(ax.get_xlim() == (0.0, 0.2) for ax in cmp.panel.figure.axes)
+    got = []
+    cmp.panel.atomsSelected.connect(got.append)
+    cmp.panel.select(0.0, 0.05)                                  # atoms of the 3D view's frame in that range
+    assert len(got) == 1 and len(got[0]) > 0
+    own.panel.reset_view()
+    app.processEvents()
+    assert "show({'density': rho, 'sp3': rho ** 2, 'sp3 err': 0.1 * rho})\n" in own_cell.cell.source + "\n"
+
+    saved = tmp_path / "own.ipynb"                               # from a file: pictures, as before
+    view.notebook.save(str(saved))
+    nb = Notebook.load(str(saved), trusted=True)
+    outs = [o for c in nb.cells for o in c.outputs if o.kind == "image"]
+    assert len(outs) == 2 and all(o.drawing is None for o in outs)
+    assert outs[0].view.get("own") and outs[1].view.get("frame") == [1, -1]
+    copy = tmp_path / "copy.ipynb"                                # (saving made own.ipynb this tab's file)
+    copy.write_bytes(saved.read_bytes())
+    again = w.panel.open_notebook(str(copy), trusted=True)
+    app.processEvents()
+    assert again.widgets[1].outputs.slots == [] and again.widgets[1].outputs._images
+    w.close()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="main window needs an X display with OpenGL (xvfb-run)")
 def test_each_frame_figures_follow_the_frame_in_the_plots_panel(app, tmp_path):
     from ewald import examples, settings
     from ewald.gui.app import MainWindow

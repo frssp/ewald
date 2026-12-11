@@ -65,7 +65,8 @@ class IonicConductivity(_TrajectoryModifier):
     Writes ``tables['conductivity']`` (``Time``, ``Charge MSD`` in e^2 A^2, ``Charge MSD fit``,
     ``Nernst-Einstein MSD``) and attributes ``IonicConductivity.conductivity`` and
     ``.nernst_einstein_conductivity`` (S/cm, NaN without ``time_per_frame`` in ps),
-    ``.haven_ratio``, ``.volume`` (A^3, mean over frames) and ``.temperature`` (K).
+    ``.haven_ratio``, ``.volume`` (A^3, mean over frames), ``.temperature`` (K) and ``.choices``
+    (the charges and where they came from, the fit window; :mod:`ewald.choices`).
     """
 
     reads_only = True
@@ -133,7 +134,7 @@ class IonicConductivity(_TrajectoryModifier):
         charge_msd = msd_fft(total, be)
         ne_msd = msd_fft(xs * qs[None, :, None], be) * int(sel.sum())
         fit_time = getattr(self, "fit_time", None)
-        d_sigma, icpt, _ = diffusion_fit(t, charge_msd, self.fit_range, fit_time=fit_time)
+        d_sigma, icpt, (t0, t1) = diffusion_fit(t, charge_msd, self.fit_range, fit_time=fit_time)
         d_ne, _, _ = diffusion_fit(t, ne_msd, self.fit_range, fit_time=fit_time)
         volume = float(np.mean(np.abs(np.linalg.det(traj["cells"]))))
         table = {"Time": t, "Charge MSD": charge_msd, "Charge MSD fit": 6.0 * d_sigma * t + icpt,
@@ -148,7 +149,27 @@ class IonicConductivity(_TrajectoryModifier):
         attrs = {name + "conductivity": sigma(d_sigma), name + "nernst_einstein_conductivity": sigma(d_ne),
                  name + "haven_ratio": d_ne / d_sigma if d_sigma > 0 else float("nan"),
                  name + "volume": volume, name + "temperature": float(self.temperature)}
+        from .. import choices
+        from ..units import time_unit
+
+        choices.note(attrs, "IonicConductivity", self._charge_note(traj, q),
+                     choices.window(t0, t1, time_unit(self.time_per_frame), choices.fit_how(self.fit_range, fit_time)),
+                     f"temperature {self.temperature:g} K (given)", choices.time_per_frame(self.time_per_frame))
         return table, attrs
+
+    def _charge_note(self, traj, q) -> str:
+        """Which charges were used and where they came from."""
+        if self.charges is not None:
+            where = "given"
+        elif "Charge" in traj:
+            return "charges from the 'Charge' property"
+        else:
+            where = "guessed formal oxidation states"
+        types = np.asarray(traj["types"]).astype(str)
+        seen = {}
+        for t, c in zip(types, q):
+            seen.setdefault(t, c)
+        return f"charges {', '.join(f'{t} {c:+g}' for t, c in seen.items())} ({where})"
 
 
 class VanHoveCorrelation(_TrajectoryModifier):
@@ -405,7 +426,8 @@ class SiteHopping(_TrajectoryModifier):
     ``SiteHopping.hops``, ``.hop_rate`` (hops per ion per time), ``.mean_residence_time``
     (mean completed stay) and ``.jump_diffusion_coefficient`` (sum of squared hop lengths /
     (6 N t), the uncorrelated random-walk D to compare with the tracer D for the correlation
-    factor; A^2 per unit of ``time_per_frame``).
+    factor; A^2 per unit of ``time_per_frame``) and ``.choices``: how sites and hops were defined, in
+    words (:mod:`ewald.choices`).
     """
 
     reads_only = True
@@ -460,6 +482,30 @@ class SiteHopping(_TrajectoryModifier):
             return pos
         pos = np.asarray(self.sites, float).reshape(-1, 3)
         return pos
+
+    def _choices(self, sites: int, dt: float) -> str:
+        """How sites and hops were defined, in words (:mod:`ewald.choices`)."""
+        from .. import choices
+        from ..units import time_unit
+
+        if self.sites is None:
+            where = f"{sites} sites at the ions' positions at frame {self.start} (sites=None: empty sites are not counted)"
+        elif isinstance(self.sites, str) and self.sites.lower() == "density":
+            where = (f"{sites} sites at the maxima of the ions' time-averaged density "
+                     f"(at least {getattr(self, 'min_site_distance', 1.5):g} Å apart)")
+        elif isinstance(self.sites, (str, bytes)) or hasattr(self.sites, "__fspath__"):
+            where = f"{sites} sites from {self.sites}" + (f" (type {self.site_type})" if self.site_type else "")
+        else:
+            where = f"{sites} sites given as positions"
+        radius = (f"an ion changes site within {self.site_radius:g} Å of a new one" if self.site_radius > 0
+                  else "an ion belongs to its nearest site (site_radius 0: rattling at a boundary counts as hops)")
+        stay = getattr(self, "min_stay", 0.0) or 0.0
+        unit = time_unit(self.time_per_frame)
+        kept = (f"a hop counts after a stay of {stay:g} {unit}" if stay > 0
+                else "every change of site is a hop (min_stay 0)")
+        out = {}
+        choices.note(out, "SiteHopping", where, radius, kept, choices.time_per_frame(self.time_per_frame))
+        return out["SiteHopping.choices"]
 
     def _compute(self, ctx):
         from scipy.spatial import cKDTree
@@ -521,7 +567,8 @@ class SiteHopping(_TrajectoryModifier):
                  "SiteHopping.hop_rate": count / (n * total_time) if n and total_time > 0 else float("nan"),
                  "SiteHopping.mean_residence_time": float(stays.mean()) if len(stays) else float("nan"),
                  "SiteHopping.jump_diffusion_coefficient":
-                     float((length ** 2).sum() / (6 * n * total_time)) if n and total_time > 0 else float("nan")}
+                     float((length ** 2).sum() / (6 * n * total_time)) if n and total_time > 0 else float("nan"),
+                 "SiteHopping.choices": self._choices(M, dt)}
         index = {"Particle Identifier": ids[ions] if ids is not None else None,
                  "Index": np.asarray(traj["Index"])[ions]}
         return {"site-hops": hops, "attributes": attrs, "assign": assign, "hops": moved.sum(0),

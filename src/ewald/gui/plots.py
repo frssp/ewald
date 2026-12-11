@@ -194,7 +194,20 @@ class PlotsPanel(QtWidgets.QWidget):
         self._energy_window = tuple(ENERGY_WINDOW)  # shared by the DOS and the band structure
         self._pan = None
         self.extra_menu = None       # () -> [(label, callable)]: a cell's entries (where the plot is shown)
+        self.drawing = None          # views.Drawing drawn instead of a table (a comparison, a cell's numbers)
         self._update_controls()
+
+    def set_drawing(self, drawing):
+        """Draw ``drawing`` (:class:`ewald.views.Drawing`: a comparison of frames or columns, or
+        numbers a cell computed) instead of a table of the frame: its numbers stay while frames
+        change, zoom and pan work as on any plot, and a range dragged on a comparison of a linked
+        table or histogram selects the atoms of the 3D view's frame (:meth:`set_data` gives it)."""
+        if drawing is self.drawing:
+            return
+        self.drawing = drawing
+        self.top_bar.setVisible(drawing is None)   # nothing to pick: the cell's code says what is drawn
+        self._drawn = None
+        self.redraw()
 
     @property
     def figure(self):
@@ -316,6 +329,9 @@ class PlotsPanel(QtWidgets.QWidget):
             self._redraw_stale = True
             return
         self._redraw_stale = False
+        if self.drawing is not None:
+            self._redraw_drawing()
+            return
         key = self._content_key()
         link = None if self._phonon_modes() is not None or self._electronic() is not None else self._make_link()
         if link != self.link:
@@ -460,6 +476,36 @@ class PlotsPanel(QtWidgets.QWidget):
         for axis, lim in self._view.items():
             if axis != energy:
                 (ax.set_xlim if axis == "x" else ax.set_ylim)(lim)
+        fig.tight_layout(pad=0.4)
+        self._draw_overlays()
+        self._update_controls()
+
+    def _redraw_drawing(self):
+        """:meth:`redraw` of a :attr:`drawing`: drawn once; a new frame changes only the link
+        (the atoms a dragged range selects) and the marks over it."""
+        link = self._make_link() if self.drawing.kind == "compare" else None
+        if link != self.link:
+            self._range = self._box = None
+            self.link = link
+        key = ("drawing", id(self.drawing), self._exporting)
+        if key == self._drawn:
+            self._draw_overlays(changed=False)
+            self._update_controls()
+            return
+        self._drawn, self._marker, self._phonon, self._elec, self._live = key, None, None, None, None
+        fig = self.figure
+        fig.clear()
+        import matplotlib as mpl
+
+        fig.set_facecolor(mpl.rcParams["figure.facecolor"])
+        self._ax2, self._edges, self._overlays, self._rubber, self._bars = None, None, [], None, False
+        axes = self.drawing.draw(fig)
+        self._ax = axes[0] if axes else None
+        self._xname = self.drawing.data[0] if self.drawing.kind == "compare" else self.drawing.name
+        for ax in axes:
+            for axis, lim in self._view.items():
+                if axis == "x" or ax is self._ax:   # stacked panels share x; y is the top panel's
+                    (ax.set_xlim if axis == "x" else ax.set_ylim)(lim)
         fig.tight_layout(pad=0.4)
         self._draw_overlays()
         self._update_controls()
@@ -720,6 +766,8 @@ class PlotsPanel(QtWidgets.QWidget):
         self.sync.setVisible(space)
         self.sync.setEnabled(space and self.space_data() is not None)
         self.clear.setEnabled(self._range is not None or self._box is not None or bool(self.frame_selection))
+        if self.drawing is not None and not self.short:   # a cell's own numbers select nothing
+            self.clear.setVisible(link is not None)
         if self.short:
             self._apply_short()
 
@@ -1094,7 +1142,9 @@ class PlotsPanel(QtWidgets.QWidget):
     # hover: the values under the cursor and the frame a click goes to
     def _readout(self, event):
         ax = self._ax
-        if ax is None or event.inaxes is None or event.x is None or self.data is None:
+        if self.drawing is not None and event.inaxes is not None and event.inaxes in self.figure.axes:
+            ax = event.inaxes   # a stacked comparison: the y of the panel under the cursor
+        if ax is None or event.inaxes is None or event.x is None or (self.data is None and self.drawing is None):
             self.readout.setText("")
             self._hover_axis(None)
             return
@@ -1143,7 +1193,8 @@ class PlotsPanel(QtWidgets.QWidget):
     # mouse: left drag selects (or zooms on a plot that selects nothing), click goes to a frame
     def _on_press(self, event):
         self._press = self._pan = None
-        if self._ax is None or event.inaxes is None or event.inaxes not in (self._ax, self._ax2):
+        if self._ax is None or event.inaxes is None or event.inaxes not in (self._ax, self._ax2) and \
+                not (self.drawing is not None and event.inaxes in self.figure.axes):
             return
         if event.button in (2, 3):
             self._pan = (event.x, event.y, self._ax.get_xlim(), self._ax.get_ylim())

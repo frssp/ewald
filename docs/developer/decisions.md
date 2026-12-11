@@ -1708,6 +1708,16 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   binary to a separate download instead of pip.
 - **Landed:** public PR #200.
 
+### D129. Hidden atoms take their bonds and their legend row (2026-12-11)
+
+- **Decision:** an atom hidden with `hide`/`isolate` (Transparency 1, or a view `transparency` of
+  1 on its type) takes both halves of each of its bonds, so its visible neighbours keep no stub
+  pointing at nothing, and a type whose atoms are all hidden leaves the type legend; faded atoms
+  keep both. The same in every renderer (OpenGL, ray tracer, vector) and both viewports (VTK,
+  Legacy GL). The owner saw before/after images in Graphite and Paper and picked "이대로 머지".
+- **Alternatives:** remove the stubs but keep hidden types in the legend; keep both as before.
+- **Landed:** public PR #198.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

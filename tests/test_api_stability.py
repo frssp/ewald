@@ -182,3 +182,17 @@ def test_release_check_wants_the_released_snapshot(tmp_path, monkeypatch):
     assert rc.check(None) == []
     monkeypatch.setattr(rc, "version", lambda: "9.9.9")
     assert any("released.txt is not the API of 9.9.9" in e for e in rc.check(None))
+
+
+def test_settings_names_are_in_the_snapshot_and_a_removed_one_needs_the_changelog():
+    from ewald import api_surface
+    from ewald.settings import OPTIONS
+
+    text = api_surface.render()
+    lines = api_surface.parse(text)
+    assert all(f"settings[{o.key!r}]" in lines for o in OPTIONS)
+    assert not any(" = " in lines[f"settings[{o.key!r}]"] for o in OPTIONS)   # names only: defaults differ per OS
+    key = OPTIONS[0].key
+    without = "\n".join(line for line in text.splitlines() if line != f"settings[{key!r}]") + "\n"
+    assert [(n, w) for n, _, w in api_surface.breaking(text, without)] == [(f"settings[{key!r}]", "removed")]
+    assert api_surface.unrecorded(text, without, "") and not api_surface.unrecorded(text, without, f"- `{key}` renamed")

@@ -149,6 +149,9 @@ def test_signed_isosurface_and_auto_level(chgcar):
     assert not np.allclose(data.surfaces["spin-"].face_colors()[0], data.surfaces["spin"].face_colors()[0])
     spin_up = 0.5 * (rho + mag)
     assert data.attributes["isosurface.isolevel"] == pytest.approx(np.abs(spin_up).mean(), rel=1e-6)
+    # the level it picked is said in words (ewald.choices); the given 0.1 is not a choice of the step
+    assert data.attributes["CreateIsosurface.choices"].startswith(
+        f"isolevel {data.attributes['isosurface.isolevel']:.4g} (the mean |Spin Up|")
     # sources are untouched
     assert pipe.source_frame(0).surfaces == {}
 

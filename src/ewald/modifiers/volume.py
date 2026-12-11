@@ -86,6 +86,11 @@ class CreateIsosurface(Modifier):
             data.surfaces[self.identifier + "-"] = self._surface(g, values, -abs(level), self.negative_color)
         data.attributes[f"{self.identifier}.isolevel"] = level
         data.attributes[f"{self.identifier}.area"] = surf.area
+        if self.isolevel is None:
+            from .. import choices
+
+            choices.note(data.attributes, "CreateIsosurface",
+                         f"isolevel {level:.4g} (the mean |{self.property}| of the grid; isolevel=None)")
 
 
 def _plane_polygon(miller, distance):

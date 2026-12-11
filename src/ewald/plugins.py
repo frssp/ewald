@@ -81,7 +81,7 @@ from .io.base import FrameReader
 from .plugin_kinds import (  # noqa: F401 (part of this module's API)
     ColormapPlugin, ListReader, ModifierPlugin, OverlayPlugin, MenuItemPlugin, PanelPlugin, PlotTarget, ReaderPlugin, SettingsField,
     SettingsPagePlugin,
-    ThemePlugin, ToolPlugin, FunctionPlugin, UiThemePlugin, VisualPlugin, WorkflowSourcePlugin, WriterPlugin, _builtin_ai_providers, _builtin_codes, _builtin_panels, _builtin_workflows, _builtin_overlays, _builtin_readers,
+    TableReaderPlugin, ThemePlugin, ToolPlugin, FunctionPlugin, UiThemePlugin, VisualPlugin, WorkflowSourcePlugin, WriterPlugin, _builtin_ai_providers, _builtin_codes, _builtin_panels, _builtin_workflows, _builtin_overlays, _builtin_readers,
     _builtin_themes, _builtin_ui_themes, _builtin_visuals, _builtin_writers, path_scheme, MENU_WHEN, MENUS, PANEL_AREAS,
     TARGET_MENUS)
 from .plugin_manifest import (  # noqa: F401 (part of this module's API)
@@ -104,6 +104,7 @@ MENU_ITEM_GROUP = "ewald.menu_items"
 SETTINGS_PAGE_GROUP = "ewald.settings_pages"
 WORKFLOW_GROUP = "ewald.workflows"
 CODE_GROUP = "ewald.codes"
+TABLE_READER_GROUP = "ewald.table_readers"
 PLUGIN_GROUP = "ewald.plugins"      # names the package that holds ewald-plugin.toml
 MANIFEST_NAME = "ewald-plugin.toml"
 
@@ -126,6 +127,7 @@ class _Registry:
     settings_pages: dict = field(default_factory=dict)
     workflows: dict = field(default_factory=_builtin_workflows)
     codes: dict = field(default_factory=_builtin_codes)
+    table_readers: dict = field(default_factory=dict)
     errors: dict = field(default_factory=dict)      # origin -> message
     plugins: dict = field(default_factory=dict)     # id -> Plugin
     loaded: bool = False
@@ -192,6 +194,8 @@ PLUGIN_KINDS = (
                _row("name", "title", "schemes", "description", "origin", lists=("schemes",))),
     PluginKind("codes", "simulation_code", CODE_GROUP, lambda n, o: register_simulation_code(o, name=n),
                lambda c: c.as_dict()),
+    PluginKind("table_readers", "table_reader", TABLE_READER_GROUP, lambda n, o: register_table_reader(n, o),
+               _row("name", "patterns", "description", "origin", "priority", lists=("patterns",)), _by_priority),
 )
 _REGISTRIES = tuple(k.key for k in PLUGIN_KINDS)
 
@@ -858,6 +862,73 @@ def register_workflow_source(name: str | None, source, title: str = "", schemes=
     return plugin
 
 
+def table_reader(name: str | None = None, patterns=(), sniff: Callable | None = None, description: str = "",
+                 priority: int = 50):
+    """Decorator registering a reader of files that hold a table and no structure, for
+    :func:`ewald.load_table` (and the ``load()`` hint that names it)::
+
+        from ewald.plugin_api import table_reader
+
+        @table_reader("gromacs-xvg", patterns=("*.xvg",))
+        def read_xvg(path):
+            "GROMACS .xvg: time (ps) and the columns its '@ s0 legend' lines name."
+            data = np.loadtxt(path, comments=("#", "@"), ndmin=2, encoding="utf-8")
+            return {"Time": data[:, 0], "Potential": data[:, 1]}
+
+    The function takes the path and returns ``{column: values}`` (the first column is x when
+    plotted) or a :class:`ewald.verbs.Table`. It is used when the file name matches one of
+    ``patterns`` (globs, case ignored) or ``sniff(path)`` is true, before the built-in thermo
+    logs and plain text tables; ``priority`` orders plugins that both match (lower first).
+    ``name`` defaults to the function name. Name a column ``Step`` and ``check_run`` can
+    check the table for equilibration; give ``Time`` in ps so plots run against time."""
+
+    def deco(fn):
+        register_table_reader(name or fn.__name__, fn, patterns=patterns, sniff=sniff, description=description,
+                              priority=priority)
+        return fn
+
+    return deco
+
+
+def register_table_reader(name: str, function: Callable, patterns=(), sniff: Callable | None = None,
+                          description: str = "", priority: int = 50, origin: str = "python") -> TableReaderPlugin:
+    """Register ``function(path) -> {column: values}`` as the table reader ``name``."""
+    if not callable(function):
+        raise TypeError(f"table reader {name!r}: {function!r} is not a function of the path")
+    if isinstance(patterns, str):
+        patterns = (patterns,)
+    patterns = tuple(patterns or getattr(function, "patterns", ()))
+    if not patterns and sniff is None and getattr(function, "sniff", None) is None:
+        raise ValueError(f"table reader {name!r} needs patterns=(...) or sniff= to know its files")
+    doc = (getattr(function, "__doc__", None) or "").strip().splitlines()
+    plugin = TableReaderPlugin(name, function, patterns, sniff or getattr(function, "sniff", None),
+                               description or (doc[0] if doc else ""),
+                               getattr(_loading, "origin", None) or origin, int(priority))
+    _registry.table_readers[name] = plugin
+    _contribute("table_readers", name)
+    return plugin
+
+
+def table_readers() -> dict[str, TableReaderPlugin]:
+    """Plugin table readers by name (:func:`ewald.load_table` tries them first)."""
+    load_plugins()
+    return dict(_registry.table_readers)
+
+
+def table_reader_for(path) -> TableReaderPlugin | None:
+    """The plugin table reader that claims ``path`` (by name or sniff), lowest priority first."""
+    import posixpath
+
+    from .io import remote
+
+    path = str(path)
+    name = posixpath.basename(remote.parse_remote(path).path) if remote.is_remote(path) else os.path.basename(path)
+    for plugin in sorted(table_readers().values(), key=_by_priority):
+        if plugin.matches(path, name):
+            return plugin
+    return None
+
+
 def workflow_sources() -> dict[str, WorkflowSourcePlugin]:
     """Installed workflow sources by name."""
     load_plugins()
@@ -905,7 +976,8 @@ def register_simulation_code(code, name: str | None = None, origin: str = "pytho
 
 
 def simulation_codes() -> dict:
-    """Simulation codes by name (:mod:`ewald.codes`): the built-in VASP and LAMMPS, then plugins'."""
+    """Simulation codes by name (:mod:`ewald.codes`): the built-in VASP, LAMMPS and phonopy, then
+    plugins' (switched-off codes included; :func:`ewald.codes.codes` leaves them out)."""
     load_plugins()
     return dict(_registry.codes)
 
@@ -1089,6 +1161,46 @@ def set_enabled(plugin_id: str, enabled: bool = True, reload: bool = True):
     path.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8", newline="\n")
     if reload:
         load_plugins(force=True)
+
+
+def codes_off() -> set[str]:
+    """Names of the simulation codes switched off with :func:`set_code_enabled` (``codes_off`` in
+    ``<config dir>/plugins.json``; their readers stay)."""
+    path = _state_path()
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return set()
+    if _CODES_OFF[0] != key:   # read once per change: code_of() asks for every file and folder
+        try:
+            names = set(json.loads(path.read_text(encoding="utf-8")).get("codes_off", []))
+        except (OSError, ValueError, AttributeError):
+            names = set()
+        _CODES_OFF[:] = [key, names]
+    return set(_CODES_OFF[1])
+
+
+_CODES_OFF: list = [None, set()]
+
+
+def set_code_enabled(name: str, enabled: bool = True) -> None:
+    """Switch the simulation code ``name`` (:mod:`ewald.codes`) on or off for every later session.
+    Unlike :func:`set_enabled` this keeps the readers of a built-in group: only what the code adds
+    (run info, checks, workflow steps, thermo) goes. Takes effect at once; nothing is reloaded."""
+    path = _state_path()
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    off = set(state.get("codes_off", []))
+    if enabled:
+        off.discard(name)
+    else:
+        off.add(name)
+    state["codes_off"] = sorted(off)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8", newline="\n")
+    _CODES_OFF[0] = None   # mtime may not tick within one write
 
 
 def installed() -> dict[str, Plugin]:

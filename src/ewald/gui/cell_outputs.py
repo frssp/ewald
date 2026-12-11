@@ -21,7 +21,8 @@ class OutputArea(QtWidgets.QWidget):
     MAX_IMAGE_HEIGHT = 360   # a figure or snapshot never takes the whole panel
     plotCreated = QtCore.Signal(object)   # a live PlotsPanel: the main window links it
     fixRequested = QtCore.Signal(str)     # Ask AI to fix: the error's text
-    placeRequested = QtCore.Signal(int, bool)   # the k-th live plot moved: True = Plots panel
+    placeRequested = QtCore.Signal(int, bool)   # the k-th show() plot moved: True = Plots panel
+    viewChanged = QtCore.Signal(int, object, object)   # the k-th show() plot zoomed: (xlim, ylim), None = full
 
     def __init__(self, parent=None, live: bool = True):
         super().__init__(parent)
@@ -76,9 +77,9 @@ class OutputArea(QtWidgets.QWidget):
             for k, (a, b) in enumerate(zip(old, outputs)):
                 if a is not b:
                     _update_widget(self._widgets[k], b)
+            self.outputs = outputs
             for out in outputs[len(old):]:
                 self._add(out)
-            self.outputs = outputs
             self._fit_images()
             self.setVisible(bool(outputs))
             self._update_rule()
@@ -99,10 +100,15 @@ class OutputArea(QtWidgets.QWidget):
         self._update_rule()
 
     def _add(self, out):
-        if out.kind == "image" and out.view is not None and self.live:
-            k = len(self.slots)
-            w = PlotSlot(out.view, out.data, f"{self.key}-{k}")
+        if out.kind == "image" and is_live(out) and self.live:
+            # k: which show() of the cell drew it (outputs with a view, in order; a saved
+            # comparison is a picture now but still counts), for writing settings into that call
+            at = next((i for i, o in enumerate(self.outputs) if o is out), len(self.outputs))
+            k = sum(o.kind == "image" and o.view is not None for o in self.outputs[:at])
+            w = PlotSlot(out.view, out.data, f"{self.key}-{k}", drawing=out.drawing)
             w.placeRequested.connect(lambda on, k=k: self.placeRequested.emit(k, on))
+            w.panel.viewChanged.connect(lambda x, y, k=k: self.viewChanged.emit(k, x, y))
+            w.index = k
             self.slots.append(w)
             self.panels.append((w.panel, out.view))
             self.plotCreated.emit(w.panel)
@@ -551,6 +557,18 @@ class MiniPlot(QtWidgets.QWidget):
 LIVE_PLOT_HEIGHT = (220, 320)   # px of a live plot under a cell
 
 
+def is_live(out) -> bool:
+    """Whether the GUI draws output ``out`` (an image) as a live plot: a ``show()`` of the
+    notebook's pipeline, or a comparison or a cell's own numbers while their numbers are at hand
+    (:attr:`ewald.notebook.Output.drawing`; opened from a file they are the saved picture)."""
+    from ..views import is_comparison
+
+    view = out.view
+    if view is None:
+        return False
+    return out.drawing is not None or not (view.get("own") or is_comparison(view))
+
+
 def live_plot():
     """The live plot of a view cell or a ``show(pipe, ...)`` output."""
     from .plots import PlotsPanel
@@ -628,9 +646,11 @@ class PlotSlot(QtWidgets.QWidget):
     placeRequested = QtCore.Signal(bool)   # True: to the Plots panel, False: under the cell
 
     def __init__(self, args: dict, png: bytes | None = None, view_id: str = "", parent=None,
-                 panel=None, title: str | None = None):
+                 panel=None, title: str | None = None, drawing=None):
         super().__init__(parent, objectName="plotSlot")
         self.args = dict(args or {})
+        self.index = 0                 # which show() call of its cell drew it
+        title = title or getattr(drawing, "name", None)
         self.view_id = "plot:cell-" + (view_id or f"{id(self):x}")
         self.title = title or self.args.get("histogram") or self.args.get("table") or "Plot"
         self.docked = None             # None until placed: True = in the Plots panel
@@ -640,6 +660,10 @@ class PlotSlot(QtWidgets.QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         self.panel = live_plot() if panel is None else panel   # a FigureView for a step's figure
         self.panel.extra_menu = self._menu_entries
+        if drawing is not None:   # a comparison or a cell's numbers: drawn from what the cell kept
+            self.panel.set_drawing(drawing)
+            if drawing.kind == "plot":   # nothing of the frame in it: the cell's range now
+                self.panel.set_view(self.args.get("xlim"), self.args.get("ylim"), emit=False)
         self.panel.hide()
         lay.addWidget(self.panel)
         self.card = PlotCard(self.title, png)
@@ -663,6 +687,10 @@ class PlotSlot(QtWidgets.QWidget):
     def decide(self, data, pipeline=None, force: bool = False):
         """Place the plot by :func:`ewald.views.in_panel` (once; ``force``: again)."""
         if self.docked is not None and not force and not self._pending:
+            return
+        if getattr(self.panel, "drawing", None) is not None:
+            # fixed numbers do not follow the frame: under the cell unless panel=True
+            self.place(bool(self.args.get("panel")), show=self.docked is None or self._pending or force)
             return
         if data is None and self.args.get("panel") is None:
             return   # no frame yet (it comes next): placed then, so the plot does not jump
@@ -788,7 +816,7 @@ def apply_view_args(p, args: dict, data, pipeline=None, applied=None):
     elif args.get("table"):
         p.hist.setCurrentText("")
         p.table.setCurrentText(args["table"])
-    if args.get("y"):
+    if isinstance(args.get("y"), str):   # (a list compares columns: a drawing of its own)
         p.column.setCurrentText(args["y"])
     view = tuple(None if args.get(k) is None else tuple(args[k]) for k in ("xlim", "ylim"))
     if view != p.view_limits() and view != applied:

@@ -133,6 +133,8 @@ def modifier_to_dict(m) -> dict:
             raise TypeError(f"source of Python function {m.name!r} is not available ({exc}); "
                             "use a PythonScript modifier to keep code in sessions") from exc
         out.update(function=m.function.__name__, source=src, parameters=encode(m.params))
+        if m.output is not None:   # the names its results go under (D106)
+            out["output"] = m.output
         return out
     params = dict(m.parameters())
     if hasattr(m, "params") and isinstance(m.params, dict):  # **kwargs passed through (PythonScript)
@@ -175,6 +177,9 @@ def modifier_from_dict(entry: dict, allow_code: bool = False):
     name = entry["type"]
     if name == "PythonModifier":
         params = decode(entry.get("parameters", {}), allow_code)
+        output = entry.get("output")
+        if output is not None:
+            params["output"] = str(output)
         if allow_code:
             ns = {"np": np, "__name__": "ewald_session"}
             exec(compile(entry["source"], f"<session:{entry['function']}>", "exec"), ns)

@@ -112,7 +112,8 @@ class StructureFactor(_ExperimentalMixin, Modifier):
     Writes ``tables['structure-factor']`` with 'q' and 'S(q)' (bin centers between ``q_min``
     and ``q_max``); ``TimeAveraging('table:structure-factor')`` averages a trajectory.
     ``experimental`` (two-column text: q, S(q)) adds the 'Experimental' column, interpolated
-    but not rescaled, and ``StructureFactor.Rwp``.
+    but not rescaled, and ``StructureFactor.Rwp``. With ``method="auto"`` the attribute
+    ``StructureFactor.choices`` says which method ran (:mod:`ewald.choices`).
     """
 
     choice_parameters = {"method": ("auto", "direct", "rdf", "debye"), "weighting": ("none", "xray", "neutron")}
@@ -142,3 +143,10 @@ class StructureFactor(_ExperimentalMixin, Modifier):
             table["Experimental"] = ye
             data.attributes["StructureFactor.Rwp"] = rwp
         data.tables["structure-factor"] = table
+        if self.method == "auto":
+            from .. import choices
+
+            periodic = data.cell.is_valid and bool(data.cell.pbc.all())
+            choices.note(data.attributes, "StructureFactor",
+                         ("direct sum over the reciprocal lattice (method='auto', periodic cell)" if periodic else
+                          "Debye equation over all pairs (method='auto', the cell is not periodic)"))

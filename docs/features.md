@@ -394,6 +394,7 @@ Tools:
 | `open_workflow` *cell* | Open a workflow, one of its steps or one of its outputs as the pipeline (like load_structure: a pipe = load(...) cell at the end of the notebook, run at once). |
 | `describe_workflow` | Steps of a workflow (nested; restarts joined), their states, numbers (energies, gaps) and outputs, each with the path load_structure opens, and the analyses its plugin offers (add_analysis). |
 | `add_analysis` *cell* | Add one of a workflow's analyses (listed under 'analyses' by describe_workflow, e.g. the potential lineup of a band-offset workflow: potential, VBM, CBM and Fermi level on one axis) to the notebook and run it. |
+| `list_codes` | The simulation codes EWALD knows here (VASP, LAMMPS, phonopy built in; Quantum ESPRESSO, CP2K, GPAW, Gaussian and others from plugins): for each its files and marker files, the reader formats, what it adds (hooks: run_info = time step, ensemble, temperature from the inputs for check_run; workflow_step = its folders in list_workflows/describe_workflow; read_thermo = per-step tables joined to frames), its Preferences > Codes settings and whether it is switched on. |
 | `optimade_search` | Search a public crystal-structure database through OPTIMADE (read-only; no key). |
 | `list_cells` *notebook* | The cells of the user's notebook: index, id, kind (code, step = one pipe.add(...), view = one show(pipe, ...), markdown), state (new = not run, ok, error, stale = out of date), phase (running or queued, only while a run is under way), first line and output kinds. |
 | `read_cell` *notebook* | One notebook cell: its full source and outputs (printed text, errors, values; plots come back as images). |
@@ -407,11 +408,12 @@ Also: `ewald describe` / `ewald narrate` (rule-based descriptors and a trajector
 
 ## Plugins
 
-Entry point groups `ewald.readers`, `ewald.writers`, `ewald.modifiers`, `ewald.visuals`, `ewald.overlays`, `ewald.colormaps`, `ewald.themes`, `ewald.tools`, `ewald.ui_themes`, `ewald.ai_providers`, `ewald.panels`, `ewald.menu_items`, `ewald.settings_pages`, `ewald.workflows` and `ewald.codes`, or a file in `<config dir>/plugins/` with `@reader` / `@writer` / `@modifier` / `@visual` / `@overlay` / `@colormap` / `@theme` / `@ai_tool` (or `@claude_tool`) / `@ui_theme` / `@ai_provider` / `@panel` (an activity-bar side bar or a tab under the 3D view) / `@menu_item` (an entry in a menu or the 3D view's right-click menu) / `@settings_page` (a Preferences page) / `@workflow_source` (workflows a side bar lists and a notebook opens) / `@simulation_code` (another simulation code next to VASP and LAMMPS); `ewald plugins` lists what loaded. Details: [Plugins](plugins/index.md).
+Entry point groups `ewald.readers`, `ewald.writers`, `ewald.modifiers`, `ewald.visuals`, `ewald.overlays`, `ewald.colormaps`, `ewald.themes`, `ewald.tools`, `ewald.ui_themes`, `ewald.ai_providers`, `ewald.panels`, `ewald.menu_items`, `ewald.settings_pages`, `ewald.workflows`, `ewald.codes` and `ewald.table_readers`, or a file in `<config dir>/plugins/` with `@reader` / `@writer` / `@modifier` / `@visual` / `@overlay` / `@colormap` / `@theme` / `@ai_tool` (or `@claude_tool`) / `@ui_theme` / `@ai_provider` / `@panel` (an activity-bar side bar or a tab under the 3D view) / `@menu_item` (an entry in a menu or the 3D view's right-click menu) / `@settings_page` (a Preferences page) / `@workflow_source` (workflows a side bar lists and a notebook opens) / `@simulation_code` (another simulation code next to VASP and LAMMPS) / `@table_reader` (files that hold a table, for `load_table`); `ewald plugins` lists what loaded. Details: [Plugins](plugins/index.md).
 
 - `examples/plugins/bond_valence.py`: Example AI tool plugin: bond valence sums of the cations in the current frame.
 - `examples/plugins/cell_axes.py`: Example visual element plugins: cell axes and a halo around selected atoms.
 - `examples/plugins/figure_extras.py`: Example figure-style plugins: a color map, a theme and an overlay.
+- `examples/plugins/ipi_properties.py`: Example table reader plugin: i-PI's properties output (``simulation.out``).
 - `examples/plugins/local_composition.py`: Example modifier plugin: local chemical composition around every particle.
 - `examples/plugins/npz_trajectory.py`: Example reader plugin: trajectories stored as NumPy ``.npz`` archives.
 - `examples/plugins/qe_code.py`: Example simulation code plugin: Quantum ESPRESSO (pw.x) next to the built-in VASP and LAMMPS.
@@ -446,6 +448,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 |---|---|---|
 | `vasp` VASP | `XDATCAR*`, `OUTCAR*`, `vasprun*`, `OSZICAR*`, `POSCAR*`, `CONTCAR*`, `vaspout*` | run_info, check, frame_steps, workflow_step, read_thermo |
 | `lammps` LAMMPS | `*.lammpstrj`, `*.lammpstrj.gz`, `*.dump`, `*.dump.gz`, `dump*`, `log.lammps*`, `*.data` | run_info, check, frame_steps, workflow_step, open_options, read_thermo, detect |
+| `phonopy` phonopy | `band.yaml`, `mesh.yaml`, `qpoints.yaml`, `phonopy*.yaml`, `FORCE_SETS`, `FORCE_CONSTANTS` | workflow_step |
 
 | Key | Label | Default |
 |---|---|---|
