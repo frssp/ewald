@@ -80,6 +80,39 @@ Each finding says what it rests on. `check.ok` is False when any is a warning or
 `check.to_dict()` is the same as JSON, and `ewald check FILE...` prints it on the command line
 (exit status 1 when something is wrong). The AI chat has the same check as its `check_run` tool.
 
+`check_run` also takes a per-step file on its own: the path of an OSZICAR or log.lammps, or the
+table `load_table` made of it. Then the checks that need frames are left out, and the answer to
+"from when is it equilibrated, at what temperature" is two attributes away:
+
+```python
+t = load_table("T500/OSZICAR")      # Time (ps) from POTIM in T500/INCAR
+c = check_run(t)
+c.equilibrated_from_time            # 1.27 (ps); also c.equilibrated_step
+c.mean("Temperature"), c.std("Temperature")    # over the equilibrated part
+show(t, y="Temperature", mark={"equilibrated": c.equilibrated_from_time})
+```
+
+`check_run(pipe)` gives `equilibrated_from_time`, `mean` and `std` as well. Energy drift is
+fitted over the equilibrated part, so a hot start is not counted as drift. `show(..., mark=)`
+draws dashed lines at x values (a number, a list or `{label: x}`).
+
+## What a step chose: `.choices`
+
+A number from an analysis rests on choices, and some of them a step makes by itself: the window
+an MSD is fitted over, where a verb's time per frame came from, where SiteHopping's sites are and
+what counts as a hop, the charges IonicConductivity guessed, which S(q) method `"auto"` ran, the
+level an isosurface picked. The step says them in the text attribute `"<Step>.choices"`, and a
+verb's table lists them as `table.choices`:
+
+```python
+t = msd(pipe)
+t.choices
+# ["MeanSquaredDisplacement: fit window 2-7.99 ps (lags 20%-80% of the run, fit_range);
+#   time per frame 0.01 ps from the run's input files (5 MD step(s) of 2 fs between stored frames)"]
+```
+
+Ask AI is told to quote them with the numbers rather than guess what a default did.
+
 In the GUI, opening an MD run or a relaxation whose input files say so adds a `check_run(pipe)`
 cell under the load cell, run at once. Insert › Quick analysis › Run check adds one to any notebook.
 

@@ -414,6 +414,34 @@ class MenuItemPlugin:
 
 
 @dataclass
+class TableReaderPlugin:
+    """A reader of files that hold a table and no structure (a code's own log, an analysis
+    program's output): ``function(path)`` returns ``{column: values}`` (or a
+    :class:`ewald.verbs.Table`) for :func:`ewald.load_table`. It is chosen by a file name in
+    ``patterns`` (globs, case ignored) or when ``sniff(path)`` is true; lower ``priority`` first."""
+
+    name: str
+    function: Callable
+    patterns: tuple = ()
+    sniff: Callable | None = None
+    description: str = ""
+    origin: str = ""
+    priority: int = 50
+
+    def matches(self, path: str, name: str) -> bool:
+        import fnmatch
+
+        if any(fnmatch.fnmatchcase(name.lower(), p.lower()) for p in self.patterns):
+            return True
+        if self.sniff is None:
+            return False
+        try:
+            return bool(self.sniff(path))
+        except Exception:  # noqa: BLE001 - a sniffer that fails does not claim the file
+            return False
+
+
+@dataclass
 class WorkflowSourcePlugin:
     """A place workflows come from (sim-agent, an AiiDA profile): ``source`` has ``account()``,
     ``list(query, cursor) -> WorkflowPage`` and ``describe(ref) -> Workflow`` (:mod:`ewald.workflow`),

@@ -581,17 +581,48 @@ class Finding:
 @dataclass
 class RunCheck:
     """Findings of :func:`check_run` with the :class:`RunInfo` they rest on; ``equilibrated``
-    is the first equilibrated frame of an MD run (None when not checked)."""
+    is the first equilibrated frame of an MD run (None when not checked or when the run has no
+    frames, as for a table from :func:`ewald.load_table`); ``equilibrated_step`` the MD step and
+    ``equilibrated_time`` the time (ps, None without a known time step) where the equilibrated
+    part starts. ``table`` is the per-step table the MD checks read (``{column: array}``)."""
 
     info: RunInfo
     findings: list = field(default_factory=list)
     equilibrated: int | None = None
     num_frames: int = 0
+    equilibrated_step: int | None = None
+    equilibrated_time: float | None = None
+    table: dict | None = field(default=None, repr=False)
 
     @property
     def equilibrated_from_frame(self) -> int | None:
         """``equilibrated`` under the name :meth:`to_dict` (and the check_run tool) gives it."""
         return self.equilibrated
+
+    @property
+    def equilibrated_from_time(self) -> float | None:
+        """Time (ps from the start of the run) where the equilibrated part starts."""
+        return self.equilibrated_time
+
+    def equilibrated_part(self, column: str):
+        """The values of ``column`` of :attr:`table` from the equilibrated step on (all of them
+        when equilibration was not checked), NaNs left out."""
+        if not self.table:
+            raise ValueError("this run has no per-step table (no OSZICAR or log.lammps was found)")
+        if column not in self.table:
+            raise KeyError(f"no column {column!r}; the table has: {', '.join(self.table)}")
+        values = np.asarray(self.table[column], float)
+        if self.equilibrated_step is not None:
+            values = values[np.asarray(self.table["Step"], float) >= self.equilibrated_step]
+        return values[np.isfinite(values)]
+
+    def mean(self, column: str) -> float:
+        """Mean of ``column`` over the equilibrated part (``check.mean("Temperature")``)."""
+        return float(np.mean(self.equilibrated_part(column)))
+
+    def std(self, column: str) -> float:
+        """Standard deviation of ``column`` over the equilibrated part."""
+        return float(np.std(self.equilibrated_part(column)))
 
     @property
     def ok(self) -> bool:
@@ -604,6 +635,7 @@ class RunCheck:
 
     def to_dict(self) -> dict:
         return {"run": self.info.to_dict(), "ok": self.ok, "equilibrated_from_frame": self.equilibrated,
+                "equilibrated_from_step": self.equilibrated_step, "equilibrated_from_time": self.equilibrated_time,
                 "num_frames": self.num_frames, "findings": [asdict(f) for f in self.findings]}
 
     def __str__(self):
@@ -633,7 +665,12 @@ def check_run(pipe, close_contact: float = 0.5) -> RunCheck:
     the thermostat target, a stochastic thermostat (biased transport), energy drift where energy is
     conserved, LAMMPS warnings and errors, and
     atoms closer than ``close_contact`` times the sum of their covalent radii in the first and last
-    frame. Reads files and frames only; changes nothing."""
+    frame. Reads files and frames only; changes nothing.
+
+    ``pipe`` may also be a per-step file without a structure (an OSZICAR, a log.lammps): its path
+    or the table :func:`ewald.load_table` made of it. Then the checks that need frames are left
+    out; ``check_run(t).equilibrated_from_time`` (ps) and ``check_run(t).mean("Temperature")``
+    (over the equilibrated part) answer "from when is it equilibrated, at what temperature"."""
     with _compute_lock(pipe):  # the numba kernels below must not run beside the GUI's compute thread
         return _check_run(pipe, close_contact)
 
@@ -663,6 +700,9 @@ def _check_run(pipe, close_contact: float) -> RunCheck:
     paths = _source_paths(pipe)
     path = paths[0] if paths else None
     thermo = getattr(getattr(src, "thermo", None), "table", None)
+    if thermo is None and not hasattr(pipe, "compute"):
+        thermo = _thermo_of(pipe, path)
+    check.table = thermo
     code = _registered(info.code)
     hook = code.hook("check") if code is not None else None
     if hook is not None:
@@ -776,7 +816,11 @@ def _check_md(check: RunCheck, info: RunInfo, table: dict, pipe):
         frac = t0 / max(ok.sum(), 1)
         frame = _frame_of_step(pipe, info, s0)
         check.equilibrated = frame
-        where = f"step {int(s0)}" + (f" (frame {frame})" if frame is not None else "")
+        check.equilibrated_step = int(s0)
+        if info.timestep:
+            check.equilibrated_time = float(s0) * info.timestep / 1000.0
+        where = f"step {int(s0)}" + (f", {check.equilibrated_time:.3g} ps" if check.equilibrated_time is not None
+                                     else "") + (f" (frame {frame})" if frame is not None else "")
         if frac > 0.45:
             add(Finding("warning", "Not clearly equilibrated",
                         f"{name} still drifts: the equilibrated part would start at {where}, "
@@ -806,6 +850,8 @@ def _check_md(check: RunCheck, info: RunInfo, table: dict, pipe):
     if conserved and conserved[0] is not None:
         cname, e = conserved
         ok = np.isfinite(e)
+        if check.equilibrated_step is not None:   # a hot start or a jump before equilibrium is no drift
+            ok &= steps >= check.equilibrated_step
         n_atoms = _atom_count(pipe)
         dt_fs = info.timestep
         from .units import ENERGY_IN_EV, SYSTEMS
@@ -849,6 +895,48 @@ def _atom_count(pipe) -> int | None:
     try:
         return pipe.source_frame(0).count
     except Exception:  # noqa: BLE001
+        pass
+    paths = _source_paths(pipe)
+    return _atoms_in_files(paths[0]) if paths and not hasattr(pipe, "compute") else None
+
+
+_LAMMPS_ATOMS = re.compile(rb"Loop time of .* with (\d+) atoms")
+
+
+def _atoms_in_files(path: str) -> int | None:
+    """The number of atoms of the run a per-step file belongs to: the ``Loop time ... with N
+    atoms`` line of a LAMMPS log, else the counts line of the POSCAR, CONTCAR or XDATCAR next to it."""
+    try:
+        if not _basename(path).upper().startswith("OSZICAR"):
+            with open_binary(path) as fh:
+                found = _LAMMPS_ATOMS.findall(fh.read())
+            if found:
+                return int(found[-1])
+        poscar = _folder_file(path, "POSCAR") or _folder_file(path, "CONTCAR") or _folder_file(path, "XDATCAR")
+        if poscar:
+            with open_binary(poscar) as fh:
+                lines = fh.read(1 << 16).decode("utf-8", errors="replace").splitlines()
+            for line in lines[5:7]:
+                tok = line.split()
+                if tok and all(t.isdigit() for t in tok):
+                    return sum(int(t) for t in tok)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _thermo_of(source, path: str | None) -> dict | None:
+    """The per-step table of a source that is not a pipeline: a table from
+    :func:`ewald.load_table`, or the per-step file at ``path`` (an OSZICAR, a log.lammps)."""
+    if isinstance(source, dict) and "Step" in source:
+        return {k: np.asarray(v) for k, v in source.items()}
+    if not path:
+        return None
+    from .io.thermo import read_thermo
+
+    try:
+        return read_thermo(path)
+    except (OSError, ValueError, UnicodeError):
         return None
 
 

@@ -195,7 +195,8 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
     (``.<type>`` per type) from a linear fit over ``fit_range`` (fraction of the lags), or over
     the lags between ``fit_time=(t0, t1)`` (units of ``time_per_frame``, frames without it) when
     given: use it to compare runs of different length, whose fractions are different times.
-    ``.fit_start`` and ``.fit_end`` are the first and last lag time of the fit.
+    ``.fit_start`` and ``.fit_end`` are the first and last lag time of the fit, and
+    ``.choices`` says them in words (:mod:`ewald.choices`).
     ``time_per_frame`` is the time between stored frames (e.g. ps, giving D in A^2/ps;
     1 A^2/ps = 1e-4 cm^2/s); 0 reports lags in frames. ``subtract_drift`` removes the
     center-of-mass motion; ``only_selected`` uses the particles selected at frame ``start``.
@@ -232,6 +233,14 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
         self._label_units(data, ["msd"], ["MeanSquaredDisplacement.fit_start", "MeanSquaredDisplacement.fit_end"],
                           [a for a in attrs if ".diffusion_coefficient" in a])
         data.particles["MSD"] = _scatter_to_frame(data, traj, per_particle)
+        if "MeanSquaredDisplacement.fit_start" in attrs:
+            from .. import choices
+
+            unit = self._time_unit(data)
+            choices.note(data.attributes, "MeanSquaredDisplacement",
+                         choices.window(attrs["MeanSquaredDisplacement.fit_start"], attrs["MeanSquaredDisplacement.fit_end"],
+                                        unit, choices.fit_how(self.fit_range, getattr(self, "fit_time", None))),
+                         choices.time_per_frame(self.time_per_frame, unit))
 
     def _compute(self, ctx):
         be = ctx.backend
@@ -277,7 +286,8 @@ class VelocityAutocorrelation(_TrajectoryModifier):
     ``tables['vacf']`` with ``Time``, ``VACF``, ``VACF (normalized)``, per-type ``VACF <type>`` and
     the running integral ``D(t)`` = (1/3) int VACF dt, and the attribute
     ``VelocityAutocorrelation.diffusion_coefficient``: ``D(t)`` averaged over the second half of
-    ``0 .. max_lag_fraction`` of the lags. From a Velocity property whose unit is known
+    ``0 .. max_lag_fraction`` of the lags, and ``.choices`` (where the velocities came from, the
+    averaging window; :mod:`ewald.choices`). From a Velocity property whose unit is known
     (:func:`ewald.units.property_unit`: vaspout.h5 Å/fs, a LAMMPS dump's unit style) ``D`` is
     in that length squared per that time (Å$^2$/fs for vaspout.h5), with the time axis in ps
     as ``time_per_frame``; the velocities are used as read.
@@ -304,6 +314,7 @@ class VelocityAutocorrelation(_TrajectoryModifier):
             attrs.pop("_d_unit", None)
         data.tables["vacf"] = dict(table)
         data.attributes.update(attrs)
+        self._note_choices(data, table, source)
         positions = source == "positions"
         self._label_units(data, ["vacf"], per_time=list(attrs) if positions else ())
         if positions:
@@ -317,6 +328,22 @@ class VelocityAutocorrelation(_TrajectoryModifier):
             for col in table:
                 if col.startswith("VACF") and "normalized" not in col:
                     data.units[("vacf", col)] = squared
+
+    def _note_choices(self, data, table, source):
+        """Where the velocities came from and the window D was averaged over (:mod:`ewald.choices`)."""
+        from .. import choices
+
+        t = np.asarray(table["Time"])
+        if len(t) < 2 or source not in ("property", "positions"):
+            return
+        hi = max(2, int(self.max_lag_fraction * len(t)))
+        unit = self._time_unit(data)
+        how = {"property": "from the 'Velocity' property", "positions": "from finite differences of unwrapped positions"}
+        choices.note(data.attributes, "VelocityAutocorrelation",
+                     f"velocities {how[source]}" + (" (velocities='auto')" if self.velocities == "auto" else ""),
+                     f"D averaged over D(t) at {t[hi // 2]:.3g}-{t[min(hi, len(t)) - 1]:.3g} {unit} "
+                     f"(max_lag_fraction {self.max_lag_fraction:g})",
+                     choices.time_per_frame(self.time_per_frame, unit))
 
     def _compute(self, ctx):
         be = ctx.backend

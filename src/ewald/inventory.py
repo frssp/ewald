@@ -221,12 +221,12 @@ def plugins_section() -> list[str]:
            f"`{plugins.VISUAL_GROUP}`, `{plugins.OVERLAY_GROUP}`, `{plugins.COLORMAP_GROUP}`, "
            f"`{plugins.THEME_GROUP}`, `{plugins.TOOL_GROUP}`, `{plugins.UI_THEME_GROUP}`, "
            f"`{plugins.AI_PROVIDER_GROUP}`, `{plugins.PANEL_GROUP}`, `{plugins.MENU_ITEM_GROUP}`, `{plugins.SETTINGS_PAGE_GROUP}`, "
-           f"`{plugins.WORKFLOW_GROUP}` and `{plugins.CODE_GROUP}`, or a file in "
+           f"`{plugins.WORKFLOW_GROUP}`, `{plugins.CODE_GROUP}` and `{plugins.TABLE_READER_GROUP}`, or a file in "
            "`<config dir>/plugins/` with `@reader` / `@writer` / `@modifier` / `@visual` / `@overlay` / "
            "`@colormap` / `@theme` / `@ai_tool` (or `@claude_tool`) / `@ui_theme` / `@ai_provider` / `@panel` "
            "(an activity-bar side bar or a tab under the 3D view) / `@menu_item` (an entry in a menu or the 3D view's right-click menu) / `@settings_page` (a Preferences page) / `@workflow_source` (workflows "
            "a side bar lists and a notebook opens) / `@simulation_code` (another simulation code next to VASP "
-           "and LAMMPS); `ewald plugins` lists "
+           "and LAMMPS) / `@table_reader` (files that hold a table, for `load_table`); `ewald plugins` lists "
            "what loaded. "
            "Details: [Plugins](plugins/index.md).", ""]
     for path in examples:

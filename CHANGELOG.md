@@ -10,6 +10,24 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `load_table` on a LAMMPS log or OSZICAR puts a `Time` column (ps, from the input files' MD time
+  step) in front and labels temperatures (K) and OSZICAR energies (eV). `check_run` takes such a
+  table or the file's path, and every `RunCheck` has `equilibrated_from_time` (ps),
+  `equilibrated_step`, `mean(column)` and `std(column)` over the equilibrated part.
+  `show(..., mark=x or {label: x})` draws dashed lines at x values. Ask AI's research request on
+  an OSZICAR went from 90 hand-written lines (its own equilibration test) to 27.
+- Steps record the analysis choices they make themselves as the text attribute `"<Step>.choices"`
+  (`ewald.choices`; `Table.choices` for a verb's table): MSD's fit window and where its time
+  per frame came from, VACF's velocity source and averaging window, IonicConductivity's charges
+  (given, a property or guessed oxidation states) and fit window, SiteHopping's site and hop
+  definitions, StructureFactor's `"auto"` method, CreateIsosurface's automatic level and
+  GrainSegmentation's automatic merge threshold. Ask AI is told to quote them.
+- `@table_reader` plugins (`ewald.plugin_api.table_reader`, entry point group
+  `ewald.table_readers`): readers of files that hold a table, which `load_table` tries first;
+  example `examples/plugins/ipi_properties.py` (i-PI's properties output).
+- `ewald eval --category research` has three more tasks: a series checked from its OSZICARs
+  alone, Li6PS5Cl Nernst-Einstein and collective conductivity with the charges, volume and fit
+  window used, and ring statistics of amorphous carbon.
 - The API snapshot (`python -m ewald api --signatures`, D104) lists the names of the core
   `settings.json` options (`settings['viewport.backend']`), so renaming or removing one has to
   be named here like a removed parameter. A Python step's `output=` is kept in sessions.
@@ -220,6 +238,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- The table `load_table` makes of a LAMMPS log or OSZICAR starts with `Time` (ps) when the time
+  step is known, so `t.x` and `show(t, y=...)` run against time; `t["Step"]` is still there.
+- `check_run` fits the energy drift over the equilibrated part, so a hot start no longer reads
+  as drift.
 - `ewald.io.thermo.read_thermo(path)` no longer guesses: the simulation code that names the file
   (its `thermo` names, its `files` or its `detect`, e.g. a LAMMPS log of any name that starts
   with `LAMMPS (`) reads it, otherwise it raises ValueError; `load_table` then reads the file as a
