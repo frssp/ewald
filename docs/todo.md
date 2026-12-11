@@ -58,8 +58,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 ## Next
 
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): measured 2026-12-11 (docs/developer/ai-eval.md).
-  Left: decide whether Write analysis cells should be on by default (same accuracy, +26-32% cost on
-  studies for Opus/Sonnet); try the agent skill in Codex (not installed in the cloud container).
+  Write analysis cells is on by default since D130. Left: try the agent skill in Codex (not
+  installed in the cloud container).
 
 - ASE/pymatgen as the main tools inside steps (owner, 2026-10-29: record only): keep the pipeline
   and OVITO names, but teach the AI (llms.txt recipes) to do structure changes and crystallography

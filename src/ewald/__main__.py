@@ -146,7 +146,8 @@ def build_parser():
                          "knows ewald only from its training")
     ev.add_argument("--analysis-cells", action="store_true",
                     help="ask with Preferences > AI > Write analysis cells on (the AI writes its reading of a result "
-                         "as a marked markdown cell)")
+                         "as a marked markdown cell; on by default in the GUI, off in eval runs so they compare with the "
+                         "saved ones)")
     ev.add_argument("--baseline", action="store_true",
                     help="run every task twice, without and with the API reference, and print what the reference "
                          "adds (accuracy, tokens, code habits); --out saves both runs (FILE.json and FILE.baseline.json)")

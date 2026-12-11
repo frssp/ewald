@@ -247,6 +247,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Preferences › AI › Write analysis cells (`llm.analysis_cells`) is on by default (D130): Ask AI writes
+  its reading of a result as a 🟢/⚠️ markdown cell under the cell that made it.
 - `paint`, `hide`, `isolate`, `fade` and `resize` called without the frame's data
   (`pipe.add(hide("..."))`) say that they belong in an `[each frame]` cell, with an example;
   `data["ParticleType"]` names "Particle Type" as the Python spelling; an expression with

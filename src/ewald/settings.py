@@ -310,7 +310,7 @@ OPTIONS = (
            "Each question goes to the AI with the steps and functions of ewald's API reference that match "
            "its words (names, signatures, first sentences), so the AI uses them instead of writing its own "
            "code."),
-    Option("llm.analysis_cells", False, "Write analysis cells",
+    Option("llm.analysis_cells", True, "Write analysis cells",
            "When the AI chat interprets a result, it also writes its reading into the notebook as a short "
            "markdown cell under the cell that made it, starting with 🟢 (checks out) or ⚠️ (something is off "
            "or cannot be judged), with the numbers compared. Off: the reading stays in the chat."),

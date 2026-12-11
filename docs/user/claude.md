@@ -115,7 +115,7 @@ agent.ask("Add a markdown cell that explains the coordination step, then lower i
 nb.save()
 ```
 
-With Preferences › AI › **Write analysis cells** (`llm.analysis_cells`, off by default), the
+With Preferences › AI › **Write analysis cells** (`llm.analysis_cells`, on by default), the
 model also writes its reading of a result into the notebook: a short markdown cell right under
 the cell that made it, starting with 🟢 when the result checks out or ⚠️ when a value, shape or
 trend is wrong or cannot be judged, with the numbers compared (the value, what it was compared
