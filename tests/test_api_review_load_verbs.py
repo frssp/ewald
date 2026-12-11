@@ -59,7 +59,7 @@ def test_unknown_reader_keyword_names_load_the_format_and_its_keywords(opener):
     assert "load_table" not in text and "LammpsDumpReader" not in text
 
 
-@pytest.mark.parametrize("keywords", [{"typemap": {1: "Cu"}}, {"frames": ":2"}])
+@pytest.mark.parametrize("keywords", [{"typemap": {1: "Cu"}}, {"frame": ":2"}])
 def test_keyword_typo_on_a_structure_file_is_not_called_a_table(keywords):
     with pytest.raises(TypeError) as e:            # was: ValueError "... it is a table ... load_table(...)"
         load(CU, **keywords)

@@ -113,10 +113,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   and OSZICAR parsers, the GUI's open filter groups formats by reader category rather than by
   code, the Codes page cannot switch a built-in code off (the Plugins side bar does), and no AI
   tool lists the codes yet.
-- Library API, rest of the audit: frame selection when loading (`load(path, frames=...)` like ASE's
-  `index=":"`); internal state (`Color.rule`) out of `data.attributes`; `data.tables` values as
-  `verbs.Table` (a column missing from a table a step wrote as a plain dict is still a bare
-  KeyError).
+- Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
+  (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
+  takes its units from its column names, not from `data.units`; the GUI's File › Open has no
+  frame selection field (`load(..., frames=)` in the cell).
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
   beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning; the
   attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,

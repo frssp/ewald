@@ -197,6 +197,8 @@ def save_frame(data, path: str, steps: list | None = None):
             attrs[k] = v
         else:
             _save_object(k, v, arrays, meta)
+    if isinstance(getattr(data, "color_rule", None), dict) and _plain(data.color_rule):
+        meta["color_rule"] = data.color_rule
     arrays["meta"] = np.asarray(json.dumps(meta))
     arrays["attributes"] = np.asarray(json.dumps(attrs))
     if steps is not None:
@@ -320,6 +322,8 @@ def _load_extras(d, z, meta: dict):
                 g[key[len(pre) + 2:]] = z[key]
         d.grids[name] = g
     _load_objects(d, z, meta)
+    if isinstance(meta.get("color_rule"), dict):
+        d.color_rule = meta["color_rule"]
     for prop, style in meta.get("vectors", {}).items():
         try:
             d.vectors[prop] = VectorStyle(**style)
