@@ -10,6 +10,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- The Windows standalone app no longer bundles ffmpeg (84 MB) or Qt Quick/QML, Qt PDF and Qt's
+  translations (D128). MP4/AVI/MOV export installs ffmpeg when asked: File › Export › Movie
+  offers "Install ffmpeg" or "Save as GIF", and `ewald movie --install` installs it from the
+  command line (into the app's add-on folder there).
+
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:

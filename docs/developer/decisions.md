@@ -1696,6 +1696,18 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   colors; the legend in pictures only.
 - **Landed:** public PR #192.
 
+### D128. ffmpeg is installed on demand and Qt Quick/QML leave the Windows app (2026-12-11)
+
+- **Decision:** the Windows standalone app bundles no ffmpeg (imageio-ffmpeg, 84 MB): MP4/AVI/MOV
+  export installs it into the add-on folder when asked, as GPU compute does since D80 (File ›
+  Export › Movie offers "Install ffmpeg" or "Save as GIF"; Preferences › Compute › Optional
+  components; `ewald movie --install`). Qt pieces nothing loads (Qt Quick, QML, the virtual
+  keyboard, Qt PDF, Data Visualization, Qt's translations) are dropped from the build. The owner
+  picked this item ("2" of the open "In progress" list, 2026-12-11), whose next steps were these two.
+- **Alternatives:** keep ffmpeg bundled (movies work offline without a step); move the ffmpeg
+  binary to a separate download instead of pip.
+- **Landed:** public PR #NNN.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

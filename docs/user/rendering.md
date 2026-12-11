@@ -501,7 +501,9 @@ The extension picks the format: `.gif`, `.mp4` (H.264), `.avi` (Motion JPEG, pla
 PowerPoint), `.mov`, `.webm`, or `.png`/`.jpg`/`.tif` for a numbered image sequence
 (`frames.png` writes `frames_0000.png`, ...; `frame_%03d.png` also works). GIF and image
 sequences need nothing extra; video formats use the ffmpeg binary that
-imageio-ffmpeg (`pip install 'ewald[movie]'`, part of `[all]` and the standalone apps) brings, or one on your PATH. `progress=lambda i, n: ...` is called after
+imageio-ffmpeg (`pip install 'ewald[movie]'`, part of `[all]`) brings, or one on your PATH. The
+standalone Windows app installs it when asked (`ewald.exe movie --install`, Preferences › Compute ›
+Optional components, or the offer in File › Export › Movie). `progress=lambda i, n: ...` is called after
 each frame and stops early when it returns `False`. From the shell:
 
 ```bash

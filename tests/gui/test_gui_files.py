@@ -127,3 +127,35 @@ def test_session_dialogs_save_with_the_extension_and_reload(app, pipe, tmp_path,
     assert [m.name for m in w2.pipeline.modifiers] == ["ColorCoding"]
     w.close()
     w2.close()
+
+
+def test_movie_export_offers_to_install_ffmpeg(app, pipe, tmp_path, monkeypatch):
+    """Export movie to .mp4 without ffmpeg (the standalone app installs it on demand): the window
+    offers Install ffmpeg (pip in the Plugins side bar), Save as GIF or Cancel."""
+    from ewald import movie
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow(pipe)
+    monkeypatch.setattr(movie, "ffmpeg_executable", lambda: None)
+    pick = {"text": "Install ffmpeg"}
+    asked = []
+
+    def exec_(box):
+        asked.append(box.text())
+        box._picked = next((b for b in box.buttons() if b.text() == pick["text"]), None)
+        return 0
+
+    monkeypatch.setattr(QtWidgets.QMessageBox, "exec", exec_)
+    monkeypatch.setattr(QtWidgets.QMessageBox, "clickedButton", lambda box: box._picked)
+    installs = []
+    monkeypatch.setattr(w, "install_packages", installs.append)
+    assert w.export_movie(str(tmp_path / "m.mp4")) is None
+    assert installs == [["imageio-ffmpeg"]] and "ffmpeg" in asked[0] and not (tmp_path / "m.mp4").exists()
+
+    pick["text"] = "Save as GIF"
+    out = w.export_movie(str(tmp_path / "m.mp4"))
+    assert out == str(tmp_path / "m.gif") and os.path.getsize(out) > 100
+
+    pick["text"] = "Cancel"
+    assert w.export_movie(str(tmp_path / "c.mp4")) is None and len(installs) == 1 and len(asked) == 3
+    assert w._movie_encoder_ready(str(tmp_path / "x.gif")) == str(tmp_path / "x.gif") and len(asked) == 3
