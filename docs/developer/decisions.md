@@ -1706,7 +1706,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   picked this item ("2" of the open "In progress" list, 2026-12-11), whose next steps were these two.
 - **Alternatives:** keep ffmpeg bundled (movies work offline without a step); move the ffmpeg
   binary to a separate download instead of pip.
-- **Landed:** public PR #NNN.
+- **Landed:** public PR #200.
 
 ## Adding an entry
 
