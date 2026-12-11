@@ -10,6 +10,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `load(path, frames=...)` / `import_file(path, frames=...)` keep some of the frames, as ASE's
+  `index=`: `"::10"`, `"100:"`, `-1`, `[0, 50, 99]` or a `slice`; sessions and the notebook's
+  `load(...)` line keep it, an open slice follows a running simulation. A phonon `band.yaml`
+  keeps its own `frames=` (frames per period).
+- A table a step wrote as a plain dict reads back as an `ewald.verbs.Table`
+  (`data.tables["x"]["missing"]` names the columns there are; `.x`, `.columns`, `show(table)`).
+
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
@@ -180,6 +187,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `ewald.load` (and `ewald.plugin_api.load`) shows `import_file`'s parameters,
+  `load(path, format=None, frames=None, **kwargs)`, instead of `(path, *args, **kwargs)`:
+  parameter `*args` removed; nothing positional past `format` was ever taken.
+- The color rule of a frame is `data.color_rule`, no longer `data.attributes["Color.rule"]`
+  (attributes hold results; `ewald.color_rule.rule(data)` reads it as before, and a rule a
+  plugin still writes as the attribute is read too).
+- The `frames` keyword of `load()` is now its frame selection: a reader option named `frames`
+  (other than the phonon readers' own) is no longer passed to the reader.
 - The type legend (D127): `type_legend=True` writes the types' names in bold in their colors on
   a quiet panel, without the round swatches, and the 3D view shows it too.
 - A low Plots panel (D126) keeps one row of controls, with Save plot…, Clear and the histogram
