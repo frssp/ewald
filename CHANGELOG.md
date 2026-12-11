@@ -10,6 +10,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `GridSlice` also writes its section as a 2D table (`data.tables["slice"]`: `u`, `v` in Å and the
+  values, NaN outside the cell), so `show(pipe, table="slice")` draws a contour map with equal axes.
+
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
@@ -321,6 +324,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- Atoms hidden with `hide`/`isolate` (Transparency 1) take both halves of their bonds with them, so
+  visible neighbours keep no stubs pointing at nothing, and a type whose atoms are all hidden (or
+  whose view `transparency` is 1) leaves the type legend, in every renderer and both viewports.
 - Closing a notebook frees its IPython shell and the data in its namespace: IPython's exit hook kept
   every shell alive until quit, then cleared and garbage-collected each one, so quitting after many
   notebooks took long.
