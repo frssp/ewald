@@ -84,11 +84,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   wrote a spglib Python step; structure editing is deferred); a 2D contour plot of a grid slice
   (`GridSlice` is a 3D cross-section only).
 
-- Cell drag: a cell cannot be dragged into another notebook tab yet (cut and paste with X / V
-  works across tabs).
-- Running-cell marks in a kernel notebook: when a cell rebinds `pipe` and the cells below run
-  again inside the kernel, only the first cell is marked as running (the kernel reports the rest
-  when they are all done); the kernel bridge could send a start message per cell.
+- Cells dragged into another notebook tab land without their outputs (as cut and paste does),
+  so a code cell shows its results there only after it runs again.
 - Trajectory tubes (`trajectory_style="tube"`): the vector renderer paints each piece at the depth
   of its start (painter's algorithm), so a piece that ends inside an atom nearer the camera than its
   start can cover that atom, as lines do there; sorting by the far end or splitting pieces at atom
@@ -116,9 +113,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   and OSZICAR parsers, the GUI's open filter groups formats by reader category rather than by
   code, the Codes page cannot switch a built-in code off (the Plugins side bar does), and no AI
   tool lists the codes yet.
-- Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
-  Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
-  keep metadata), and so is a hidden output (Jupyter's `collapsed`).
 - Library API, rest of the audit: frame selection when loading (`load(path, frames=...)` like ASE's
   `index=":"`); internal state (`Color.rule`) out of `data.attributes`; `data.tables` values as
   `verbs.Table` (a column missing from a table a step wrote as a plain dict is still a bare
