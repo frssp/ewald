@@ -314,6 +314,7 @@ def load_code(pipeline: Pipeline, name: str = PIPELINE_NAME) -> str | None:
         return None
     args = [repr(src.path)] + ([f"format={src.format!r}"] if getattr(src, "format", None) else []) + \
         ([f"join={src.join!r}"] if getattr(src, "join", "timestep") != "timestep" else []) + \
+        ([f"frames={src.frames!r}"] if getattr(src, "frames", None) is not None else []) + \
         [f"{k}={v!r}" for k, v in getattr(src, "kwargs", {}).items()]
     return f"{name} = load({', '.join(args)})"
 

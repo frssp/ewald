@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .arrows import Arrows
+from .numba_guard import lazy_jit
 from .mesh import SurfaceMesh
 
 
@@ -604,9 +605,11 @@ class TrajectoryLinesVis(VisualElement):
             pos = np.clip(np.searchsorted(here[order], ids[starts]), 0, data.count - 1)
             hit = here[order][pos] == ids[starts]
             colors[hit] = np.clip(default_colors(data, self.type_colors), 0, 1)[order][pos[hit]]
-        # a strip per run of kept points of one line, at least two points long; wrapped paths
-        # (GenerateTrajectoryLines unwrapped=False) break where a step jumps across the cell
+        # a strip per run of kept points of one line, at least two points long; a step of a wrapped
+        # path (GenerateTrajectoryLines unwrapped=False) that jumps across the cell is clipped at the
+        # cell faces as OVITO does: the path leaves through one face and comes back through the other
         jump = _periodic_jumps(pts, data.cell)
+        extra, extra_from = [], []   # clip points past the table's: position, (i, j, t) to interpolate
         strips, owner = [], []
         for k, (s, m) in enumerate(zip(starts, sizes)):
             idx = np.arange(s, s + m)
@@ -614,34 +617,39 @@ class TrajectoryLinesVis(VisualElement):
                 idx = idx[keep[s:s + m]]
             if len(idx) < 2:
                 continue
-            cut = (np.diff(idx) > 1) | jump[idx[1:]]
-            for run in np.split(idx, np.flatnonzero(cut) + 1):
-                if len(run) > 1:
-                    strips.append(run)
+            for run in np.split(idx, np.flatnonzero(np.diff(idx) > 1) + 1):
+                for strip in _clip_run(run, pts, jump, data.cell, extra, extra_from):
+                    strips.append(strip)
                     owner.append(k)
         if not strips:
             return None
+        if extra:
+            i, j, t = (np.array(c) for c in zip(*extra_from))
+            pts = np.vstack([pts, extra])
+            if values is not None:
+                values = np.r_[values, (1 - t) * values[i] + t * values[j]]
         radius = self.radius or None   # None: as wide as the line on screen
         if values is None:
-            return [("trajectories", self._shape(Lines(pts, strips, colors[owner], self.width, radius)))]
+            return [("trajectories", self._shape(Lines(pts, strips, colors[owner], self.width, radius), len(ids)))]
         from .colormaps import get_colormap
 
         # the map spans the whole Time window, not just the trail drawn so far: colors keep their meaning
         # while the trail grows frame by frame
         span = self._window(table, time, data, ctx, trail=False)
-        lo, hi = self._limits(values if span is None else values[span])
+        lo, hi = self._limits(values[:len(ids)] if span is None else values[:len(ids)][span])
         span = hi - lo if hi > lo else 1.0
         rgb = np.asarray(get_colormap(self.colormap)(np.clip((values - lo) / span, 0, 1)), float)[:, :3]
         rgb[~np.isfinite(values)] = 0.5
         if self.colorbar:
             self._bar = {"title": str(self.color_by), "cmap": self.colormap, "range": (float(lo), float(hi))}
-        return [("trajectories", self._shape(Lines(pts, strips, None, self.width, radius, point_rgb=rgb)))]
+        return [("trajectories", self._shape(Lines(pts, strips, None, self.width, radius, point_rgb=rgb), len(ids)))]
 
-    def _shape(self, lines: Lines):
-        """``lines`` as drawn in this style: themselves, or (tube) as cylinders."""
+    def _shape(self, lines: Lines, cut_from: int):
+        """``lines`` as drawn in this style: themselves, or (tube) as cylinders (points from ``cut_from``
+        on are where a wrapped path was cut at a cell face)."""
         if self.style != "tube":
             return lines
-        return line_tubes(lines, self.radius or TRAJECTORY_TUBE_RADIUS)
+        return line_tubes(lines, self.radius or TRAJECTORY_TUBE_RADIUS, flat_from=cut_from)
 
     def legend(self, data, ctx):
         return getattr(self, "_bar", None)
@@ -727,11 +735,160 @@ def _periodic_jumps(points, cell) -> np.ndarray:
     return out
 
 
-def line_tubes(lines: Lines, radius: float, bend: float = 20.0) -> Cylinders:
+def _clip_run(run, points, jump, cell, extra, extra_from):
+    """``run`` (indices into ``points``, one line) as strips that never cross the cell: a step that
+    ``jump``s to another periodic image is cut where it leaves the cell along its nearest-image
+    direction and goes on from the opposite face (a step across an edge or a corner leaves short
+    pieces in between). New points are appended to ``extra`` (and ``(i, j, t)``, where they sit on
+    the step from point i to j, to ``extra_from``), their indices continuing past ``points``."""
+    cuts = np.flatnonzero(jump[run[1:]])
+    if not len(cuts):
+        return [run]
+    tol = 1e-6 * max(1.0, float(np.abs(cell.matrix).max()))
+    base = len(points)
+
+    def at(k):
+        return points[k] if k < base else extra[k - base]
+
+    def add(p, i, j, t):
+        extra.append(p)
+        extra_from.append((i, j, t))
+        return base + len(extra) - 1
+
+    out, current = [], [int(q) for q in run[:cuts[0] + 1]]
+    for c, nxt in zip(cuts, list(cuts[1:]) + [len(run) - 1]):
+        i, j = int(run[c]), int(run[c + 1])
+        for start, end, t0, t1 in _clip_step(points[i], points[j], cell):
+            if np.linalg.norm(start - at(current[-1])) > tol:   # a new piece, not going on from the last
+                out.append(current)
+                current = [add(start, i, j, t0)]
+            current.append(j if np.linalg.norm(end - points[j]) <= tol else add(end, i, j, t1))
+        if current[-1] != j:
+            out.append(current)
+            current = [j]
+        current.extend(int(q) for q in run[c + 2:nxt + 1])
+    out.append(current)
+    return [np.array(s) for s in out if len(s) > 1]
+
+
+def _clip_step(a, b, cell):
+    """The step from ``a`` to ``b`` (positions in different periodic images) along its nearest-image
+    direction, cut at the cell faces into pieces ``(start, end, t_start, t_end)`` inside the cell
+    (``t``: fraction of the step, to interpolate colors). The first starts at ``a``; the last ends at
+    ``b`` when both are inside the cell."""
+    a = np.asarray(a, float)
+    fa = cell.to_fractional(a[None])[0]
+    df = cell.to_fractional(cell.minimum_image((np.asarray(b, float) - a)[None]) + cell.origin)[0]
+    ts = {0.0, 1.0}
+    for k in np.flatnonzero(cell.pbc):
+        if abs(df[k]) > 1e-12:
+            lo, hi = sorted((fa[k], fa[k] + df[k]))
+            ts.update(min(1.0, max(0.0, (q - fa[k]) / df[k]))
+                      for q in range(int(np.floor(lo)), int(np.ceil(hi)) + 1) if lo - 1e-9 <= q <= hi + 1e-9)
+    bounds = sorted(ts)
+    periodic = cell.pbc.astype(float)
+    pieces, shift0 = [], None
+    for t0, t1 in zip(bounds[:-1], bounds[1:]):
+        if t1 - t0 < 1e-9:
+            continue
+        shift = np.floor(fa + 0.5 * (t0 + t1) * df) * periodic
+        shift0 = shift if shift0 is None else shift0
+        start, end = cell.to_cartesian(np.array([fa + t0 * df, fa + t1 * df]) - (shift - shift0))
+        pieces.append((start, end, t0, t1))
+    return pieces
+
+
+# Level of detail of trajectory tubes: consecutive pieces merge into one cylinder while every point
+# between stays within this fraction of the tube radius of it (and, for a color map, its colors
+# within TUBE_COLOR_TOLERANCE), at most TUBE_MERGE pieces: smooth paths of fine time steps need a
+# fraction of the cylinders and look the same, in every renderer.
+TUBE_TOLERANCE = 0.2
+TUBE_COLOR_TOLERANCE = 1.0 / 64
+TUBE_MERGE = 64
+
+
+@lazy_jit(cache=True, nogil=True)
+def _simplify_strips(points, rgb, flat, offsets, tol, ctol, most):  # pragma: no cover - numba
+    """Keep mask over ``flat`` (the strips' point indices back to back, strip k from offsets[k]):
+    greedy, each kept point reaches as far along its strip as the tolerances allow."""
+    keep = np.zeros(len(flat), np.bool_)
+    tol2 = tol * tol
+    for k in range(len(offsets) - 1):
+        lo, hi = offsets[k], offsets[k + 1]
+        if hi - lo < 1:
+            continue
+        keep[lo] = True
+        keep[hi - 1] = True
+        anchor = lo
+        while anchor < hi - 1:
+            best = anchor + 1
+            end = anchor + 2
+            while end < hi and end - anchor <= most:
+                a = points[flat[anchor]]
+                d = points[flat[end]] - a
+                dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+                ok = dd > 0
+                for q in range(anchor + 1, end):
+                    if not ok:
+                        break
+                    v = points[flat[q]] - a
+                    t = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / dd
+                    if t <= 0 or t >= 1:
+                        ok = False
+                        break
+                    e0 = v[0] - t * d[0]; e1 = v[1] - t * d[1]; e2 = v[2] - t * d[2]
+                    if e0 * e0 + e1 * e1 + e2 * e2 > tol2:
+                        ok = False
+                        break
+                    if rgb.shape[0] > 1:
+                        for c in range(3):
+                            want = rgb[flat[anchor], c] + t * (rgb[flat[end], c] - rgb[flat[anchor], c])
+                            if abs(rgb[flat[q], c] - want) > ctol:
+                                ok = False
+                        if abs(rgb[flat[end], 0] - rgb[flat[anchor], 0]) + abs(rgb[flat[end], 1] - rgb[flat[anchor], 1]) \
+                                + abs(rgb[flat[end], 2] - rgb[flat[anchor], 2]) > 3 * ctol:
+                            ok = False
+                if not ok:
+                    break
+                best = end
+                end += 1
+            keep[best] = True
+            anchor = best
+    return keep
+
+
+def simplify_lines(lines: Lines, tolerance: float, color_tolerance: float = TUBE_COLOR_TOLERANCE,
+                   most: int = TUBE_MERGE) -> Lines:
+    """``lines`` with the points left out that lie within ``tolerance`` (Angstrom) of the piece
+    joining their neighbours (and, with ``point_rgb``, whose colors the merged piece keeps within
+    ``color_tolerance``), merging at most ``most`` pieces into one."""
+    strips = [np.asarray(s, np.int64) for s in lines.strips if len(s) > 1]
+    if not strips or tolerance <= 0:
+        return lines
+    flat = np.concatenate(strips)
+    offsets = np.cumsum([0] + [len(s) for s in strips]).astype(np.int64)
+    rgb = np.zeros((1, 3)) if lines.point_rgb is None else np.ascontiguousarray(lines.point_rgb, float)
+    keep = _simplify_strips(np.ascontiguousarray(lines.points, float), rgb, flat, offsets, float(tolerance),
+                            float(color_tolerance), int(most))
+    if keep.all():
+        return lines
+    new = [flat[offsets[k]:offsets[k + 1]][keep[offsets[k]:offsets[k + 1]]] for k in range(len(strips))]
+    rgb_strips = None
+    if lines.rgb is not None:
+        rgb_strips = np.asarray(lines.rgb, float)[[k for k, s in enumerate(lines.strips) if len(s) > 1]]
+    return Lines(lines.points, new, rgb_strips, lines.width, lines.radius, point_rgb=lines.point_rgb)
+
+
+def line_tubes(lines: Lines, radius: float, bend: float = 20.0, tolerance: float | None = None,
+               flat_from: int | None = None) -> Cylinders:
     """``lines`` as solid tubes of ``radius`` (Angstrom): one cylinder per piece in its color (the mean
     of its ends' for a color map), round at both ends of a strip and at every joint that bends more than
     ``bend`` degrees (the piece's end cap fills the outside of the bend; a straighter joint needs none,
-    and the vector renderer would draw a bead there), so every renderer draws the same smooth tube."""
+    and the vector renderer would draw a bead there), so every renderer draws the same smooth tube.
+    Nearly straight runs of pieces become one cylinder (see :func:`simplify_lines`; ``tolerance`` is a
+    fraction of ``radius``, default ``TUBE_TOLERANCE``; 0 keeps every piece). Strip ends at points
+    from ``flat_from`` on (where a wrapped path was cut at a cell face) get flat caps."""
+    lines = simplify_lines(lines, (TUBE_TOLERANCE if tolerance is None else tolerance) * float(radius))
     seg = lines.segments()
     n = [len(s) - 1 for s in lines.strips if len(s) > 1]
     first = np.zeros(len(seg), bool)
@@ -741,9 +898,13 @@ def line_tubes(lines: Lines, radius: float, bend: float = 20.0) -> Cylinders:
     d = b - a
     d = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
     straight = np.r_[np.einsum("ij,ij->i", d[:-1], d[1:]), 1.0] >= np.cos(np.radians(bend))
+    start_cap = np.where(first, "round", "none")
+    end_cap = np.where(last | ~straight, "round", "none")
+    if flat_from is not None:   # ends cut off at a cell face are flat, as bonds leaving the cell (D50)
+        start_cap[first & (seg[:, 0] >= flat_from)] = "flat"
+        end_cap[last & (seg[:, 1] >= flat_from)] = "flat"
     return Cylinders(a, b, float(radius), lines.segment_colors(ink=(0.3, 0.3, 0.3)),
-                     start_cap=np.where(first, "round", "none"),
-                     end_cap=np.where(last | ~straight, "round", "none"))
+                     start_cap=start_cap, end_cap=end_cap)
 
 
 _CELL_EDGES = [(0, 1), (0, 2), (0, 3), (1, 4), (1, 5), (2, 4), (2, 6), (3, 5), (3, 6), (4, 7), (5, 7), (6, 7)]

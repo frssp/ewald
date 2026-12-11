@@ -14,6 +14,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   translations (D128). MP4/AVI/MOV export installs ffmpeg when asked: File › Export › Movie
   offers "Install ffmpeg" or "Save as GIF", and `ewald movie --install` installs it from the
   command line (into the app's add-on folder there).
+- Trajectory tubes merge nearly straight runs of steps into one cylinder (within a fifth of the
+  radius, color maps kept), so long smooth paths draw with far fewer cylinders in every renderer.
+- `load(path, frames=...)` / `import_file(path, frames=...)` keep some of the frames, as ASE's
+  `index=`: `"::10"`, `"100:"`, `-1`, `[0, 50, 99]` or a `slice`; sessions and the notebook's
+  `load(...)` line keep it, an open slice follows a running simulation. A phonon `band.yaml`
+  keeps its own `frames=` (frames per period).
+- A table a step wrote as a plain dict reads back as an `ewald.verbs.Table`
+  (`data.tables["x"]["missing"]` names the columns there are; `.x`, `.columns`, `show(table)`).
 
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
@@ -185,6 +193,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `ewald.load` (and `ewald.plugin_api.load`) shows `import_file`'s parameters,
+  `load(path, format=None, frames=None, **kwargs)`, instead of `(path, *args, **kwargs)`:
+  parameter `*args` removed; nothing positional past `format` was ever taken.
+- The color rule of a frame is `data.color_rule`, no longer `data.attributes["Color.rule"]`
+  (attributes hold results; `ewald.color_rule.rule(data)` reads it as before, and a rule a
+  plugin still writes as the attribute is read too).
+- The `frames` keyword of `load()` is now its frame selection: a reader option named `frames`
+  (other than the phonon readers' own) is no longer passed to the reader.
 - The type legend (D127): `type_legend=True` writes the types' names in bold in their colors on
   a quiet panel, without the round swatches, and the 3D view shows it too.
 - A low Plots panel (D126) keeps one row of controls, with Save plot…, Clear and the histogram
@@ -325,6 +341,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- Wrapped trajectory paths (`unwrapped=False`) are cut at the cell faces, as OVITO does, instead
+  of breaking with a gap where a step crosses the cell; tubes end flat there.
+- SVG/PDF paint trajectory tubes and lines in short pieces at their own depths, so a path that runs
+  behind an atom no longer covers it.
+- The ray tracer (CPU and GPU) draws unlit meshes (`SurfaceMesh.lit=False`, grid slices) in their
+  own colors without light, shadows or ambient occlusion, as the other renderers do.
 
 - Closing a notebook frees its IPython shell and the data in its namespace: IPython's exit hook kept
   every shell alive until quit, then cleared and garbage-collected each one, so quitting after many
