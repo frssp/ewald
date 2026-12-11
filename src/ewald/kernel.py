@@ -163,8 +163,10 @@ class Kernel:
             self._dir = None
 
     # ------------------------------------------------------------ requests
-    def _call(self, code: str, timeout: float | None = None, hint: str | None = None) -> str:
-        """Run bridge code; returns what it printed. A Python error there raises KernelError."""
+    def _call(self, code: str, timeout: float | None = None, hint: str | None = None, on_line=None) -> str:
+        """Run bridge code; returns what it printed. A Python error there raises KernelError.
+        ``on_line(line)`` sees each printed line as it arrives and returns True for a line it
+        took (left out of the result)."""
         with self._lock:
             if not self.alive:
                 raise KernelError(f"{self.display_name} is not running")
@@ -186,7 +188,17 @@ class Kernel:
                 if msg.get("parent_header", {}).get("msg_id") != msg_id:
                     continue
                 kind, content = msg["msg_type"], msg["content"]
-                if kind == "stream":
+                if kind == "stream" and on_line is not None:
+                    partial = (printed.pop() if printed and not printed[-1].endswith("\n") else "") + \
+                        content.get("text", "")
+                    lines = partial.split("\n")   # not splitlines: it also splits at the mark's \x1e
+                    for k, line in enumerate(lines):
+                        last = k == len(lines) - 1
+                        if last and not line:
+                            continue
+                        if last or not on_line(line.rstrip("\r")):
+                            printed.append(line if last else line + "\n")
+                elif kind == "stream":
                     printed.append(content.get("text", ""))
                 elif kind == "error":
                     error = f"{content.get('ename')}: {content.get('evalue')}"
@@ -197,9 +209,11 @@ class Kernel:
             return "".join(printed)
 
     def run(self, cells: list, index: int, run_below: bool = True, counter: int = 0, pipeline_name: str = "pipe",
-            path: str | None = None, data_dirs=(), plot_style=("publication", None)) -> dict:
+            path: str | None = None, data_dirs=(), plot_style=("publication", None), on_cell=None) -> dict:
         """Run cell ``index`` of ``cells`` (``[{id, kind, source}]``) in the kernel; the bridge's result.
-        ``plot_style`` is the notebook's ``(style, tokens, user rcParams)`` for the cells' own matplotlib plots."""
+        ``plot_style`` is the notebook's ``(style, tokens, user rcParams)`` for the cells' own matplotlib plots.
+        ``on_cell(id, running)`` is called as each cell starts and ends there (the cells below
+        run again when this one makes a new ``pipe``)."""
         self.start()
         folder = self._dir
         if folder is None:   # shut down from the GUI thread right after it started
@@ -208,7 +222,8 @@ class Kernel:
         args = [cells, index, bool(run_below), int(counter), out, pipeline_name, path, list(data_dirs),
                 list(plot_style)]
         # not under the lock for the whole cell: shutdown() (closing the tab) must get it at once
-        self._call(f"_ewald_bridge.run(*__import__('json').loads({json.dumps(json.dumps(args))}))")
+        self._call(f"_ewald_bridge.run(*__import__('json').loads({json.dumps(json.dumps(args))}))",
+                   on_line=None if on_cell is None else lambda line: _cell_mark(line, on_cell))
         with open(out, encoding="utf-8") as f:
             return json.load(f)
 
@@ -237,6 +252,20 @@ class Kernel:
     def set_enabled(self, pipeline_name: str, step_id: int, on: bool):
         """Switch a step of the kernel's pipeline on or off (the GUI's step checkbox)."""
         self._call(f"_ewald_bridge.set_enabled({pipeline_name}, {int(step_id)}, {bool(on)})")
+
+
+def _cell_mark(line: str, on_cell) -> bool:
+    """Pass a ``CELL_MARK`` line of :func:`ewald.kernel_bridge.run` to ``on_cell``; False for other lines."""
+    from .kernel_bridge import CELL_MARK
+
+    if not line.startswith(CELL_MARK):
+        return False
+    try:
+        mark = json.loads(line[len(CELL_MARK):])
+        on_cell(str(mark["id"]), bool(mark["running"]))
+    except (ValueError, KeyError, TypeError):
+        pass
+    return True
 
 
 def _short(python: str | None) -> str:

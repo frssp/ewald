@@ -477,10 +477,11 @@ class AllFramesModifier(PythonModifier):
             if out is not None:
                 return out
             return None
-        tables, attributes, particles = cache[1]
+        tables, attributes, particles, units = (*cache[1], {})[:4]
         for k, v in tables.items():
-            data.tables[k] = dict(v)
+            data.tables[k] = _table_copy(v)
         data.attributes.update(attributes)
+        data.units.update(units)
         for k, v in particles.items():
             if len(v) != data.count:
                 raise ValueError(f"{self.name}: per-particle result '{k}' has {len(v)} values, but frame "
@@ -491,15 +492,25 @@ class AllFramesModifier(PythonModifier):
 
 def _contents(data) -> tuple:
     return ({k: _table_id(v) for k, v in data.tables.items()}, {k: id(v) for k, v in data.attributes.items()},
-            {k: id(v) for k, v in data.particles.items()})
+            {k: id(v) for k, v in data.particles.items()}, dict(getattr(data, "units", None) or {}))
 
 
 def _changes(before: tuple, data) -> tuple:
-    """Tables, attributes and particle properties of ``data`` that are new or replaced since ``before``."""
-    tables, attributes, particles = before
-    return ({k: dict(v) for k, v in data.tables.items() if tables.get(k) != _table_id(v)},
+    """Tables, attributes, particle properties and recorded units of ``data`` that are new or
+    replaced since ``before`` (a :class:`~ewald.verbs.Table` keeps its labels and units)."""
+    tables, attributes, particles, units = before
+    return ({k: _table_copy(v) for k, v in data.tables.items() if tables.get(k) != _table_id(v)},
             {k: v for k, v in data.attributes.items() if attributes.get(k) != id(v)},
-            {k: v for k, v in data.particles.items() if particles.get(k) != id(v)})
+            {k: v for k, v in data.particles.items() if particles.get(k) != id(v)},
+            {k: u for k, u in (getattr(data, "units", None) or {}).items() if units.get(k, _NOTHING) != u})
+
+
+def _table_copy(table):
+    """A table with new containers around the same columns: a plain dict, or a copy of a
+    :class:`~ewald.verbs.Table` (labels, attributes and units kept)."""
+    import copy
+
+    return dict(table) if type(table) is dict else copy.copy(table)
 
 
 def each_frame(function: Callable) -> Callable:

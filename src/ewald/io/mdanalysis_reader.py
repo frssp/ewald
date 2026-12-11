@@ -16,6 +16,7 @@ import warnings
 import numpy as np
 
 from ..data import Cell, DataCollection
+from ..units import PROPERTY
 from .base import FrameReader
 from .xdatcar import species_name
 
@@ -93,6 +94,7 @@ class MDAnalysisReader(FrameReader):
         data.particles["Particle Identifier"] = np.arange(1, ts.n_atoms + 1)
         if ts.has_velocities:
             data.particles["Velocity"] = np.asarray(ts.velocities, float)
+            data.units[(PROPERTY, "Velocity")] = "Å/ps"     # MDAnalysis' own units
         if ts.has_forces:
             data.particles["Force"] = np.asarray(ts.forces, float)
         data.attributes["Timestep"] = int(ts.data.get("step", ts.frame))

@@ -34,10 +34,14 @@ def read_lammps_log(path) -> dict:
     rows: dict[int, dict] = {}
     names: dict[str, None] = {}
     cols, multi, yaml = None, None, None
+    style = None
     with open_binary(path) as fh:
         for line in fh:
             tok = line.split()
             if not tok:
+                continue
+            if tok[0] == b"units" and len(tok) == 2 and cols is None and multi is None and yaml is None:
+                style = tok[1].decode("ascii", "replace").lower()   # the log echoes the input's units command
                 continue
             if tok[0] == b"keywords:":   # thermo_modify line yaml: "keywords: ['Step', 'Temp', ]"
                 yaml = [k.decode() for k in _YAML_KEY.findall(line)]
@@ -96,7 +100,16 @@ def read_lammps_log(path) -> dict:
     for name in names:
         if name != "Step":
             table[name] = np.array([rows[s].get(name, np.nan) for s in order], dtype=float)
-    return table
+    return LogTable(table, style)
+
+
+class LogTable(dict):
+    """The table of a LAMMPS log, with the unit style its ``units`` command named (``units``,
+    None when the log has none: LAMMPS then runs in lj units, which ewald does not assume)."""
+
+    def __init__(self, columns, units: str | None = None):
+        super().__init__(columns)
+        self.units = units
 
 
 _MULTI_PAIR = re.compile(rb"(\S+)\s+=\s+(\S+)")
@@ -143,6 +156,7 @@ def merge_tables(tables) -> dict:
     tables = [t for t in tables if t]
     if len(tables) == 1:
         return tables[0]
+    styles = [s for t in tables if (s := getattr(t, "units", None)) is not None]
     steps = np.unique(np.concatenate([np.asarray(t["Step"]) for t in tables]))
     out = {"Step": steps}
     for t in tables:
@@ -159,15 +173,17 @@ def merge_tables(tables) -> dict:
             ok = ~np.isnan(vals)
             merged[idx[ok]] = vals[ok]
             out[name] = merged
-    return out
+    return LogTable(out, styles[-1]) if styles else out
 
 
 class Thermo:
     """A per-step table and the files it came from; see the module docstring."""
 
-    def __init__(self, table: dict, sources=()):
+    def __init__(self, table: dict, sources=(), units: str | None = None):
         self.table = table
         self.sources = list(sources)
+        self.units = units if units is not None else getattr(table, "units", None)
+        self._plain = table if type(table) is dict else dict(table)   # what frames get as "Steps"
         self._row = {int(s): i for i, s in enumerate(table["Step"])}
 
     @property
@@ -196,7 +212,9 @@ class Thermo:
     def annotate(self, data) -> None:
         for k, v in self.row(data.attributes.get("Timestep")).items():
             data.attributes.setdefault(k, v)
-        data.tables["Steps"] = self.table
+        if self.units is not None:   # the log's unit style, for a dump that has no ITEM: UNITS
+            data.attributes.setdefault("Units", self.units)
+        data.tables["Steps"] = self._plain
 
     def __repr__(self):
         return f"<Thermo {len(self)} steps, columns {self.columns}>"
