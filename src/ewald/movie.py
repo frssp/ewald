@@ -33,6 +33,17 @@ def ffmpeg_executable() -> str | None:
         return shutil.which("ffmpeg")
 
 
+def install_hint() -> str:
+    """How to get ffmpeg here: the standalone app installs it as an optional component (it is
+    not bundled, to keep the download small), a Python install takes the ``movie`` extra."""
+    from .interpreter import is_frozen
+
+    if is_frozen():
+        return ("install it from Preferences › Compute › Optional components (Movie export), "
+                "or run: ewald.exe movie --install")
+    return "pip install imageio-ffmpeg (the ewald[movie] extra) or install ffmpeg"
+
+
 def sequence_pattern(filename: str) -> str:
     """'frames/img.png' -> 'frames/img_{:04d}.png'; '%04d' and '{...}' patterns are kept."""
     name = str(filename)
@@ -61,8 +72,8 @@ class MovieWriter:
         self._gif = []
         self._proc = None
         if self.ext in VIDEO_CODECS and ffmpeg_executable() is None:
-            raise RuntimeError(f"{self.ext} export needs ffmpeg: pip install imageio-ffmpeg "
-                               "(the ewald[movie] extra) or install ffmpeg, or write a .gif or PNG sequence instead")
+            raise RuntimeError(f"{self.ext} export needs ffmpeg: {install_hint()}, "
+                               "or write a .gif or PNG sequence instead")
 
     def _flatten(self, img):
         img = np.asarray(img)
