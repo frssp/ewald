@@ -120,7 +120,13 @@ color.
 joints, the same solid tubes in the viewport, the OpenGL 1.x viewport, the ray tracer and SVG/PDF.
 `trajectory_radius` is their radius in Angstrom (default 0.08). With the default
 `trajectory_style="line"` it only sets the tube radius of ray-traced lines (default: as wide as
-the line in the other renderers).
+the line in the other renderers). Nearly straight runs of steps are drawn as one cylinder while
+every point stays within a fifth of the radius of it, so smooth paths of fine time steps need a
+small part of the cylinders and look the same (200k steps of 50 atoms became under 4k tubes).
+Wrapped paths (`GenerateTrajectoryLines(unwrapped=False)`) are cut at the cell faces, as in OVITO:
+a step that leaves the cell ends at the face it leaves through (a flat end on a tube) and goes on
+from the opposite face. SVG/PDF paint the tubes and lines in short pieces, each at its own depth,
+so a path that runs behind an atom goes under it.
 
 ```python
 view(pipe, trajectory_style="tube", trajectory_radius=0.1, trajectory_color_by="Time")
@@ -213,7 +219,9 @@ pipe.render("fig.png", renderer="raytrace", light=[0, 0, 1])     # head-on, one 
 
 Polyhedra, isosurfaces and grid slices are `data.surfaces` meshes made by a step
 (`CoordinationPolyhedra` makes `coordination-polyhedra`, `CreateIsosurface` its `identifier` and
-`identifier + "-"`). The view restyles them by that name without editing the step:
+`identifier + "-"`). A grid slice keeps the exact colors of its color map in every renderer: it is
+unlit (`SurfaceMesh.lit`), with no light, shadow or ambient occlusion in the ray tracer either. The
+view restyles them by that name without editing the step:
 
 ```python
 pipe.view.surface("coordination-polyhedra", color="teal", transparency=0.5, edges=False)
