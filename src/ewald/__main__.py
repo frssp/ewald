@@ -27,8 +27,11 @@ def build_parser():
     r.add_argument("--type-map", default=None, help="LAMMPS types, e.g. 1=Cu,2=Zr")
     r.add_argument("--ao", action="store_true", help="screen-space ambient occlusion")
     mv = sub.add_parser("movie", help="render frames to .mp4/.gif/.avi/.mov or a PNG sequence")
-    mv.add_argument("input", help="structure/trajectory file or .ewald session")
-    mv.add_argument("output")
+    mv.add_argument("input", nargs="?", help="structure/trajectory file or .ewald session")
+    mv.add_argument("output", nargs="?")
+    mv.add_argument("--install", action="store_true",
+                    help="install ffmpeg for .mp4/.avi/.mov (imageio-ffmpeg, about 40 MB), into the "
+                         "standalone app's add-on folder when run from it, and exit")
     mv.add_argument("--fps", type=float, default=10)
     mv.add_argument("--start", type=int, default=0)
     mv.add_argument("--stop", type=int, default=None)
@@ -214,23 +217,31 @@ EXTRAS = {"PySide6": "gui", "pyvistaqt": "gui", "qtconsole": "gui", "MDAnalysis"
 CORE = {"anthropic": "anthropic", "openai": "openai", "h5py": "h5py", "spglib": "spglib"}
 
 
+def _install_component(module: str) -> int:
+    """pip install the optional component ``module`` (``settings.INSTALLABLE``) where this EWALD
+    finds it: the running Python, or the standalone app's add-on folder; pip's exit status."""
+    import os
+    import subprocess
+
+    from . import plugin_catalog, settings
+
+    reqs = settings.installable(module)
+    cmd = plugin_catalog.pip_command("install", reqs)
+    print(" ".join(cmd))
+    env = {**os.environ, **plugin_catalog.pip_env(reqs)}
+    return subprocess.run(cmd, env=env).returncode
+
+
 def _gpu_cmd(args):
     from . import gpu_select
 
     if args.install:
-        import os
-        import subprocess
+        from . import settings
 
-        from . import plugin_catalog, settings
-
-        reqs = settings.installable("cupy")
-        if not reqs:
+        if not settings.installable("cupy"):
             print("CUDA is not available on macOS; the Metal ray tracer needs no install (docs/user/gpu.md)")
             return 1
-        cmd = plugin_catalog.pip_command("install", reqs)
-        print(" ".join(cmd))
-        env = {**os.environ, **plugin_catalog.pip_env(reqs)}
-        code = subprocess.run(cmd, env=env).returncode
+        code = _install_component("cupy")
         if code:
             return code
         print("Installed. An open EWALD window finds it in Preferences › Compute › Device.")
@@ -393,6 +404,14 @@ def _run(args):
     kw = {}
     if args.type_map:
         kw["type_map"] = dict(item.split("=") for item in args.type_map.split(","))
+    if args.cmd == "movie" and args.install:
+        code = _install_component("imageio_ffmpeg")
+        if not code:
+            print("Installed. .mp4, .avi and .mov export work from the next movie on.")
+        return code
+    if args.cmd == "movie" and not (args.input and args.output):
+        print("ewald movie: needs INPUT and OUTPUT (or --install)", file=sys.stderr)
+        return 2
     if args.cmd in ("render", "movie"):
         return _render_cmd(args, kw)
     if args.cmd == "check":

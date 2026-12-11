@@ -10,6 +10,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- The Windows standalone app no longer bundles ffmpeg (84 MB) or Qt Quick/QML, Qt PDF and Qt's
+  translations (D128). MP4/AVI/MOV export installs ffmpeg when asked: File › Export › Movie
+  offers "Install ffmpeg" or "Save as GIF", and `ewald movie --install` installs it from the
+  command line (into the app's add-on folder there).
 - Trajectory tubes merge nearly straight runs of steps into one cylinder (within a fifth of the
   radius, color maps kept), so long smooth paths draw with far fewer cylinders in every renderer.
 - `load(path, frames=...)` / `import_file(path, frames=...)` keep some of the frames, as ASE's
