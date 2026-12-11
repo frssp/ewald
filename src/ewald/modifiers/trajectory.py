@@ -126,19 +126,33 @@ class _TrajectoryModifier(Modifier):
         tpf = getattr(self, "time_per_frame", 0.0) or 0.0
         return (tpf * self.step, True) if tpf > 0 else (float(self.step), False)
 
+    def _style(self, data):
+        """The unit system of ``data`` (:func:`ewald.units.system`), else the one the run's input
+        files named when a verb made this step (``_time_style``: "lj" for a reduced-units run)."""
+        from ..units import system
+
+        return system(data) or getattr(self, "_time_style", None)
+
+    def _time_unit(self, data) -> str:
+        """What ``time_per_frame`` and the time axes are in: ps, τ (LAMMPS lj) or frame lags."""
+        from ..units import time_unit
+
+        return time_unit(getattr(self, "time_per_frame", 0.0), self._style(data))
+
     def _label_units(self, data, tables=(), times=(), per_time=(), length2=True):
         """Record in ``data.units`` (:mod:`ewald.units`) what the time axes of ``tables`` and the
         attributes ``times`` are in (ps, or frame lags without ``time_per_frame``) and the unit of
         the rates ``per_time`` (length squared per time when ``length2``, else per time). Labels
         only: the numbers stay as computed."""
-        from ..units import per_time as per, system, time_unit, unit
+        from ..units import per_time as per, unit
 
         tpf = getattr(self, "time_per_frame", 0.0)
+        style = self._style(data)
         for table in tables:
-            data.units[(table, "Time")] = time_unit(tpf)
+            data.units[(table, "Time")] = self._time_unit(data)
         for name in times:
-            data.units[name] = time_unit(tpf)
-        rate = per(unit("length^2", system(data)) if length2 else "1", tpf)
+            data.units[name] = self._time_unit(data)
+        rate = per(unit("length^2", style) if length2 else "1", tpf, style)
         for name in per_time:
             data.units[name] = rate
 
@@ -263,7 +277,10 @@ class VelocityAutocorrelation(_TrajectoryModifier):
     ``tables['vacf']`` with ``Time``, ``VACF``, ``VACF (normalized)``, per-type ``VACF <type>`` and
     the running integral ``D(t)`` = (1/3) int VACF dt, and the attribute
     ``VelocityAutocorrelation.diffusion_coefficient``: ``D(t)`` averaged over the second half of
-    ``0 .. max_lag_fraction`` of the lags. Velocities must be in length per unit of ``time_per_frame``.
+    ``0 .. max_lag_fraction`` of the lags. From a Velocity property whose unit is known
+    (:func:`ewald.units.property_unit`: vaspout.h5 Å/fs, a LAMMPS dump's unit style) ``D`` is
+    in that length squared per that time (Å$^2$/fs for vaspout.h5), with the time axis in ps
+    as ``time_per_frame``; the velocities are used as read.
     """
 
     reads_only = True
@@ -282,14 +299,24 @@ class VelocityAutocorrelation(_TrajectoryModifier):
 
     def modify(self, data, ctx):
         table, attrs = self._cached(ctx, lambda: self._compute(ctx))
+        attrs = dict(attrs)
+        source, velocity_unit, d_unit = attrs.pop("_source", None), attrs.pop("_velocity_unit", None), \
+            attrs.pop("_d_unit", None)
         data.tables["vacf"] = dict(table)
         data.attributes.update(attrs)
-        # from a Velocity property D is in the reader's velocity units squared times the time:
-        # those differ between readers (Å/fs, Å/ps, the file's), so only the time axis is labeled
-        positions = getattr(self, "_velocity_source", None) == "positions"
+        positions = source == "positions"
         self._label_units(data, ["vacf"], per_time=list(attrs) if positions else ())
         if positions:
             data.units[("vacf", "D(t)")] = data.units["VelocityAutocorrelation.diffusion_coefficient"]
+        elif d_unit is not None:
+            # from a Velocity property D is in the property's length squared per its time unit
+            # (vaspout.h5: Å/fs, so Å²/fs), the time axis in ps: labels, the velocities as read
+            data.units["VelocityAutocorrelation.diffusion_coefficient"] = data.units[("vacf", "D(t)")] = d_unit
+        if velocity_unit is not None:
+            squared = f"({velocity_unit})$^2$"
+            for col in table:
+                if col.startswith("VACF") and "normalized" not in col:
+                    data.units[("vacf", col)] = squared
 
     def _compute(self, ctx):
         be = ctx.backend
@@ -298,7 +325,20 @@ class VelocityAutocorrelation(_TrajectoryModifier):
             source = "property" if "Velocity" in ctx.input_frame(self._frames(ctx)[0]) else "positions"
         self._velocity_source = source
         dt, _ = self._dt()
+        extra = {"_source": source}
+        scale = 1.0   # time axis -> the velocities' time unit, for the Green-Kubo integral
         if source == "property":
+            from ..units import FRAMES, TIME_IN_PS, property_unit
+
+            first = ctx.input_frame(self._frames(ctx)[0])
+            vu = property_unit(first, "Velocity")
+            axis = self._time_unit(first)
+            if vu is not None and "/" in vu:
+                extra["_velocity_unit"] = vu
+                length, vt = vu.split("/", 1)
+                if axis != FRAMES and (vt == axis or (vt in TIME_IN_PS and axis in TIME_IN_PS)):
+                    scale = 1.0 if vt == axis else TIME_IN_PS[axis] / TIME_IN_PS[vt]
+                    extra["_d_unit"] = f"{length}$^2$/{vt}"
             traj = self._input(ctx, self.only_selected, ("Velocity",))
             v = traj["Velocity"]
         elif source == "positions":
@@ -314,11 +354,11 @@ class VelocityAutocorrelation(_TrajectoryModifier):
         table = {"Time": t, "VACF": c, "VACF (normalized)": c / c[0] if c[0] != 0 else c * 0.0}
         if self.by_type:
             _per_type(autocorrelation_fft, v, traj["types"], be, "VACF", table)
-        running = green_kubo(t, c)
+        running = green_kubo(t * scale, c)
         table["D(t)"] = running
         hi = max(2, int(self.max_lag_fraction * len(running)))
         d = float(np.mean(running[hi // 2:hi])) if len(running) > 1 else float("nan")
-        return table, {"VelocityAutocorrelation.diffusion_coefficient": d}
+        return table, {"VelocityAutocorrelation.diffusion_coefficient": d, **extra}
 
 
 class TimeAveraging(_TrajectoryModifier):
@@ -352,9 +392,21 @@ class TimeAveraging(_TrajectoryModifier):
         results = self._cached(ctx, lambda: self._compute(ctx))
         for (kind, name), value in results.items():
             if kind == "table":
-                data.tables[f"{name}[average]"] = dict(value)
+                new = f"{name}[average]"
+                source = dict.get(data.tables, name)   # the frame's own table: what goes with it
+                labels = getattr(source, "labels", None)
+                if labels is not None:   # a counting table's row names (structure types)
+                    from ..verbs import Table
+
+                    data.tables[new] = Table(new, dict(value), labels=labels, units=getattr(source, "units", None))
+                else:
+                    data.tables[new] = dict(value)
+                for (table, col), unit in [(k, u) for k, u in data.units.items() if isinstance(k, tuple) and k[0] == name]:
+                    data.units[(new, col)] = unit
             elif kind == "attribute":
                 data.attributes[f"{name} (Average)"] = value
+                if name in data.units:
+                    data.units[f"{name} (Average)"] = data.units[name]
             else:
                 traj, mean = value
                 data.particles[f"{name} (Average)"] = _scatter_to_frame(data, traj, mean, np.nan)

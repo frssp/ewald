@@ -128,15 +128,12 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,
   `SelectExpression.`); a Python step saved in a session does not keep `output=`; the warning
   is checked only on the frame being shown, not inside trajectory-wide sweeps.
-- Unit labels, left after D105: `run_info` does not read a dump's own `ITEM: UNITS` or `ITEM:
-  TIME`, so `time_per_frame` from a `real` run's log is taken as ps; `lj` time (tau) is never
-  used; VACF from a velocity property mixes the property's units with ps, and vaspout.h5
-  velocities (Å/fs) make that D 1e3 off; thermo and NEB energies are labeled eV whatever the
-  style, as is the energy-drift check of `check_run`; covalent-radius bonds and `check_run`
-  distances assume Å for non-Å styles; H5MD and MDAnalysis writers invent times; text output
-  (`[Time]` labels, `describe`) does not carry units yet; the kernel bridge and
-  `TimeAveraging`/`@all_frames` tables drop `data.units` and Table metadata; the
-  trajectory-lines "Time" column is a step count.
+- Unit labels, left after D105: a LAMMPS NEB (`lammps-neb`) gets no unit style from its logs,
+  so its energies are labeled eV; covalent-radius bonds and `check_run` distances assume Å for
+  non-Å styles; H5MD and MDAnalysis writers invent times; text output (`[Time]` labels,
+  `describe`) does not carry units yet; the trajectory-lines "Time" column is a step count;
+  the conductivity (S/cm) of `IonicConductivity` has no meaning in lj units and is not
+  flagged; extxyz velocities written by other tools than ASE are taken as ASE's Å/fs.
 - API stability, left after D104: old names that still work (`XxxModifier`, `Modifier.ALIASES`)
   give no DeprecationWarning (decide at the 1.0 cleanup); the snapshot does not hold the names a
   step writes into a frame, `settings.json` option names or the public attributes of classes

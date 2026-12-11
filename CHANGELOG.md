@@ -10,6 +10,16 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Unit labels (after D105): `run_info` reads a LAMMPS dump's own `ITEM: UNITS` and
+  `ITEM: TIME` (the time between frames from it); a `log.lammps` `units` command gives the
+  frames their `Units`, so `PotEng`/`TotEng` of the `Steps` table and the energy
+  drift of `check_run` are in the run's units (kcal/mol for `real`; the drift limit is still
+  1 meV/atom/ps); the trajectory analyses label their time axes τ for a run in `lj` units and the
+  verbs take τ from the input; a VACF from a `Velocity` property labels D in the velocities'
+  units (Å$^2$/fs for `vaspout.h5` and ASE files, recorded by the readers as
+  `data.units[(ewald.units.PROPERTY, "Velocity")]`); kernel frames, `TimeAveraging` and
+  `@all_frames` steps keep `data.units` and a table's labels.
+
 - `load(path, frames=...)` / `import_file(path, frames=...)` keep some of the frames, as ASE's
   `index=`: `"::10"`, `"100:"`, `-1`, `[0, 50, 99]` or a `slice`; sessions and the notebook's
   `load(...)` line keep it, an open slice follows a running simulation. A phonon `band.yaml`
@@ -187,6 +197,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `vacf(pipe)` takes the run's time per frame for every code and unit style, not only VASP and
+  LAMMPS `metal`; from velocities in Å/fs (`vaspout.h5`, real units) its diffusion coefficient
+  is in Å$^2$/fs (it was the same numbers integrated over ps and taken as Å$^2$/ps, 1000x off).
 - `ewald.load` (and `ewald.plugin_api.load`) shows `import_file`'s parameters,
   `load(path, format=None, frames=None, **kwargs)`, instead of `(path, *args, **kwargs)`:
   parameter `*args` removed; nothing positional past `format` was ever taken.

@@ -39,10 +39,25 @@ QUANTITY = {
     "MSD": "length^2", "MSD fit": "length^2", "Charge MSD": "charge^2 length^2", "Charge MSD fit": "charge^2 length^2",
     "MQD": "length^4", "Reaction Coordinate": "length", "Energy": "energy",
     "Displacement Magnitude": "length", "CSP": "length^2",
+    # per-step tables (data.tables["Steps"]): VASP OSZICAR/vaspout energies, LAMMPS thermo keywords
+    "Free Energy": "energy", "Total Energy": "energy", "Kinetic Energy": "energy", "Potential Energy": "energy",
+    "PotEng": "energy", "KinEng": "energy", "TotEng": "energy", "E_pair": "energy", "E_mol": "energy",
+    "E_vdwl": "energy", "E_coul": "energy", "E_long": "energy", "E_bond": "energy", "Econserve": "energy",
+    "Ecouple": "energy", "Enthalpy": "energy", "Volume": "length^3", "Lx": "length", "Ly": "length", "Lz": "length",
 }
 
 #: what a time axis is in when the time between frames is not known: the frame lag
 FRAMES = "frames"
+
+#: the time units of :data:`SYSTEMS` and readers in ps (lj's τ has none)
+TIME_IN_PS = {"fs": 1e-3, "ps": 1.0, "ns": 1e3, "µs": 1e6, "s": 1e12}
+
+#: the energy units of :data:`SYSTEMS` in eV, for checks against limits in eV (lj and the
+#: mass-based micro/nano units have none)
+ENERGY_IN_EV = {"eV": 1.0, "kcal/mol": 0.0433641, "Hartree": 27.211386, "J": 6.241509e18, "erg": 6.241509e11}
+
+#: the first item of the ``data.units`` key of a per-particle property: ``(PROPERTY, "Velocity")``
+PROPERTY = "@particles"
 
 
 def check_style(units) -> str | None:
@@ -81,15 +96,32 @@ def unit(quantity: str, style: str | None = None) -> str:
     return " ".join(parts)
 
 
-def time_unit(time_per_frame) -> str:
+def time_unit(time_per_frame, style: str | None = None) -> str:
     """The unit of a step's time axis: ps when ``time_per_frame`` is given (ewald's convention for
-    it), else :data:`FRAMES` (the times are frame lags)."""
-    return "ps" if (time_per_frame or 0) > 0 else FRAMES
+    it), τ in LAMMPS ``lj`` units (reduced time, the only time such a run has), else
+    :data:`FRAMES` (the times are frame lags)."""
+    if not (time_per_frame or 0) > 0:
+        return FRAMES
+    return "τ" if style == "lj" else "ps"
 
 
-def per_time(quantity_unit: str, time_per_frame) -> str:
-    """``"Å$^2$/ps"``, or ``"Å$^2$/frame"`` without a time between frames."""
-    return f"{quantity_unit}/{'ps' if (time_per_frame or 0) > 0 else 'frame'}"
+def per_time(quantity_unit: str, time_per_frame, style: str | None = None) -> str:
+    """``"Å$^2$/ps"`` (``"σ$^2$/τ"`` in lj units), or ``"Å$^2$/frame"`` without a time between frames."""
+    t = time_unit(time_per_frame, style)
+    return f"{quantity_unit}/{'frame' if t == FRAMES else t}"
+
+
+def property_unit(data, name: str) -> str | None:
+    """The unit of particle property ``name``: what the reader recorded (``vaspout.h5`` and ASE
+    velocities are Å/fs, MDAnalysis ones Å/ps), else what the frame's unit system says for a
+    velocity (a LAMMPS dump), else None (not known)."""
+    recorded = (getattr(data, "units", None) or {}).get((PROPERTY, name))
+    if recorded is not None:
+        return recorded
+    style = system(data)
+    if name == "Velocity" and style is not None:
+        return SYSTEMS[style]["velocity"]
+    return None
 
 
 def _base(name: str) -> str:

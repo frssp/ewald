@@ -187,11 +187,12 @@ def _verb(pipe, cls, table: str, frame: int, labels=None, **params) -> Table:
     if isinstance(pipe, Runs):
         with _atomic(pipe.pipes):    # a run that fails takes the step back from the runs before it too
             return RunTables(table, {r.label: _verb(r.pipe, cls, table, frame, labels, **params) for r in pipe}, pipe)
+    style = None
     if "time_per_frame" in params and params["time_per_frame"] is None:
-        from .runinfo import run_info
-
-        params["time_per_frame"] = run_info(pipe).time_per_frame or 0.0
+        params["time_per_frame"], style = run_time_per_frame(pipe)
     mod = cls(**params)
+    if style is not None:
+        mod._time_style = style   # the time axis is in τ, which the frames may not say
     mod._verb = cls.__name__
     mod._verb_name = VERB_OF.get(cls.__name__, cls.__name__)
     with _atomic([pipe]):
@@ -242,20 +243,30 @@ def msd(pipe, frame: int = 0, time_per_frame: float | None = None, **kwargs) -> 
 def vacf(pipe, frame: int = 0, time_per_frame: float | None = None, **kwargs) -> Table:
     """Velocity autocorrelation over the trajectory:
     :class:`~ewald.modifiers.VelocityAutocorrelation` with ``kwargs``; the ``vacf`` table.
-    ``time_per_frame`` (ps) defaults to the run's input files (:func:`ewald.run_info`) when the
-    velocities are in A/ps (VASP, LAMMPS metal units), else frames."""
+    ``time_per_frame`` (ps; τ in LAMMPS lj units) defaults to the run's input files
+    (:func:`ewald.run_info`); the diffusion coefficient is in the velocities' own units
+    (:class:`~ewald.modifiers.VelocityAutocorrelation`)."""
     from .modifiers import VelocityAutocorrelation
-    from .runinfo import run_info
     from .runs import Runs, RunTables
 
     if isinstance(pipe, Runs):
         with _atomic(pipe.pipes):
             return RunTables("vacf", {r.label: vacf(r.pipe, frame, time_per_frame, **kwargs) for r in pipe}, pipe)
-    if time_per_frame is None:
-        info = run_info(pipe)
-        time_per_frame = (info.time_per_frame or 0.0) if info.code == "vasp" or info.units == "metal" else 0.0
-
     return _verb(pipe, VelocityAutocorrelation, "vacf", frame, time_per_frame=time_per_frame, **kwargs)
+
+
+def run_time_per_frame(pipe) -> tuple[float, str | None]:
+    """The time between frames the run's input files give (:func:`ewald.run_info`): ``(ps, None)``,
+    ``(τ, "lj")`` for a LAMMPS run in lj units, ``(0.0, None)`` when not known (frame lags)."""
+    from .runinfo import run_info
+
+    info = run_info(pipe)
+    if info.time_per_frame:
+        return float(info.time_per_frame), None
+    tau = info.parameters.get("time_per_frame_tau") if info.units == "lj" else None
+    if tau:
+        return float(tau), "lj"
+    return 0.0, None
 
 
 def sq(pipe, q_max: float = 10.0, bins: int = 200, frame: int = 0, **kwargs) -> Table:
