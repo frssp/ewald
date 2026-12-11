@@ -98,6 +98,10 @@ class Cell:
     state: str = CellState.NEW         # a CellState: 'new', 'ok', 'error' or 'stale'
     id: str = field(default_factory=lambda: os.urandom(4).hex())   # nbformat cell id, kept in .ipynb
     collapsed: bool = False            # folded in the GUI; kept in .ipynb as Jupyter's source/outputs_hidden
+    scrolled: bool | None = None       # long text outputs in a box (True), whole (False) or by length (None);
+                                       # kept in .ipynb as Jupyter's ``scrolled``
+    outputs_hidden: bool = False       # every output folded away; kept in .ipynb as Jupyter's ``collapsed``
+    metadata: dict = field(default_factory=dict, repr=False)   # other .ipynb cell metadata, kept on a round trip
     steps: list = field(default_factory=list)   # in a kernel: summaries of the steps it added (no objects here)
     shadow: object = field(default=None, repr=False, compare=False)  # in a kernel: a local copy of the step's modifier
 
@@ -483,15 +487,23 @@ class Notebook:
         self._require_trust()
         cell = self.cells[index]
         specs = [{"id": c.id, "kind": c.kind, "source": c.source, "frames": c.frames} for c in self.cells]
+        by_id = {c.id: c for c in self.cells}
+
+        def started(cid: str, running: bool):
+            # the kernel says when each cell starts and ends, so the cells below that run again
+            # there are marked one after the other (this cell's start was told already)
+            c = by_id.get(cid)
+            if c is not None and not (c is cell and running):
+                self._tell(c, running)
         try:
             r = self.kernel.run(specs, index, run_below, self.counter, self.pipeline_name, self.path,
-                                self._data_dirs(), plot_style=(self.plot_style, self.plot_tokens, self.plot_user))
+                                self._data_dirs(), plot_style=(self.plot_style, self.plot_tokens, self.plot_user),
+                                on_cell=started)
         except KernelError as exc:
             self.counter += 1
             cell.count, cell.state, cell.outputs = self.counter, CellState.ERROR, [Output("error", str(exc))]
             return False
         self.counter = r["counter"]
-        by_id = {c.id: c for c in self.cells}
         for rc in r["cells"]:
             c = by_id.get(rc["id"])
             if c is None:

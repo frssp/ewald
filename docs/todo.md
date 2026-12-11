@@ -85,11 +85,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Grid slice contour map: the section is sampled on a (u, v) mesh, so the edge of an oblique cell
   is a staircase at the mesh step; the 2D table has no unit for the grid values yet.
 
-- Cell drag: a cell cannot be dragged into another notebook tab yet (cut and paste with X / V
-  works across tabs).
-- Running-cell marks in a kernel notebook: when a cell rebinds `pipe` and the cells below run
-  again inside the kernel, only the first cell is marked as running (the kernel reports the rest
-  when they are all done); the kernel bridge could send a start message per cell.
+- Cells dragged into another notebook tab land without their outputs (as cut and paste does),
+  so a code cell shows its results there only after it runs again.
 - Proteins: a proof-of-concept `ewald-protein` plugin (PDB/mmCIF via gemmi, simplified DSSP,
   cartoon as one `SurfaceMesh`) sits on the ewald-plugins branch `claude/project-thread-v41ert`
   without tests or an index entry; not planned until the owner asks. Open for it: 3-10/pi helices
@@ -102,9 +99,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   and OSZICAR parsers, the GUI's open filter groups formats by reader category rather than by
   code, the Codes page cannot switch a built-in code off (the Plugins side bar does), and no AI
   tool lists the codes yet.
-- Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
-  Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
-  keep metadata), and so is a hidden output (Jupyter's `collapsed`).
 - Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
   (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
   takes its units from its column names, not from `data.units`; the GUI's File › Open has no
