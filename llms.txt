@@ -422,8 +422,8 @@ show({"x (A)": (xe[1:] + xe[:-1]) / 2, "y (A)": (ye[1:] + ye[:-1]) / 2, "atoms":
 
 `from ewald import load, import_file, export_file, each_frame, all_frames, view, rdf, msd, vacf, sq, xrd, bond_angles, cna, ptm, voronoi, clusters, run_info, check_run, load_runs, arrhenius, sensitivity, workflow_table`:
 
-- `load(path, *args, **kwargs) -> Pipeline`: `import_file` under the short name notebooks use (`pipe = load("XDATCAR")`).
-- `import_file(path, format: str | None = None, **kwargs)`: Create a Pipeline reading `path` (wildcards allowed: `dump.*.lammpstrj`).
+- `load(path, format=None, frames=None, **kwargs) -> Pipeline`: `import_file` under the short name notebooks use (`pipe = load("XDATCAR")`), with the same arguments (`frames="::10"` imports every tenth frame).
+- `import_file(path, format: str | None = None, frames=None, **kwargs)`: Create a Pipeline reading `path` (wildcards allowed: `dump.*.lammpstrj`).
 - `export_file(source, path, format: str | None = None, frames=None, **kwargs)`: Write a DataCollection, a list of them, or a Pipeline's frames to `path`.
 - `each_frame(function: Callable) -> Callable`: Mark a Python step that runs at every frame, `f(frame, data)` (the default for a function added with `pipe.add`; the decorator says so in the notebook)
 - `all_frames(function: Callable) -> Callable`: Mark a Python step that reads the whole trajectory once, `f(frames, data)`: `frames` is a `Frames` (the data of every frame as it enters the step) and `data` the current frame, on which `f` sets its result (a table, attributes, a per-particle property).

@@ -50,9 +50,16 @@ class FileSource:
     up an OSZICAR next to an XDATCAR and a log.lammps next to a LAMMPS dump, a path or list
     of paths names LAMMPS logs / OSZICARs, ``None`` turns it off. OUTCAR and vasprun.xml
     carry their own. The result is ``self.thermo`` (a :class:`Thermo`, or None).
+
+    ``frames`` keeps some of the frames, counted after the files were joined, as ASE's ``index``
+    does: ``"::10"`` every tenth, ``"100:"`` from frame 100 on, ``-1`` the last one, ``[0, 5, 9]``
+    those (a ``slice`` or an int work too). The pipeline then counts only those frames (frame 0
+    is the first one kept); a slice open at the end keeps up with frames a running simulation
+    adds (:meth:`refresh`). ``None`` (default) or ``":"`` keeps all.
     """
 
-    def __init__(self, path, format: str | None = None, thermo="auto", join: str = "timestep", **kwargs):
+    def __init__(self, path, format: str | None = None, thermo="auto", join: str = "timestep",
+                 frames=None, **kwargs):
         if join not in _JOINS:
             raise ValueError(f"join must be one of {', '.join(map(repr, _JOINS))}, not {join!r}")
         self.path = [os.fspath(p) for p in path] if _is_list(path) else os.fspath(path)
@@ -63,6 +70,10 @@ class FileSource:
         if not paths:
             raise FileNotFoundError(self.path)
         self.paths = paths
+        if frames is not None and _reader_takes_frames(_readable_path(paths[0], format), format):
+            # a reader whose own frames= says how many frames to make (a phonon mode's period)
+            kwargs["frames"], frames = frames, None
+        self.frames = frame_selection(frames)
         self.readers: list[FrameReader] = [open_reader(_readable_path(p, format), format, **kwargs)
                                            for p in paths]
         self._index = self._build_index(warn=True)
@@ -133,7 +144,8 @@ class FileSource:
                     warnings.warn(f"{where}: every frame is at or after Timestep {cutoff}, where a later "
                                   "run starts, so it is left out (pass join='concat' to keep it)", stacklevel=4)
             cutoff = None if reset[k] else starts[k] if cutoff is None else min(cutoff, starts[k])
-        return [(r, i) for (r, a, _), stop in zip(pieces, stops) for i in range(a, stop)]
+        index = [(r, i) for (r, a, _), stop in zip(pieces, stops) for i in range(a, stop)]
+        return select_frames(index, getattr(self, "frames", None))
 
     @property
     def restarts(self) -> list[tuple[str, int, int]]:
@@ -205,7 +217,7 @@ class FileSource:
             except Exception:  # noqa: BLE001 - gone, or the host cannot be reached: not shared
                 return None
             stamps.append((os.path.normcase(os.path.abspath(p)), st.st_size, st.st_mtime_ns))
-        settings = _freeze((self.format, self.join, self.kwargs,
+        settings = _freeze((self.format, self.join, self.frames, self.kwargs,
                             self.thermo_arg if isinstance(self.thermo_arg, (str, type(None))) else str(self.thermo_arg)))
         if settings is _UNKEYABLE:
             return None
@@ -355,6 +367,67 @@ def _in_memory(source) -> bool:
     return bool(items) and not any(isinstance(i, (str, os.PathLike)) for i in items)
 
 
+def frame_selection(frames):
+    """``frames=`` of :func:`import_file` in the one spelling sessions and notebooks keep: None
+    (all frames), ``"start:stop:step"`` (ASE's ``index`` text; a ``slice`` or an int becomes one)
+    or a list of frame numbers."""
+    if frames is None:
+        return None
+    if isinstance(frames, slice):
+        part = lambda v: "" if v is None else str(int(v))  # noqa: E731
+        text = f"{part(frames.start)}:{part(frames.stop)}" + ("" if frames.step is None else f":{part(frames.step)}")
+        return None if text in (":", "::") else text
+    if isinstance(frames, (bool, np.bool_)):
+        raise TypeError("frames takes an int, a 'start:stop:step' text, a slice or a list of frame numbers, not a bool")
+    if isinstance(frames, (int, np.integer)):
+        return str(int(frames))
+    if isinstance(frames, str):
+        text = frames.strip()
+        parts = text.split(":")
+        if len(parts) > 3 or not all(p.strip() == "" or _is_int(p) for p in parts) or (len(parts) == 1 and not text):
+            raise ValueError(f"frames={frames!r}: give 'start:stop:step' as ASE's index does ('::10', '100:', '-1')")
+        if len(parts) == 3 and parts[2].strip() and int(parts[2]) == 0:
+            raise ValueError("frames: the step of a slice cannot be 0")
+        text = ":".join(p.strip() for p in parts)
+        return None if text in (":", "::") else text
+    try:
+        out = [int(f) for f in frames]
+    except (TypeError, ValueError):
+        raise TypeError(f"frames takes an int, a 'start:stop:step' text, a slice or a list of frame numbers, "
+                        f"not {frames!r}") from None
+    if not out:
+        raise ValueError("frames=[] keeps no frame")
+    return out
+
+
+def _is_int(text: str) -> bool:
+    try:
+        int(text)
+        return True
+    except ValueError:
+        return False
+
+
+def select_frames(items: list, frames) -> list:
+    """The items of ``items`` (one per frame) that :func:`frame_selection`'s ``frames`` keeps."""
+    if frames is None:
+        return items
+    if isinstance(frames, list):
+        n = len(items)
+        bad = [f for f in frames if not -n <= f < n]
+        if bad and n:
+            raise IndexError(f"frames: {bad[0]} is out of range, the file has {n} frames (0..{n - 1})")
+        return [items[f] for f in frames] if n else []
+    parts = frames.split(":")
+    if len(parts) == 1:   # one frame, as ASE's index=-1
+        f = int(parts[0])
+        if items and not -len(items) <= f < len(items):
+            raise IndexError(f"frames: {f} is out of range, the file has {len(items)} frames (0..{len(items) - 1})")
+        return [items[f]] if items else []
+    nums = [int(p) if p else None for p in parts]
+    return items[slice(*nums)]
+
+
 _NEB_FORMATS = ("neb", "vasp-neb", "lammps-neb")
 _JOINS = ("timestep", "restart", "files", "concat")
 
@@ -432,6 +505,18 @@ def open_reader(path, format: str | None = None, **kwargs) -> FrameReader:
         raise TypeError(f"load()/import_file() got an unexpected keyword argument {name!r}: the {plugin.name} "
                         f"reader ({_how_chosen(path, format)}) passes its keywords on, and {function} does not "
                         f"take it.{did_you_mean}") from exc
+
+
+def _reader_takes_frames(path, format) -> bool:
+    """Whether the reader for ``path`` takes a ``frames`` keyword of its own (the phonon readers:
+    frames per period), which then wins over :func:`import_file`'s frame selection."""
+    from .. import plugins
+
+    try:
+        plugin = plugins.find_reader(path, format)
+    except Exception:  # noqa: BLE001 - opening the readers reports it
+        return False
+    return "frames" in (_reader_keywords(plugin.factory) or ())
 
 
 def _how_chosen(path, format) -> str:
@@ -641,7 +726,7 @@ def builtin_readers():
     ]
 
 
-def import_file(path, format: str | None = None, **kwargs):
+def import_file(path, format: str | None = None, frames=None, **kwargs):
     """Create a Pipeline reading ``path`` (wildcards allowed: ``dump.*.lammpstrj``).
 
     Several files make one trajectory: a wildcard (natural order, ``dump.200`` before
@@ -657,6 +742,11 @@ def import_file(path, format: str | None = None, **kwargs):
     ``ssh://user@host:port/path`` (see :mod:`ewald.io.remote`). LAMMPS dumps and
     XDATCARs are then read frame by frame over SFTP; other formats are downloaded
     once to a local cache.
+
+    ``frames`` keeps some of the frames, as ASE's ``index``: ``load("dump.lammpstrj",
+    frames="::10")`` every tenth, ``frames=-1`` the last one, ``frames=[0, 50, 99]`` those (see
+    :class:`FileSource`); the pipeline's frame 0 is then the first one kept. A reader with a
+    ``frames`` of its own keeps it (a phonon ``band.yaml``: frames per period).
 
     Keyword arguments go to the reader, e.g. ``type_map={1: "Cu", 2: "Zr"}`` for
     LAMMPS dumps/data files that only contain numeric types, or
@@ -680,8 +770,9 @@ def import_file(path, format: str | None = None, **kwargs):
     if _in_memory(path):
         if format is not None or kwargs:
             raise TypeError("format and reader options apply to files, not to frames in memory")
-        return Pipeline(StaticSource(path))
-    pipe = Pipeline(FileSource(path, format, **kwargs))
+        items = list(path) if isinstance(path, (list, tuple)) else [path]
+        return Pipeline(StaticSource(select_frames(items, frame_selection(frames))))
+    pipe = Pipeline(FileSource(path, format, frames=frames, **kwargs))
     if any(isinstance(r, NebReader) for r in pipe.source.readers):
         from ..modifiers import NebEnergyProfile, OverlayFrames, UnwrapTrajectories
 
