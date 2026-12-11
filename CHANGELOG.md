@@ -247,6 +247,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Preferences › AI › Write analysis cells (`llm.analysis_cells`) is on by default (D130): Ask AI writes
+  its reading of a result as a 🟢/⚠️ markdown cell under the cell that made it.
 - `paint`, `hide`, `isolate`, `fade` and `resize` called without the frame's data
   (`pipe.add(hide("..."))`) say that they belong in an `[each frame]` cell, with an example;
   `data["ParticleType"]` names "Particle Type" as the Python spelling; an expression with
@@ -411,6 +413,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- `show(pipe, table=result)` with the `Table` a verb returned plots that result instead of raising
+  `TypeError: unhashable type: 'Table'` (seen in the 2026-12-11 eval runs).
 - Atoms hidden with `hide`/`isolate` (Transparency 1) take both halves of their bonds with them, so
   visible neighbours keep no stubs pointing at nothing, and a type whose atoms are all hidden (or
   whose view `transparency` is 1) leaves the type legend, in every renderer and both viewports.

@@ -140,7 +140,7 @@ def analysis_cells_on(settings) -> bool:
     try:
         return bool(settings["llm.analysis_cells"])
     except Exception:
-        return False
+        return True
 
 
 def code_cells_mode(settings) -> str:

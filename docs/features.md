@@ -566,7 +566,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 | `llm.stream` | Stream answers | `True` |
 | `llm.code_cells` | Code in answers | `'insert'` |
 | `llm.related_steps` | Show the AI related steps | `True` |
-| `llm.analysis_cells` | Write analysis cells | `False` |
+| `llm.analysis_cells` | Write analysis cells | `True` |
 | `llm.run_cells` | Let the AI run cells | `False` |
 | `llm.follow_cells` | Follow the AI's cells | `'follow'` |
 | `llm.read_folders` | Folders the AI may read | `''` |

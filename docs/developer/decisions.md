@@ -1718,6 +1718,19 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** remove the stubs but keep hidden types in the legend; keep both as before.
 - **Landed:** public PR #198.
 
+### D130. The AI writes analysis cells by default (2026-12-11)
+
+- **Decision:** Preferences › AI › Write analysis cells (`llm.analysis_cells`) is on by default:
+  when Ask AI interprets a result it also writes its reading as a markdown cell marked 🟢 or ⚠️
+  under the cell that made it. The measurements behind the choice (docs/developer/ai-eval.md,
+  2026-12-11): the same study and hard tasks pass with the cells on and off, the cells mark the
+  trap tasks with ⚠️, and they cost 26% (Opus) and 32% (Sonnet) more on those tasks. Claude
+  recommended keeping it off for that cost; the owner picked "기본으로 켜기" on the decision card
+  and gave no further reason. `ewald eval` keeps it off unless `--analysis-cells` is given, so new
+  runs compare with the saved ones.
+- **Alternatives:** keep it off (recommended), the reading staying in the chat.
+- **Landed:** public PR #208.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

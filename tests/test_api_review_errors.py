@@ -205,6 +205,17 @@ def test_missing_column_names_the_table_and_its_columns(pipe):
     assert title == "coordination-rdf" and list(columns) == ["r", "g(r)"]
 
 
+def test_table_argument_may_be_the_table_a_verb_returned(pipe):
+    """Models write show(pipe, table=rdf) with the Table that rdf(...) returned (seen in a real eval run)."""
+    import matplotlib.pyplot as plt
+
+    result = Table("coordination-rdf", pipe.compute(0).tables["coordination-rdf"])
+    title, columns = view_data(pipe, table=result, y="g(r)")
+    assert title == "coordination-rdf" and list(columns) == ["r", "g(r)"]
+    fig = figure(pipe, table=result, y="g(r)")
+    plt.close(fig)
+
+
 def test_missing_column_in_a_comparison(pipe):
     with pytest.raises(KeyError, match=NO_COLUMN):
         figure(pipe, table="coordination-rdf", y=["g(r)", "g"])

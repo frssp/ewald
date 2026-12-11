@@ -304,7 +304,7 @@ keychain).
 | `llm.command` | the OpenCode program the OpenCode (ACP) provider starts; OpenCode's own edit, bash and web tools are switched off and its permission requests refused |
 | `llm.read_folders`, `llm.confirm_hosts` | which folders and hosts the AI may open |
 | `llm.follow_cells` | how the notebook scrolls while the AI writes and runs cells: `follow` (default), `end`, `never`; no effect on what the AI may do |
-| `llm.analysis_cells` | whether the AI also writes its reading of a result as a markdown cell under the cell that made it, marked 🟢 or ⚠️ (off); a markdown cell through `insert_cell`, so nothing runs |
+| `llm.analysis_cells` | whether the AI also writes its reading of a result as a markdown cell under the cell that made it, marked 🟢 or ⚠️ (on); a markdown cell through `insert_cell`, so nothing runs |
 
 ## Other AI features
 

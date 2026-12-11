@@ -35,6 +35,8 @@ def view_data(source, table: str | None = None, y: str | None = None, histogram:
     ``Table`` with its ``labels`` and ``attributes`` (the levels and regions drawn over it)."""
     from .verbs import Table
 
+    if isinstance(table, Table):    # show(pipe, table=rdf) with the Table a verb returned: plot that result
+        source, table = table, None
     source = as_table(source)
     if isinstance(source, Table):   # a result of its own (an analysis, a cell's numbers): the table is the data
         if table not in (None, source.name):
@@ -464,6 +466,10 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     ``mark`` draws dashed vertical lines at x values a cell found: a number, a list, or
     ``{label: x}`` (``mark={"equilibrated": check.equilibrated_from_time}``); the GUI's live plot of
     a pipeline table has no marks, so such a plot stays a fixed figure there."""
+    from .verbs import Table
+
+    if isinstance(table, Table):    # show(pipe, table=rdf) with the Table a verb returned: plot that result
+        source, table = table, None
     own = source is not None and not _is_structure(source)
     source = as_table(source)
     comparison = is_comparison({"frame": frame, "y": y, "layout": layout})

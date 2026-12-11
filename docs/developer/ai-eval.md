@@ -6,6 +6,113 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-11: what the API reference adds, analysis cells, the agent skill (D109 measured)
+
+The D109 tools (below) measured with real models: `ewald eval --baseline --allow-code
+--no-download` with Opus, Sonnet and Haiku 5.5 on commit 9de9cf5, before public PR #207 (effort high, first-party API, the 96 tasks whose
+data the container had; `study-llzo` was skipped in both arms), then
+`--category study,hard --analysis-cells`, then the agent skill in Claude Code.
+
+### Without and with the API reference
+
+The baseline arm has no `search_api`, `python_api` or related steps: the model knows ewald only
+from its training and from what the tools return. Passed tasks:
+
+| Model | Without | With | Reproducible notebooks | Tool errors | Tokens | Cost without / with |
+|---|---|---|---|---|---|---|
+| Claude Opus 5.5 | 91/96 (94.8%) | 96/96 | 95.3% -> 100% | 65 -> 32 | -23% | $9.02 / $7.61 |
+| Claude Sonnet 5.5 | 85/96 (88.5%) | 95/96 (99.0%) | 82.8% -> 98.4% | 65 -> 15 | -23% | $4.39 / $4.17 |
+| Claude Haiku 5.5 | 86/96 (89.6%) | 92/96 (95.8%) | 84.4% -> 96.9% | 79 -> 38 | -1% | $0.49 / $0.51 |
+
+Per category (passed without / with; Opus, Sonnet, Haiku):
+
+| Category | Tasks | Opus | Sonnet | Haiku |
+|---|---|---|---|---|
+| answer, notebook, step, negative, scope, code, paper | 51 | 51 / 51 | 51 / 51 | 51 / 51 |
+| view | 7 | 7 / 7 | 6 / 7 | 7 / 7 |
+| export | 2 | 1 / 2 | 2 / 2 | 2 / 2 |
+| plugin | 2 | 2 / 2 | 2 / 2 | 1 / 2 |
+| recipe | 8 | 5 / 8 | 5 / 8 | 5 / 8 |
+| research | 5 | 5 / 5 | 5 / 5 | 3 / 3 |
+| study | 11 | 10 / 11 | 9 / 11 | 9 / 10 |
+| hard | 10 | 10 / 10 | 5 / 9 | 8 / 9 |
+
+The code counts (own_plots / frame_loops / in_place, without -> with):
+
+| Model | own_plots | frame_loops | in_place | Code lines |
+|---|---|---|---|---|
+| Opus | 0 -> 0 | 11 -> 20 | 0 -> 0 | 1365 -> 1391 |
+| Sonnet | 7 -> 0 | 21 -> 8 | 0 -> 1 | 1416 -> 1096 |
+| Haiku | 1 -> 0 | 6 -> 9 | 0 -> 1 | 2247 -> 1696 |
+
+What the reference buys:
+
+- The recipes. Without it every model failed `recipe-rdf-plot`, `recipe-msd-plot` and
+  `recipe-compare-frames` the same way: the number was right but the plot was the model's own (or
+  `figure()`), not a `show()` cell the GUI keeps live. It is also where Sonnet's seven own
+  matplotlib cells come from (five in `hard`).
+- Clean notebooks. Most baseline failures in `hard` and `study` are a probe cell left failing in the
+  notebook (`MeanSquaredDisplacement(species=...)`, `select=`, `particles.types`, `Table.iloc`): the
+  model guessed a name, read the error, worked around it in a new cell and kept the broken one.
+  With the reference it looks the name up first, so tool errors halve and notebooks reproduce.
+- Fewer tokens for Opus and Sonnet (-23%), so the reference pays for itself; Haiku spends the same.
+- It does not change judgement: Opus passed every `hard` task in both arms, and `hard-short-run`
+  stays the task that separates Sonnet and Haiku (both quote the five-run fit, 0.228 eV).
+- `frame_loops` goes up for Opus (11 -> 20) because with the reference it checks more: most of the
+  new loops read every frame of a run to look for close contacts or drift before fitting, which the
+  `hard` traps reward. The count marks frame-by-frame Python, not a wrong analysis.
+
+### Write analysis cells (`--analysis-cells`)
+
+The 21 `study` and `hard` tasks again, with Preferences > AI > Write analysis cells on, against the
+same tasks of the with-reference run above:
+
+| Model | Passed off / on | Tasks with an analysis cell | Cost off / on |
+|---|---|---|---|
+| Opus | 21 / 21 | 21/21 | $3.13 / $3.95 (+26%) |
+| Sonnet | 20 / 20 | 18/21 | $1.37 / $1.81 (+32%) |
+| Haiku | 19 / 19 | 21/21 | $0.22 / $0.23 |
+
+The same tasks pass and fail (Sonnet and Haiku `hard-short-run`, Haiku `study-paper`): writing the
+verdict down does not change it. The cells themselves are good: each names the number, the fit
+window, how far the window moves it and what was left out, and the mark follows the data. Sonnet
+wrote one cell per task, ⚠️ on every task with a trap (`study-mislabel`, `-scf`, `-one-temperature`,
+`-no-diffusion`, `hard-ramp`, `-traps`, `-melt`, `-premise`, `-short-run`: "T500 has only 60
+frames") and 🟢 on the clean ones; in `hard-short-run` it warned in the cell and still answered with
+the five-run fit. Opus often writes a ⚠️ cell for the problem and a 🟢 one for the result after
+dealing with it. Haiku writes two or three cells per task and its marks are looser (both cells of `hard-drift`
+🟢, as if nothing had been corrected).
+So the cell is a readable record of the reasoning in the notebook, at a quarter to a third more
+tokens for the larger models, not a way to more right answers.
+
+### The agent skill in Claude Code (`ewald setup`)
+
+The five `research` prompts (Korean, as written by a researcher) in Claude Code 2.1 with Sonnet 5.5,
+`claude -p` in a folder holding only the data, ewald installed, once with the skill (`ewald setup
+claude`, `.claude/skills/ewald/`) and once without; the prompt adds "the data is in this folder and
+the Python package ewald is installed" in both arms. Graded by hand against the eval references.
+
+| Task | With the skill | Without |
+|---|---|---|
+| `li-axes` (D_x, D_y, D_z) | 1.43, 1.43, 1.47 x 1e-5 cm²/s; fit window and its effect reported | 1.47, 1.40, 1.46; with bootstrap errors |
+| `li-sites` | `SiteHopping`, 314 sites, 425 hops, 2.89 ps | `SiteHopping` too, 314 sites, 581 hops, 2.38 ps (other `min_stay`) |
+| `oszicar` | from 1.27 ps (`ewald check`), 499.8 K | from 1.20 ps (hand-parsed OSZICAR), 499.8 K |
+| `carbon-sp3` | 62% at 1.85 Å (C-C g(r) minimum) | 62% at 1.85 Å (gap in the pair distances) |
+| `fe-neb` | 0.325 eV, -0.001 eV, energy(sigma->0) | the same, from OUTCAR parsed by hand |
+| Cost, turns | $0.68, 50 turns | $0.84, 37 turns |
+
+Both arms got every number within the eval tolerance, so for Sonnet the skill is not what makes
+the analysis right. It changes how the work is done: with it the agent read ewald's recipes first
+and used ewald for every step (`check_run`, `msd`, `SiteHopping`, NEB energies; 81 ewald calls in
+the five transcripts against 26), so the analyses are the same steps the GUI and the eval grade,
+and they cost 19% less. Without it the agent parsed OSZICAR and OUTCAR by hand in two of five
+tasks. In print mode Claude Code writes scripts and PNGs, not a notebook, so the skill's notebook
+advice only shows when it works in a notebook or through `ewald mcp`. Codex was not tried: it is not
+installed in the container.
+
+Saved runs: `benchmarks/ai_eval/2026-12-11-baseline-{opus,sonnet,haiku}{,.baseline}.json` and
+`2026-12-11-analysis-cells-{opus,sonnet,haiku}.json`.
+
 ## 2026-12-11: the researcher probes again, Opus and Sonnet
 
 The 28 short researcher requests of the 2026-10-29 probe and its 16 whole research analyses
@@ -97,8 +204,7 @@ without the skill, positive, negative and scope tasks, AST checks on the code th
 the suite gained: `--baseline` and `--no-reference` (the tasks without ewald's API reference), the
 `scope` and `negative` categories, the `study-langevin` and `plot-no-matplotlib` tasks, and three
 code counts on every task (`own_plots`, `frame_loops`, `in_place`, from `ewald.llm.evals.code_report`)
-in the summary and `--compare`. No real-model run yet; the reference solutions pass
-(`ewald eval --dry-run`).
+in the summary and `--compare`. The real-model runs are in the 2026-12-11 section above.
 
 ## 2026-10-29: the atoms with the largest MSD
 
