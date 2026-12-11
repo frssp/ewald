@@ -23,7 +23,9 @@ or tails read):
   result opened is the XDATCAR for MD, else vasprun.xml, OUTCAR, XDATCAR, CONTCAR, POSCAR;
 - LAMMPS: dump files (``ITEM: TIMESTEP``) with or without a ``log.lammps``;
 - other codes: whatever a plugin's :class:`ewald.codes.SimulationCode` ``workflow_step`` recognizes
-  (VASP and LAMMPS above are the built-in entries of that registry);
+  (Quantum ESPRESSO, CP2K, GPAW and Gaussian with their first-party plugins). phonopy, VASP (NEB
+  first) and LAMMPS above are the built-in entries of that registry, tried in ``priority`` order;
+  a code switched off in Preferences › Codes recognizes nothing;
 - restarts: a folder whose sub-folders are all calculations named ``run1, run2``, ``restart_1``,
   ``1, 2, 3``, ``r0, r1`` ... is one step with ``runs`` set and the segments as its sub-steps;
 - any other folder with calculations below it is a group step; hidden folders are skipped.
@@ -237,13 +239,14 @@ def _band_gap(eigenval: str) -> float | None:
 
 
 # ----------------------------------------------------------------------- one folder
-def _neb_step(name: str, folder: str, entries: dict) -> WorkflowStep | None:
-    images, _log = vasp_neb_images(folder), None
-    if images:
-        code = "vasp"
+def _neb_step(name: str, folder: str, entries: dict, code: str = "vasp") -> WorkflowStep | None:
+    """A NEB run folder of ``code`` ("vasp": image folders 00..NN; "lammps": replica files and a
+    log.lammps with the NEB table) as one step, else None."""
+    _log = None
+    if code == "vasp":
+        images = vasp_neb_images(folder)
     else:
         images, _log = lammps_neb_images(folder)
-        code = "lammps"
     if not images:
         return None
     step = WorkflowStep(name, path=folder, work_dir=folder,
@@ -273,6 +276,16 @@ def _neb_step(name: str, folder: str, entries: dict) -> WorkflowStep | None:
         known = [e for e in energies if e is not None]
         step.scalars["barrier"] = round(float(max(known) - energies[0]), 6)
     return step
+
+
+def _vasp_folder(name: str, folder: str, entries: dict) -> WorkflowStep | None:
+    """VASP's ``workflow_step`` (:mod:`ewald.codes`): a NEB run, else one calculation."""
+    return _neb_step(name, folder, entries, "vasp") or _vasp_step(name, folder, entries)
+
+
+def _lammps_folder(name: str, folder: str, entries: dict) -> WorkflowStep | None:
+    """LAMMPS's ``workflow_step``: a NEB run, else a folder of dumps."""
+    return _neb_step(name, folder, entries, "lammps") or _lammps_step(name, folder, entries)
 
 
 def _phonopy_step(name: str, folder: str, entries: dict) -> WorkflowStep | None:
@@ -391,12 +404,12 @@ def _lammps_step(name: str, folder: str, entries: dict) -> WorkflowStep | None:
 
 
 def _calculation(name: str, folder: str, entries: dict) -> WorkflowStep | None:
-    """The step a folder is when it holds a calculation itself, else None: NEB and phonopy
-    folders first, then each simulation code's ``workflow_step`` (:mod:`ewald.codes`)."""
+    """The step a folder is when it holds a calculation itself, else None: each simulation code's
+    ``workflow_step`` (:mod:`ewald.codes`) in ``priority`` order (phonopy before VASP, whose
+    hook knows NEB folders before single runs; LAMMPS likewise)."""
     from . import codes
 
-    kinds = [_neb_step, _phonopy_step]
-    kinds += [h for h in (c.hook("workflow_step") for c in codes.codes().values()) if h is not None]
+    kinds = [h for h in (c.hook("workflow_step") for c in codes.by_priority()) if h is not None]
     for kind in kinds:
         step = kind(name, folder, entries)
         if step is not None:
@@ -508,8 +521,11 @@ def describe_folder(path) -> Workflow:
     entries = _entries(folder)
     top = _walk(name, folder, 0, entries)
     if top is None:
-        raise LookupError(f"{path}: no VASP, LAMMPS, NEB or phonopy calculation found in it "
-                          f"(looked {MAX_DEPTH} folders deep)")
+        from . import codes
+
+        known = ", ".join(c.title for c in codes.by_priority() if c.workflow_step is not None) or "none switched on"
+        raise LookupError(f"{path}: no calculation found in it (looked {MAX_DEPTH} folders deep for the "
+                          f"simulation codes {known}; others come as plugins)")
     # one calculation, or restarts of one, is a workflow of one step; otherwise its steps
     steps = [top] if not top.steps or top.runs > 1 else top.steps
     kinds = []

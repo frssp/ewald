@@ -5,7 +5,7 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import settings as settings_mod
 from ..settings import DEVICES, option
-from .pref_widgets import _restyle
+from .pref_widgets import Toggle, _restyle
 
 
 class CodesPage:
@@ -47,10 +47,13 @@ class CodesPage:
         from .. import plugins
 
         self.code_cards = []   # (heading, card, about row, keys, search text)
+        self.code_switches = {}   # name -> (Toggle, on when the page opened); saved by apply()
         state = plugins.installed()
-        for code in codes_mod.codes().values():
+        off = codes_mod.switched_off()
+        for code in codes_mod.codes(include_off=True).values():
             col.addSpacing(16)
-            heading = QtWidgets.QLabel(code.title.upper(), objectName="sectionTitle")
+            heading = QtWidgets.QLabel(code.title.upper() + ("" if code.name not in off else "  ·  OFF"),
+                                       objectName="sectionTitle")
             col.addWidget(heading)
             card, rows = self._card()
             about = self._row_frame(rows)
@@ -71,9 +74,19 @@ class CodesPage:
             builtin = code.origin == "built-in"
             badge = QtWidgets.QLabel("Built-in" if builtin else "Plugin",
                                      objectName="badgeOk" if builtin else "badgeOff")
-            badge.setToolTip(code.origin if not builtin else
-                             f"Part of EWALD; switch it off in the Plugins side bar ({code.plugin})")
+            badge.setToolTip(f"Part of EWALD; its file formats are the {code.plugin} group of the Plugins side bar"
+                             if builtin else code.origin)
             lay.addWidget(badge, 0, QtCore.Qt.AlignTop)
+            on = code.name not in off
+            switch = Toggle()
+            switch.setObjectName(f"codeSwitch_{code.name}")
+            switch.setChecked(on)
+            switch.setAccessibleName(f"{code.title} on")
+            switch.setToolTip(f"Use {code.title}'s run info, checks, workflow folders and thermo tables. Off keeps "
+                              "its files opening (the readers stay; the Plugins side bar switches those).")
+            switch.toggled.connect(lambda checked, h=heading, t=code.title: self._code_switched(h, t, checked))
+            lay.addWidget(switch, 0, QtCore.Qt.AlignTop)
+            self.code_switches[code.name] = (switch, on)
             keys = []
             for opt in code.options:
                 self._add_row(rows, opt, self._editor(opt))
@@ -87,6 +100,19 @@ class CodesPage:
             col.addSpacing(10)
             col.addWidget(QtWidgets.QLabel(f"Switched off in the Plugins side bar: {', '.join(disabled)}.",
                                            objectName="rowHelp", wordWrap=True))
+
+    def _code_switched(self, heading, title, on):
+        """Show the new state in the heading; the switch is saved with OK/Apply (``_apply_code_switches``)."""
+        heading.setText(title.upper() + ("" if on else "  ·  OFF"))
+
+    def _apply_code_switches(self):
+        """Save the code switches that changed (``<config dir>/plugins.json``, :func:`ewald.codes.set_enabled`)."""
+        from .. import codes as codes_mod
+
+        for name, (w, was) in list(getattr(self, "code_switches", {}).items()):
+            if w.isChecked() != was:
+                codes_mod.set_enabled(name, w.isChecked())
+                self.code_switches[name] = (w, w.isChecked())
 
     def _search_codes(self, text, matched_pages):
         for heading, card, about, keys, haystack in getattr(self, "code_cards", []):

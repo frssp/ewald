@@ -10,6 +10,15 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Simulation codes: first-party plugins for Quantum ESPRESSO, CP2K, GPAW and Gaussian
+  (frssp/ewald-plugins `ewald-qe`, `ewald-cp2k`, `ewald-gpaw`, `ewald-gaussian`; Plugins side bar):
+  run info from their inputs, `check_run` findings, Workflows side bar steps and `load_table` of
+  the energies per step. phonopy is a built-in code (folders recognized through the registry, tried
+  before VASP), VASP and LAMMPS NEB folders come from those codes' `workflow_step`.
+  Preferences › Codes switches any code off (`codes.set_enabled`, its readers stay), the AI has a
+  read-only `list_codes` tool, `SimulationCode(priority=)` orders folder and content detection,
+  `thermo` names may be patterns (`"*-1.ener"`), and CP2K `-pos-1.xyz` frames take their MD step
+  from the comment line (`i = ...`) as `Timestep`.
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
@@ -180,6 +189,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `ewald.io.thermo.read_thermo(path)` no longer guesses: the simulation code that names the file
+  (its `thermo` names, its `files` or its `detect`, e.g. a LAMMPS log of any name that starts
+  with `LAMMPS (`) reads it, otherwise it raises ValueError; `load_table` then reads the file as a
+  plain text table as before.
 - The type legend (D127): `type_legend=True` writes the types' names in bold in their colors on
   a quiet panel, without the round swatches, and the 3D view shows it too.
 - A low Plots panel (D126) keeps one row of controls, with Save plot…, Clear and the histogram
