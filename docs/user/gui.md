@@ -438,7 +438,8 @@ VASP NEB folder (`00 .. NN`) or a LAMMPS NEB run folder with one frame per image
 open the whole band. Files, notebooks and NEB folders can also be dropped on the window. In the notebook layout, File › Open also opens `.py`
 notebooks, and File › Save notebook writes one ([Notebooks](notebooks.md)). File › Export › Data writes the
 current frame or the whole trajectory through `export_file`, and File › Export › Movie writes an
-MP4 or GIF (needs the `movie` extra). File › Live reload turns following a growing trajectory
+MP4 or GIF. MP4, AVI and MOV need ffmpeg (the `movie` extra); without it the dialog offers to
+install it (in the standalone app as well, where it is not bundled) or to save a GIF instead. File › Live reload turns following a growing trajectory
 on or off for the session; the default and the interval are in Preferences › General.
 
 Opening a file, connecting to a remote computer, listing its folders and downloading run off the
