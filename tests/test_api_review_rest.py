@@ -158,3 +158,20 @@ def test_tables_from_steps_read_as_table():
     pipe.add(PythonModifier(step))
     t = pipe.compute(0).tables["mine"]
     assert isinstance(t, Table) and list(t.x) == [0, 1, 2, 3]
+
+
+def test_a_step_that_reads_a_table_did_not_write_it():
+    from ewald.modifiers import PythonModifier
+
+    def writer(frame, data):
+        data.tables["mine"] = {"x": np.arange(3), "y": np.ones(3)}
+
+    def reader(frame, data):
+        data.attributes["sum"] = float(data.tables["mine"]["y"].sum())
+
+    pipe = ewald.load(XDATCAR)
+    pipe.add(PythonModifier(writer))
+    pipe.add(PythonModifier(reader, output="r"))
+    data = pipe.compute(0)
+    assert "mine" in data.tables and "mine (r)" not in data.tables
+    assert data.attributes["sum (r)"] == 3.0

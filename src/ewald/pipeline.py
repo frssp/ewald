@@ -667,7 +667,9 @@ def _apply_output(mod, refs: tuple, data: DataCollection) -> dict:
     moved = {"properties": {}, "attributes": {}, "tables": {}}
     for kind, before, now in (("properties", props, data.particles), ("attributes", attrs, data.attributes),
                               ("tables", tables, data.tables)):
-        for name in [k for k, v in now.items() if not _shared(k) and before.get(k) is not v]:
+        for name in [k for k, v in now.items() if not _shared(k) and before.get(k) is not v
+                     and not (kind == "tables" and k in before and _table_id(before[k]) == _table_id(v))]:
+            # (a table read by the step turns from a plain dict into a verbs.Table of the same columns)
             if kind == "properties" and name in before and not same:
                 continue
             new = name + tag
