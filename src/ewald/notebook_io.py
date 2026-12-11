@@ -114,11 +114,7 @@ def to_ipynb(nb, outputs: bool = True) -> dict:
     """The notebook as an nbformat 4 dict (``outputs=False`` leaves the outputs out)."""
     cells = []
     for cell in nb.cells:
-        meta = {"title": cell.title} if cell.title else {}
-        if cell.kind == "code" and cell.frames:
-            meta["ewald"] = {"frames": cell.frames}
-        if cell.collapsed:  # JupyterLab's collapsed input and output
-            meta["jupyter"] = {"source_hidden": True, "outputs_hidden": True}
+        meta = _cell_metadata(cell)
         if cell.kind == "markdown":
             cells.append({"id": cell.id, "cell_type": "markdown", "metadata": meta, "source": _lines(cell.source)})
             continue
@@ -134,6 +130,44 @@ def to_ipynb(nb, outputs: bool = True) -> dict:
         ewald["state"] = _jsonable(nb.state)
     meta["ewald"] = ewald
     return {"cells": cells, "metadata": meta, "nbformat": 4, "nbformat_minor": 5}
+
+
+#: cell metadata keys read into :class:`~ewald.notebook.Cell` fields (the rest is kept as it was)
+_CELL_KEYS = {"title", "collapsed", "scrolled"}
+_SUB_KEYS = {"ewald": {"frames"}, "jupyter": {"source_hidden", "outputs_hidden"}}
+
+
+def _other_metadata(meta: dict) -> dict:
+    """A cell's .ipynb metadata less what :func:`from_ipynb` reads into the cell's fields."""
+    out = {}
+    for key, value in meta.items():
+        if key in _CELL_KEYS:
+            continue
+        if key in _SUB_KEYS and isinstance(value, dict):
+            value = {k: v for k, v in value.items() if k not in _SUB_KEYS[key]}
+            if not value:
+                continue
+        out[key] = value
+    return out
+
+
+def _cell_metadata(cell) -> dict:
+    """A cell's .ipynb metadata: what it keeps from its file, its title, frames, folding and how
+    its outputs show (Jupyter's ``scrolled`` and ``collapsed``)."""
+    meta = {k: dict(v) if isinstance(v, dict) else v for k, v in (getattr(cell, "metadata", None) or {}).items()}
+    if cell.title:
+        meta["title"] = cell.title
+    if cell.kind == "code" and cell.frames:
+        meta.setdefault("ewald", {})["frames"] = cell.frames
+    if cell.collapsed:  # JupyterLab's collapsed input and output
+        meta.setdefault("jupyter", {}).update(source_hidden=True, outputs_hidden=True)
+    if cell.kind == "code":
+        if getattr(cell, "outputs_hidden", False):   # Jupyter's O
+            meta["collapsed"] = True
+            meta.setdefault("jupyter", {})["outputs_hidden"] = True
+        if getattr(cell, "scrolled", None) is not None:   # Jupyter's Shift+O
+            meta["scrolled"] = bool(cell.scrolled)
+    return meta
 
 
 def to_ipynb_text(nb, outputs: bool = True) -> str:
@@ -158,9 +192,16 @@ def from_ipynb(doc, cls=None, **kwargs):
         source = "".join(source) if isinstance(source, list) else source
         raw_meta = raw.get("metadata") or {}
         frames = (raw_meta.get("ewald") or {}).get("frames", "") if kind == "code" else ""
+        jupyter = raw_meta.get("jupyter") if isinstance(raw_meta.get("jupyter"), dict) else {}
+        collapsed = bool(jupyter.get("source_hidden"))
+        scrolled = raw_meta.get("scrolled")
         cell = Cell(source.rstrip("\n"), kind=kind, title=raw_meta.get("title", ""),
-                    frames=frames if frames in ("each", "all") else "",
-                    collapsed=bool((raw_meta.get("jupyter") or {}).get("source_hidden")))
+                    frames=frames if frames in ("each", "all") else "", collapsed=collapsed,
+                    scrolled=scrolled if isinstance(scrolled, bool) else None,   # "auto": by length
+                    # a folded cell writes outputs_hidden too: only on its own does it hide the outputs
+                    outputs_hidden=kind == "code" and (raw_meta.get("collapsed") is True or
+                                                      (bool(jupyter.get("outputs_hidden")) and not collapsed)),
+                    metadata=_other_metadata(raw_meta))
         if raw.get("id"):
             cell.id = str(raw["id"])
         if kind == "code":

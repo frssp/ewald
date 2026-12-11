@@ -10,6 +10,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Cells can be dragged into another notebook tab: held over the tab's name it opens, and the
+  cells (with the selection) move there; dropped on the tab they go to the end.
+- A long output's scrolled or shown-whole state and a hidden output are saved with the cell in
+  `.ipynb` and `.ewd` as Jupyter's `scrolled` and `collapsed` metadata; other cell metadata
+  (tags, timings) is kept on a round trip.
+- In a notebook that runs in another Python (kernel), the cells below that run again after a new
+  `pipe` are marked running one after the other, as in the app's own Python.
 - The Windows standalone app no longer bundles ffmpeg (84 MB) or Qt Quick/QML, Qt PDF and Qt's
   translations (D128). MP4/AVI/MOV export installs ffmpeg when asked: File › Export › Movie
   offers "Install ffmpeg" or "Save as GIF", and `ewald movie --install` installs it from the
@@ -22,7 +29,6 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   keeps its own `frames=` (frames per period).
 - A table a step wrote as a plain dict reads back as an `ewald.verbs.Table`
   (`data.tables["x"]["missing"]` names the columns there are; `.x`, `.columns`, `show(table)`).
-
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
