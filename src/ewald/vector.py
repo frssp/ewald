@@ -494,7 +494,8 @@ def render_vector(data, filename=None, *, camera, size=(1600, 1200), background=
 
     lay = overlay_layout(data, (w, h), text=text, legend=legend, type_legend=type_legend, scale_bar=scale_bar,
                          camera=camera, type_colors=opts.type_colors, overlays=overlays, frame=opts.frame,
-                         background=background, transparent=transparent_background, colorbars=scene.legends)
+                         background=background, transparent=transparent_background, colorbars=scene.legends,
+                         type_transparency=opts.type_transparency)
     ink = ink_color(background, transparent_background)
     fs, small = lay["font_size"] * pt, lay["small"] * pt
     if "text" in lay:

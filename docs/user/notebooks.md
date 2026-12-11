@@ -332,7 +332,9 @@ say "a mask in code". `label=` gives the legend row a name of its own:
 `paint(data, "Coordination == 6", "red", label="corner")`.
 
 `paint`, `hide`, `isolate` (hide the rest), `fade` and `resize` write new Color, Transparency
-and Radius properties, which every renderer draws. Import them with
+and Radius properties, which every renderer draws. A hidden atom takes its bonds with it, both
+halves (no stubs on its visible neighbours), and a type whose atoms are all hidden leaves the type
+legend; faded atoms keep both. Import them with
 `from ewald.paint import paint, hide, isolate, fade, resize` (new notebooks already do).
 
 **The view cell** holds the Structure view's display settings: one `view(pipe, ...)` call.

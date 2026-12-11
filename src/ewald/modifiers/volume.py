@@ -112,6 +112,43 @@ def _plane_polygon(miller, distance):
     return pts if len(pts) >= 3 else None
 
 
+def plane_axes(cell, normal):
+    """Orthonormal in-plane axes (u, v) of a plane with unit ``normal``: ``u`` along the cell vector
+    (rows of ``cell``) most parallel to the plane, the first one on ties; ``v = normal x u``."""
+    cell = np.asarray(cell, float)
+    lengths = np.linalg.norm(cell, axis=1)
+    off = np.abs(cell @ normal) / lengths
+    k = int(np.flatnonzero(off <= off.min() + 1e-9)[0])
+    u = cell[k] - (cell[k] @ normal) * normal
+    u /= np.linalg.norm(u)
+    return u, np.cross(normal, u)
+
+
+def _plane_map(g, name, corners, normal, step, max_points: int = 400):
+    """Values of grid property ``name`` on a rectangular (u, v) mesh over the section polygon
+    ``corners`` (Cartesian), NaN outside it: ``(u, v, z)`` with ``z[i, j]`` at ``(u[i], v[j])``,
+    in Angstrom from the polygon's lowest u and v."""
+    u_ax, v_ax = plane_axes(g.domain.matrix, normal)
+    c = corners.mean(0)
+    pu, pv = (corners - c) @ u_ax, (corners - c) @ v_ax
+    ring = np.argsort(np.arctan2(pv, pu))
+    pu, pv = pu[ring], pv[ring]
+    span_u, span_v = pu.max() - pu.min(), pv.max() - pv.min()
+    step = max(float(step), max(span_u, span_v) / max_points)
+    nu, nv = max(2, int(np.ceil(span_u / step)) + 1), max(2, int(np.ceil(span_v / step)) + 1)
+    gu, gv = np.linspace(pu.min(), pu.max(), nu), np.linspace(pv.min(), pv.max(), nv)
+    U, V = np.meshgrid(gu, gv, indexing="ij")
+    inside = np.ones(U.shape, bool)   # convex polygon in counter-clockwise order: left of every edge
+    tol = 1e-9 * max(span_u, span_v, 1.0)
+    for k in range(len(pu)):
+        ax, ay, bx, by = pu[k], pv[k], pu[(k + 1) % len(pu)], pv[(k + 1) % len(pu)]
+        inside &= (bx - ax) * (V - ay) - (by - ay) * (U - ax) >= -tol * np.hypot(bx - ax, by - ay)
+    z = np.full(U.shape, np.nan)
+    pts = c + U[inside][:, None] * u_ax + V[inside][:, None] * v_ax
+    z[inside] = g.interpolate(name, pts)
+    return gu - gu[0], gv - gv[0], z
+
+
 def _triangulate_polygon(points, step):
     """Fan-triangulate a convex polygon (Cartesian, unordered) and subdivide every triangle
     so that no edge is longer than ``step``. Returns (vertices, faces, unit normal)."""
@@ -158,6 +195,11 @@ class GridSlice(Modifier):
     the valence density between nuclei. The slice goes into ``data.surfaces[identifier]``
     and its colour range into the ``ColorCoding.*`` attributes, so a legend is drawn
     (unless a particle ColorCoding already set one).
+
+    The same section is also a 2D table ``data.tables[identifier]``: in-plane axes ``u`` and
+    ``v`` (Angstrom, ``u`` along the cell vector that lies most in the plane, ``v`` normal to it
+    in the plane) and the values ``z[i, j]`` at ``(u[i], v[j])``, NaN outside the cell. A view
+    cell draws it as a contour map, ``show(pipe, table="slice")``.
     """
 
     def __init__(self, miller=(0, 0, 1), distance: float = 0.5, property: str = "Charge Density",
@@ -199,6 +241,13 @@ class GridSlice(Modifier):
             verts, faces, transparency=self.transparency,
             vertex_properties={"Normal": np.broadcast_to(normal, verts.shape), "Color": colors})
         data.attributes[f"{self.identifier}.range"] = (lo, hi)
+        hkl_normal = np.linalg.solve(g.domain.matrix, np.asarray(self.miller, float))   # h a* + k b* + l c*
+        u, v, z = _plane_map(g, self.property, frac @ g.domain.matrix + g.domain.origin,
+                             hkl_normal / np.linalg.norm(hkl_normal), step)
+        if self.scale == "log":
+            z = np.log10(np.maximum(np.abs(z), 1e-12))
+        data.tables[self.identifier] = {"u": u, "v": v, label: z}
+        data.units[(self.identifier, "u")] = data.units[(self.identifier, "v")] = "Å"
         if "ColorCoding.range" not in data.attributes:
             data.attributes["ColorCoding.property"] = label
             data.attributes["ColorCoding.cmap"] = self.cmap

@@ -444,8 +444,9 @@ class BondsVis(VisualElement):
         if "Half Bond" in b:  # boundary display: only the half at the displayed atom
             keep[b.count:] = ~np.asarray(b["Half Bond"], bool)
         alpha = 1 - np.clip(np.asarray(data["Transparency"], float), 0, 1)[owner] if "Transparency" in data else None
-        if alpha is not None:  # a hidden atom (Transparency 1) takes its half-bonds with it
-            keep &= alpha > 0
+        if alpha is not None:  # a hidden atom (Transparency 1) takes its bonds with it, both halves:
+            gone = (alpha[:b.count] <= 0) | (alpha[b.count:] <= 0)   # no stubs pointing at nothing
+            keep &= ~np.concatenate([gone, gone])
         start_cap, end_cap = self._caps(data, ctx, start, end, keep, owner, alpha)
         m = b.count
         partner = np.concatenate([np.arange(m, 2 * m), np.arange(m)])

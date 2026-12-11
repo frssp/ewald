@@ -420,3 +420,28 @@ def test_type_legend_is_bold_names_on_a_quiet_panel():
     img = type_legend_rgba(data, 12, "white")
     assert img.shape[2] == 4 and img[0, 0, 3] < 255 and img[img.shape[0] // 2, 3, 3] == 255   # rounded corner
     assert type_legend_rgba(DataCollection(), 12, "white") is None
+
+
+def test_type_legend_leaves_out_types_whose_atoms_are_all_hidden(tmp_path):
+    """hide/isolate (Transparency 1) or view transparency 1 on a type takes the type out of the
+    legend in every renderer; a faded type stays, with its own color."""
+    from ewald.data import DataCollection
+    from ewald.overlays import overlay_layout, type_entries
+    from ewald.paint import fade, isolate
+
+    import ase
+
+    atoms = ase.Atoms("SrTiO3", scaled_positions=[(0, 0, 0), (.5, .5, .5), (.5, .5, 0), (.5, 0, .5), (0, .5, .5)],
+                      cell=[3.9] * 3, pbc=True)
+    data = DataCollection.from_ase(atoms)
+    colors = dict(type_entries(data))
+    isolate(data, np.asarray(data.types) != "Sr")
+    names = lambda **kw: [r["name"] for r in overlay_layout(data, (400, 300), legend=False,   # noqa: E731
+                                                            type_legend=True, **kw)["types"]]
+    assert names() == ["Ti", "O"]
+    assert all(np.allclose(colors[n], c) for n, c in type_entries(data))   # colors keep their type's index
+    assert names(type_transparency={"O": 1.0}) == ["Ti"]
+    fade(data, np.asarray(data.types) == "Ti", 0.6)
+    assert names(type_transparency={"O": 0.5}) == ["Ti", "O"]
+    data["Transparency"] = np.ones(data.count)
+    assert "types" not in overlay_layout(data, (400, 300), legend=False, type_legend=True)

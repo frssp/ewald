@@ -460,14 +460,24 @@ def nice_length(target: float) -> float:
     return float(10 ** k)
 
 
-def type_entries(data, type_colors: dict | None = None) -> list[tuple[str, np.ndarray]]:
-    """(type name, RGB) for every particle type, in order of first appearance."""
+def type_entries(data, type_colors: dict | None = None,
+                 type_transparency: dict | None = None) -> list[tuple[str, np.ndarray]]:
+    """(type name, RGB) for every particle type that has a visible atom, in order of first appearance.
+    A type whose atoms are all hidden (Transparency 1, from ``hide``/``isolate`` or
+    ``type_transparency``) is left out; faded ones stay."""
     from .render import _rgb, type_color
 
     if data is None or not data.count:
         return []
+    types = np.asarray(data.types)
+    shown = None
+    if "Transparency" in data:
+        shown = np.asarray(data["Transparency"], float) < 1
+    hidden_types = {str(t) for t, v in (type_transparency or {}).items() if v is not None and float(v) >= 1}
     out = []
-    for k, t in enumerate(dict.fromkeys(data.types.tolist())):
+    for k, t in enumerate(dict.fromkeys(types.tolist())):
+        if str(t) in hidden_types or (shown is not None and not shown[types == t].any()):
+            continue
         c = (type_colors or {}).get(t)
         out.append((str(t), np.clip(_rgb(c) if c is not None else type_color(t, k), 0, 1)))
     return out
@@ -513,17 +523,17 @@ def type_legend_style(background, transparent: bool = False) -> dict:
     return {"fill": mix(0.05), "edge": mix(0.18), "alpha": 0.92 if transparent else 1.0}
 
 
-def type_legend_rgba(data, font_px: int, background, type_colors=None):
+def type_legend_rgba(data, font_px: int, background, type_colors=None, type_transparency=None):
     """The type legend alone as an RGBA image (transparent around its panel), for the 3D view;
     the same panel, colors and layout as a picture's. None when ``data`` has no types."""
     side = int(np.ceil(max(10, font_px) / 0.03)) + 1    # overlay_layout's font is 3 % of the height
     lay = overlay_layout(data, (side, side), legend=False, type_legend=True, type_colors=type_colors,
-                         background=background)
+                         type_transparency=type_transparency, background=background)
     b = lay.get("types_box")
     if b is None:
         return None
     rgba = draw_overlays(np.zeros((side, side, 4), np.uint8), data, legend=False, type_legend=True,
-                         type_colors=type_colors, background=background)
+                         type_colors=type_colors, type_transparency=type_transparency, background=background)
     return np.ascontiguousarray(rgba[b["y"]:b["y"] + b["h"] + 2, b["x"]:b["x"] + b["w"] + 2])
 
 
@@ -593,7 +603,7 @@ def color_rule_items(data, type_colors, lay: dict, size, right: bool = True, y: 
 
 def overlay_layout(data, size, *, text=None, legend=True, type_legend=False, scale_bar=None, camera=None,
                    type_colors=None, overlays=None, frame=0, background="white", transparent=False,
-                   colorbars=None) -> dict:
+                   colorbars=None, type_transparency=None) -> dict:
     """Positions (pixels, origin top-left) and contents of the requested overlays.
 
     ``legend`` draws the color bars: the ColorCoding one of ``data`` and ``colorbars``, the visual
@@ -613,7 +623,7 @@ def overlay_layout(data, size, *, text=None, legend=True, type_legend=False, sca
         y += int(1.6 * fs)
     if type_legend:
         # bold names in their colors on a quiet panel (D-entry "type legend"; no swatches)
-        entries = type_entries(data, type_colors)
+        entries = type_entries(data, type_colors, type_transparency)
         if entries:
             style = type_legend_style(background, transparent)
             pad, line = int(0.55 * fs), int(1.35 * fs)
@@ -657,11 +667,12 @@ def overlay_layout(data, size, *, text=None, legend=True, type_legend=False, sca
 
 def draw_overlays(rgba: np.ndarray, data, *, text=None, legend=True, type_legend=False, scale_bar=None,
                   camera=None, type_colors=None, background="white", transparent=False, overlays=None,
-                  frame=0, colorbars=None) -> np.ndarray:
+                  frame=0, colorbars=None, type_transparency=None) -> np.ndarray:
     """Draw the overlays onto an (H, W, 3|4) uint8 image with PIL; returns a new RGBA array."""
     lay = overlay_layout(data, (rgba.shape[1], rgba.shape[0]), text=text, legend=legend, type_legend=type_legend,
                          scale_bar=scale_bar, camera=camera, type_colors=type_colors, overlays=overlays,
-                         frame=frame, background=background, transparent=transparent, colorbars=colorbars)
+                         frame=frame, background=background, transparent=transparent, colorbars=colorbars,
+                         type_transparency=type_transparency)
     if len(lay) <= 2:
         return rgba if rgba.shape[-1] == 4 else np.dstack([rgba, np.full(rgba.shape[:2], 255, np.uint8)])
     from PIL import Image, ImageDraw, ImageFont
