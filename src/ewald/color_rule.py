@@ -21,7 +21,7 @@ import hashlib
 
 import numpy as np
 
-KEY = "Color.rule"          # data.attributes key of the recorded rule
+KEY = "Color.rule"          # where frames from before the rule had its own place kept it (data.attributes)
 MAX_ENTRIES = 16            # legend rows; more categories (grains, clusters) are summarized
 _ACRONYMS = {"FCC", "HCP", "BCC", "ICO", "SC", "BCT", "ISF", "L10", "L12", "B2", "A", "B"}
 _CUSTOM_COLORS = 12         # distinct colors listed for a 'custom' rule
@@ -47,7 +47,17 @@ def record(data, rule: dict) -> None:
     """Store ``rule`` as the way the current 'Color' property was made (call it right after writing it)."""
     rule = {k: v for k, v in rule.items() if k != "fingerprint"}
     rule["fingerprint"] = fingerprint(data.particles["Color"])
-    data.attributes[KEY] = rule
+    data.color_rule = rule
+
+
+def recorded(data) -> dict | None:
+    """The rule a step stored with :func:`record` (with its fingerprint), whether or not the
+    colors still match it; None without one. ``data.color_rule``, not an attribute: attributes
+    are results, and this is how they are drawn."""
+    stored = getattr(data, "color_rule", None)
+    if stored is None:   # a frame from before data.color_rule (a plugin that wrote the attribute)
+        stored = data.attributes.get(KEY)
+    return stored if isinstance(stored, dict) else None
 
 
 def categorical(source: str, property: str, names, colors, note: str | None = None) -> dict:
@@ -113,7 +123,7 @@ def rule(data, type_colors: dict | None = None) -> dict:
     if data is None or "Color" not in data.particles:
         return type_rule(data, type_colors)
     colors = data.particles["Color"]
-    stored = data.attributes.get(KEY)
+    stored = recorded(data)
     if isinstance(stored, dict) and stored.get("fingerprint") == fingerprint(colors):
         out = {k: copy.deepcopy(v) for k, v in stored.items() if k != "fingerprint"}
         prop = out.get("property")
@@ -218,6 +228,7 @@ def apply(data, color_by=None, colormap: str = "viridis", color_range=None, fram
     out = data.copy()
     for k in ("ColorCoding.property", "ColorCoding.cmap", "ColorCoding.range", KEY):
         out.attributes.pop(k, None)
+    out.color_rule = None
     if color_by == TYPE:
         out.particles.pop("Color", None)
         return out

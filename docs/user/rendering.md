@@ -145,7 +145,8 @@ property: structure identification (`CommonNeighborAnalysis`, `PolyhedralTemplat
 `IdentifyDiamond`, `AcklandJones`, ... with `color_by_type=True`, the default) gives each structure
 type OVITO's color, `ColorCoding` maps a property through a color map, `paint` and `AssignColor`
 color where a condition holds, and `ClusterAnalysis`/`GrainSegmentation` give each cluster or
-grain a color. Each of them records its rule, which `ewald.color_rule` reads back:
+grain a color. Each of them records its rule in `data.color_rule` (apart from
+`data.attributes`, which hold results), and `ewald.color_rule` reads it back:
 
 ```python
 from ewald import color_rule
