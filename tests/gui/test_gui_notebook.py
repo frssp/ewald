@@ -756,6 +756,76 @@ def test_notebook_drag_moves_the_selection_and_scrolls(app, monkeypatch):
     assert not view.drag.timer.isActive() and not view.drag.line.isVisible()
     w.close()
 
+def test_cells_drag_into_another_notebook_tab(app, monkeypatch):
+    """A cell held over another notebook's tab opens that tab; dropped among its cells (or on the
+    tab itself, at the end) it moves there with the cells selected with it. Each notebook has one
+    undo entry, and Z in the first notebook brings the cells back there."""
+    from PySide6 import QtTest
+
+    from ewald.gui.app import MainWindow
+    from ewald.gui.cell_widget import CELL_MIME
+
+    w = MainWindow()
+    w.panel.new_notebook()
+    w.resize(1200, 700)
+    w.show()
+    app.processEvents()
+    first = w.panel.view
+    for k in range(4):
+        first.add_cell("code", f"a{k} = {k}")
+    w.panel.new_notebook()
+    second = w.panel.view
+    second.add_cell("code", "b0 = 0")
+    app.processEvents()
+    assert first is not second and w.panel.tabs.currentWidget() is second
+    src = first.notebook
+    n0 = len(src.cells) - 4                               # a new notebook starts with a few cells
+    start = [c.source for c in src.cells]
+    moved = start[n0 + 1:n0 + 3]
+    first.select(src.cells[n0 + 1])
+    first.select(src.cells[n0 + 2], extend=True)
+
+    mime = QtCore.QMimeData()
+    mime.setData(CELL_MIME, src.cells[n0 + 2].id.encode())
+    bar = w.panel.tabs.tabBar()
+    monkeypatch.setattr(type(bar), "HOVER_MS", 1)
+    bar._hover_timer.setInterval(1)
+    at = QtCore.QPointF(bar.tabRect(0).center())
+    enter = QtGui.QDragEnterEvent(at.toPoint(), QtCore.Qt.MoveAction, mime, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier)
+    QtWidgets.QApplication.sendEvent(bar, enter)
+    assert enter.isAccepted()
+    QtTest.QTest.qWait(30)
+    assert w.panel.tabs.currentWidget() is first          # held over the tab: it opened
+    w.panel.tabs.setCurrentWidget(second)
+
+    before = len(second.notebook.cells)                   # dropped among the cells of the other notebook
+    drop = QtGui.QDropEvent(QtCore.QPointF(20, 1), QtCore.Qt.MoveAction, mime, QtCore.Qt.LeftButton,
+                            QtCore.Qt.NoModifier)
+    assert second.drag.eventFilter(second.container, drop)
+    app.processEvents()
+    dst = second.notebook
+    assert [c.source for c in dst.cells[:2]] == moved and len(dst.cells) == before + 2
+    assert [c.source for c in src.cells] == [x for x in start if x not in moved]
+    assert w.panel.tabs.currentWidget() is second and second.selected_cells == dst.cells[:2]
+    assert second.undo() == "Move cells from " + src.name
+    app.processEvents()
+    assert len(second.notebook.cells) == before
+    first.undelete()                                      # Z: back where they were
+    app.processEvents()
+    assert [c.source for c in first.notebook.cells] == start
+
+    one = QtCore.QMimeData()                              # dropped on the tab: to the end of that notebook
+    one.setData(CELL_MIME, first.notebook.cells[n0].id.encode())
+    at = QtCore.QPointF(bar.tabRect(1).center())
+    QtWidgets.QApplication.sendEvent(bar, QtGui.QDropEvent(at, QtCore.Qt.MoveAction, one, QtCore.Qt.LeftButton,
+                                                           QtCore.Qt.NoModifier))
+    QtTest.QTest.qWait(20)
+    app.processEvents()
+    assert second.notebook.cells[-1].source == "a0 = 0" and len(first.notebook.cells) == len(start) - 1
+    assert not w.panel.move_cells_between(second.notebook.cells[-1].id, second)   # same notebook: the drop moves it
+    w.close()
+
+
 def test_notebook_cell_controls_add_bar_and_running_mark(app):
     """The fold chevron shows on hover or on the current cell, the add-cell buttons wrap instead of
     clipping at a narrow width, and a cell shows ``*`` while it runs."""
@@ -1261,8 +1331,19 @@ def test_long_cell_output_scrolls_and_the_rule_folds_it(app, monkeypatch):
 
     mid = cells[1].outputs                          # 30 lines: whole, but can be scrolled by hand
     assert mid.rule.property("state") == "expanded" and not mid.is_scrolled()
+    assert nb.cells[1].scrolled is None
     click(mid.rule)
     assert mid.is_scrolled() and mid.texts()[0].height() < 22 * ls
+    assert nb.cells[1].scrolled is True             # kept on the cell: saved as Jupyter's `scrolled`
+    click(short_rule := cells[2].outputs.rule)
+    assert nb.cells[2].outputs_hidden               # and Jupyter's `collapsed`
+    again = CellWidget(nb, nb.cells[1]), CellWidget(nb, nb.cells[2])   # a reopened notebook shows them so
+    for a in again:
+        a.resize(480, 600)
+        a.show()
+    pump()
+    assert again[0].outputs.is_scrolled() and again[1].outputs.hidden and again[1].outputs.hidden_note.isVisible()
+    click(short_rule)
 
     short = cells[2].outputs                        # shorter than the box: a click hides it
     assert short.rule.property("state") == "short" and not short.can_scroll()

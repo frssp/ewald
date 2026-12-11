@@ -231,6 +231,7 @@ class CodeBody(CellBody):
         w.body.addLayout(row)
         w.outputs = OutputArea()
         w.outputs.source = lambda: w.cell.source
+        w.outputs.bind(cell)
         w.outputs.fixRequested.connect(lambda _text: w.actionRequested.emit(w.cell, "askfix"))
         w.outputs.key = cell.id
         w.outputs.plotCreated.connect(w.plotCreated.emit)
@@ -402,6 +403,7 @@ class StepBody(CellBody):
         w.body.addLayout(res)
         w.outputs = OutputArea()  # errors of the step's own code
         w.outputs.source = lambda: w.cell.source
+        w.outputs.bind(cell)
         w.outputs.fixRequested.connect(lambda _text: w.actionRequested.emit(w.cell, "askfix"))
         w.body.addWidget(w.outputs)
         w.outputs.set_outputs([o for o in cell.outputs if o.kind == "error"])
@@ -531,6 +533,7 @@ class ViewBody(CellBody):
         w.body.addWidget(self.plot_slot)
         w.outputs = OutputArea(live=False)  # errors (and a saved image until run): the plot replaces it
         w.outputs.source = lambda: w.cell.source
+        w.outputs.bind(cell)
         w.outputs.fixRequested.connect(lambda _text: w.actionRequested.emit(w.cell, "askfix"))
         w.body.addWidget(w.outputs)
         self._applying = False

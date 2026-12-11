@@ -125,9 +125,25 @@ of them. The specs build with `noarchive=True`: the bytecode lies as files in `_
 by `ewald.exe` and `ewald-gui.exe`, where a PYZ archive was embedded in each (62 MB apiece). On
 Linux both changes together took the gzip-compressed folder from 536 MB to 431 MB; on Windows
 (2026-10-28, with the whole standard library now bundled) the setup.exe went from 294 MB to
-204 MB and the zip from 396 MB to 322 MB (the folder is 1.0 GB). Left to look at: Qt modules and translations. Movie export's ffmpeg (imageio-ffmpeg, about
-80 MB) is the `movie` extra since D98 and still bundled (`.[gui,movie,mcp]`); dropping it from the
-apps would leave it to Preferences › Compute › Optional components, like GPU compute.
+204 MB and the zip from 396 MB to 322 MB (the folder is 1.0 GB).
+
+D128 (2026-12-11) took out two more pieces. Movie export's ffmpeg (imageio-ffmpeg, an 84 MB
+`ffmpeg.exe`) is no longer bundled: the build installs `.[gui,mcp]` without the `movie` extra,
+the spec excludes the module and its metadata (`ON_DEMAND`, so pip does not think it is
+installed), and the app installs it into the add-on folder when asked, like GPU compute: File ›
+Export › Movie offers "Install ffmpeg" (or "Save as GIF") when an MP4/AVI/MOV has no ffmpeg,
+and Preferences › Compute › Optional components and `ewald.exe movie --install` do the same.
+The `app` job checks it with `packaging/windows/smoke_movie.py` before and after
+`ewald.exe movie --install`. Second, `drop_unused_qt` removes Qt pieces that PyInstaller's Qt
+hooks collect but nothing loads: the virtual keyboard input context and the Lottie vector image
+plugin link Qt Quick, which links QML (Qt6Quick, Qt6Qml, QmlModels, QmlMeta, WorkerScript,
+VirtualKeyboard, about 20 MB on Windows), plus Qt PDF, Data Visualization and Qt's translations
+(about 7 MB; EWALD installs no QTranslator). `tests/test_packaging.py` checks the file filter on
+Windows, Linux and macOS paths and that the GUI imports none of these modules. On Linux the
+gzip-compressed folder went from 470 MB to 400 MB (the Linux ffmpeg is 165 MB); the Windows
+numbers come with the next `windows-release.yml` run. Still big and needed: llvmlite (115 MB,
+numba), VTK (230 MB), the Qt that remains and `opengl32sw.dll` (20 MB, software OpenGL for PCs
+without a GPU driver). plotly (34 MB) comes only through pymatgen's plotting modules.
 
 ## Installer: Inno Setup
 

@@ -50,6 +50,7 @@ leading step number (`02_neb` becomes `neb`).
 | `phonopy_disp.yaml`, `phonopy.yaml`, `phonopy_params.yaml`, `FORCE_SETS`, `band.yaml` | phonon (`disp-001 ...` counted, not listed) | `band.yaml`, else phonopy's yaml (needs the phonopy plugin) |
 | `vasprun.xml`, `OUTCAR`, `XDATCAR`, `OSZICAR`, or `INCAR` + `POSCAR` | relax, md, static, phonon or neb from the INCAR; `energy` and `ionic steps` from OSZICAR, `atoms` (CONTCAR/POSCAR) and `energy/atom`, `max force` from the OUTCAR's last force block, `gap` from EIGENVAL | XDATCAR for MD, else vasprun.xml, OUTCAR, XDATCAR, CONTCAR, POSCAR |
 | LAMMPS dump files (`ITEM: TIMESTEP`) | the kind from `log.lammps` | the first dump; the others as outputs |
+| a Quantum ESPRESSO, CP2K, GPAW or Gaussian run, with its [plugin](#other-codes) | kind, energy (eV), atoms, state | the output or trajectory |
 | sub-folders that are all calculations named `run1, run2`, `restart_1`, `1, 2`, `r0, r1`, ... | one step with **runs** = the number of segments | all segments joined: `md/run*/XDATCAR` |
 | any other folder with calculations below it (up to three levels) | a group of steps | |
 
@@ -57,6 +58,16 @@ Steps are in natural order of their folder names, so `run10` comes after `run9` 
 to `load` are joined in the same order). Hidden folders are skipped. A finished VASP step has
 `General timing` at the end of its OUTCAR, a finished LAMMPS one `Total wall time` in its log;
 others show as still running.
+
+### Other codes
+
+Each row above belongs to a simulation code of Preferences › Codes (phonopy, then VASP, which
+knows its NEB folders before single runs, then LAMMPS). The first-party plugins `qe`, `cp2k`,
+`gpaw` and `gaussian` (Plugins side bar) add Quantum ESPRESSO, CP2K, GPAW and Gaussian run
+folders the same way, with their energies in eV and their own finished and failed marks
+(`JOB DONE.`, `PROGRAM ENDED AT`, GPAW's timing table, `Normal termination`). A code switched
+off in Preferences › Codes recognizes no folders. See [Simulation code plugins](../plugins/codes.md)
+to add another.
 
 Restarted segments are joined the way `load` joins several files (`join="timestep"`): LAMMPS
 dumps that overlap after a restart from an earlier step keep the later segment's frames; VASP

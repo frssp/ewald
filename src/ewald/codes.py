@@ -1,7 +1,8 @@
 """Simulation codes: what EWALD knows about each program that wrote the files, in one place.
 
-VASP and LAMMPS are built-in entries of this registry; any other code (Quantum ESPRESSO, CP2K,
-GPAW, ...) is added the same way by a plugin, with the :func:`ewald.plugins.simulation_code`
+VASP, LAMMPS and phonopy are built-in entries of this registry; any other code (Quantum
+ESPRESSO, CP2K, GPAW, Gaussian: first-party plugins in frssp/ewald-plugins) is added the same way
+by a plugin, with the :func:`ewald.plugins.simulation_code`
 decorator or an ``ewald.codes`` entry point::
 
     from ewald.plugin_api import SimulationCode, simulation_code
@@ -23,15 +24,20 @@ A code bundles
   :class:`ewald.runinfo.RunInfo` from the input files, ``check(check, info, path)`` adds
   :class:`ewald.runinfo.Finding`\\ s, ``frame_steps(info, path, steps)`` returns MD steps between
   stored frames, ``workflow_step(name, folder, entries)`` turns a folder into a
-  :class:`ewald.workflow.WorkflowStep` (or None), ``open_options(path, settings, ask)`` returns
+  :class:`ewald.workflow.WorkflowStep` (or None; folders are tried on codes in ``priority`` order,
+  lower first, so phonopy's folders win over the VASP runs inside them), ``open_options(path, settings, ask)`` returns
   reader keyword arguments when the GUI opens a file (``ask(title, label, text)`` asks the user;
-  None = cancelled), ``read_thermo(path)`` reads a per-step table;
+  None = cancelled), ``read_thermo(path)`` reads a per-step table (of a file named in ``thermo``
+  or one of the code's own files, by name or ``detect``);
 - ``thermo``: reader name -> per-step result files next to such a file (``{"xdatcar":
-  ("OSZICAR",)}``), joined to the frames by ``import_file(..., thermo="auto")``;
+  ("OSZICAR",)}``; names may be patterns such as ``"*-1.ener"``), joined to the frames by
+  ``import_file(..., thermo="auto")``;
 - ``plugin``: the built-in plugin group whose switch also turns the code off.
 
 ``codes()`` lists them (built-ins first), :func:`code_of` finds a file's code, :func:`get` one
-by name. Nothing here runs code from the files; hooks only parse them.
+by name. :func:`set_enabled` switches a code off (Preferences › Codes) without touching its
+readers: its files still open, but no run info, checks, workflow steps or thermo come from it.
+Nothing here runs code from the files; hooks only parse them.
 """
 from __future__ import annotations
 
@@ -42,7 +48,8 @@ from dataclasses import dataclass, field
 from pathlib import PureWindowsPath
 from typing import Callable
 
-__all__ = ["SimulationCode", "codes", "get", "code_of", "code_for_folder", "builtin_codes", "parse_type_map"]
+__all__ = ["SimulationCode", "codes", "get", "code_of", "code_for_folder", "builtin_codes", "parse_type_map",
+           "set_enabled", "switched_off"]
 
 _HOOKS = ("run_info", "check", "frame_steps", "workflow_step", "open_options", "read_thermo", "detect")
 
@@ -68,6 +75,7 @@ class SimulationCode:
     read_thermo: Callable | str | None = None
     detect: Callable | str | None = None
     origin: str = "python"
+    priority: int = 100
 
     def __post_init__(self):
         self.name = str(self.name).strip().lower()
@@ -113,7 +121,7 @@ class SimulationCode:
                 "files": list(self.files), "markers": list(self.markers), "formats": list(self.formats),
                 "options": [o.key for o in self.options], "thermo": {k: list(v) for k, v in self.thermo.items()},
                 "hooks": [h for h in _HOOKS if getattr(self, h) is not None], "plugin": self.plugin,
-                "origin": self.origin}
+                "origin": self.origin, "enabled": self.name not in switched_off()}
 
     def __repr__(self):
         return f"<SimulationCode {self.name} ({self.origin})>"
@@ -127,11 +135,38 @@ def _basename(path: str) -> str:
     return PureWindowsPath(path).name   # "/" and "\\" both separate: a path from any OS
 
 
-def codes() -> dict[str, SimulationCode]:
-    """Registered codes by name: the built-in ones (VASP, LAMMPS) first, then plugins'."""
+def codes(include_off: bool = False) -> dict[str, SimulationCode]:
+    """Registered codes by name: the built-in ones (VASP, LAMMPS, phonopy) first, then plugins'.
+    Codes switched off with :func:`set_enabled` are left out unless ``include_off``."""
     from . import plugins
 
-    return plugins.simulation_codes()
+    found = plugins.simulation_codes()
+    if include_off:
+        return found
+    off = switched_off()
+    return {k: v for k, v in found.items() if k not in off} if off else found
+
+
+def by_priority() -> list[SimulationCode]:
+    """The switched-on codes in the order folders and file contents are tried (``priority``, then
+    registration order)."""
+    return sorted(codes().values(), key=lambda c: c.priority)
+
+
+def switched_off() -> set[str]:
+    """Names of the codes switched off with :func:`set_enabled` (``<config dir>/plugins.json``)."""
+    from . import plugins
+
+    return plugins.codes_off()
+
+
+def set_enabled(name: str, enabled: bool = True) -> None:
+    """Switch the code ``name`` on or off for this and every later session. Its readers stay (the
+    Plugins side bar switches a built-in group's formats); only what the code adds goes: run info,
+    checks, workflow folder steps, thermo tables and the GUI's open options."""
+    from . import plugins
+
+    plugins.set_code_enabled(str(name).strip().lower(), enabled)
 
 
 def get(name: str) -> SimulationCode:
@@ -145,7 +180,7 @@ def get(name: str) -> SimulationCode:
 
 def code_of(path) -> SimulationCode | None:
     """The code that wrote the file ``path``: by file name first (every code), then by content."""
-    found = list(codes().values())
+    found = by_priority()
     name = _basename(str(path)).lower()
     for c in found:
         if any(fnmatch.fnmatchcase(name, p.lower()) for p in c.files):
@@ -159,7 +194,7 @@ def code_of(path) -> SimulationCode | None:
 def code_for_folder(path, exists: Callable[[str, str], str | None]) -> SimulationCode | None:
     """The code whose ``markers`` sit next to ``path``; ``exists(path, name)`` returns the
     marker's path or None (local or remote)."""
-    for c in codes().values():
+    for c in by_priority():
         if any(exists(path, m) for m in c.markers):
             return c
     return None
@@ -192,13 +227,18 @@ def _lammps_open_options(path, settings, ask) -> dict | None:
 
 
 def _lammps_detect(path) -> bool:
+    """A LAMMPS dump or log by its first line (any file name: ``log.npt``, ``equil.log``)."""
+    from .io.base import head_lines
     from .io.lammps_dump import is_lammps_dump
 
-    return is_lammps_dump(path)
+    if is_lammps_dump(path):
+        return True
+    head = head_lines(path, 1)
+    return bool(head) and head[0].lstrip().startswith(b"LAMMPS (")
 
 
 def builtin_codes() -> dict[str, SimulationCode]:
-    """VASP and LAMMPS, registered like any plugin code (origin ``built-in``)."""
+    """VASP, LAMMPS and phonopy, registered like any plugin code (origin ``built-in``)."""
     from .settings import Option
 
     vasp = SimulationCode(
@@ -210,7 +250,7 @@ def builtin_codes() -> dict[str, SimulationCode]:
                  "neb"),
         thermo={"xdatcar": ("OSZICAR",)}, plugin="vasp",
         run_info="ewald.runinfo:_vasp_info", check="ewald.runinfo:_check_vasp",
-        frame_steps="ewald.runinfo:_vasp_frame_steps", workflow_step="ewald.workflow_folder:_vasp_step",
+        frame_steps="ewald.runinfo:_vasp_frame_steps", workflow_step="ewald.workflow_folder:_vasp_folder",
         origin="built-in")
     lammps = SimulationCode(
         "lammps", "LAMMPS", "Large-scale Atomic/Molecular Massively Parallel Simulator: text dumps, data files "
@@ -223,11 +263,17 @@ def builtin_codes() -> dict[str, SimulationCode]:
                         "numbers unless the dump names elements).", choices=("ask", "never")),),
         thermo={"lammps-dump": ("log.lammps",)}, plugin="lammps",
         run_info="ewald.runinfo:_lammps_info", check="ewald.runinfo:_check_lammps",
-        frame_steps="ewald.runinfo:_lammps_frame_steps", workflow_step="ewald.workflow_folder:_lammps_step",
+        frame_steps="ewald.runinfo:_lammps_frame_steps", workflow_step="ewald.workflow_folder:_lammps_folder",
         open_options=_lammps_open_options, read_thermo="ewald.io.thermo:read_lammps_log", detect=_lammps_detect,
         origin="built-in")
     vasp.read_thermo = "ewald.io.vasp_output:read_oszicar"
-    return {"vasp": vasp, "lammps": lammps}
+    phonopy = SimulationCode(
+        "phonopy", "phonopy", "Phonons from finite displacements: band.yaml, mesh.yaml and qpoints.yaml are read "
+        "built in; force constants (FORCE_SETS, phonopy_params.yaml) need the phonopy plugin.",
+        files=("band.yaml", "mesh.yaml", "qpoints.yaml", "phonopy*.yaml", "FORCE_SETS", "FORCE_CONSTANTS"),
+        markers=("phonopy_disp.yaml",), formats=("phonopy-yaml",), plugin="phonons", priority=10,
+        workflow_step="ewald.workflow_folder:_phonopy_step", origin="built-in")
+    return {"vasp": vasp, "lammps": lammps, "phonopy": phonopy}
 
 
 def builtin_option(key: str):

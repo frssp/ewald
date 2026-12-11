@@ -55,6 +55,6 @@ def fit_how(fit_range, fit_time) -> str:
     return f"lags {lo:.0%}-{hi:.0%} of the run, fit_range"
 
 
-def time_per_frame(tpf) -> str:
-    """``"time per frame 0.1 ps"`` or what the times are without one."""
-    return f"time per frame {tpf:g} ps" if (tpf or 0) > 0 else "no time_per_frame: times are frame lags"
+def time_per_frame(tpf, unit: str = "ps") -> str:
+    """``"time per frame 0.1 ps"`` (``unit``: τ for LAMMPS lj units) or what the times are without one."""
+    return f"time per frame {tpf:g} {unit}" if (tpf or 0) > 0 else "no time_per_frame: times are frame lags"

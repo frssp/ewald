@@ -869,11 +869,11 @@ def table_reader(name: str | None = None, patterns=(), sniff: Callable | None = 
 
         from ewald.plugin_api import table_reader
 
-        @table_reader("cp2k-ener", patterns=("*.ener",))
-        def read_ener(path):
-            "CP2K MD energy file: step, time, kinetic, temperature, potential, conserved."
-            data = np.loadtxt(path)
-            return {"Step": data[:, 0], "Time": data[:, 1] / 1000, "Temp": data[:, 3], "PotEng": data[:, 4]}
+        @table_reader("gromacs-xvg", patterns=("*.xvg",))
+        def read_xvg(path):
+            "GROMACS .xvg: time (ps) and the columns its '@ s0 legend' lines name."
+            data = np.loadtxt(path, comments=("#", "@"), ndmin=2, encoding="utf-8")
+            return {"Time": data[:, 0], "Potential": data[:, 1]}
 
     The function takes the path and returns ``{column: values}`` (the first column is x when
     plotted) or a :class:`ewald.verbs.Table`. It is used when the file name matches one of
@@ -976,7 +976,8 @@ def register_simulation_code(code, name: str | None = None, origin: str = "pytho
 
 
 def simulation_codes() -> dict:
-    """Simulation codes by name (:mod:`ewald.codes`): the built-in VASP and LAMMPS, then plugins'."""
+    """Simulation codes by name (:mod:`ewald.codes`): the built-in VASP, LAMMPS and phonopy, then
+    plugins' (switched-off codes included; :func:`ewald.codes.codes` leaves them out)."""
     load_plugins()
     return dict(_registry.codes)
 
@@ -1160,6 +1161,46 @@ def set_enabled(plugin_id: str, enabled: bool = True, reload: bool = True):
     path.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8", newline="\n")
     if reload:
         load_plugins(force=True)
+
+
+def codes_off() -> set[str]:
+    """Names of the simulation codes switched off with :func:`set_code_enabled` (``codes_off`` in
+    ``<config dir>/plugins.json``; their readers stay)."""
+    path = _state_path()
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return set()
+    if _CODES_OFF[0] != key:   # read once per change: code_of() asks for every file and folder
+        try:
+            names = set(json.loads(path.read_text(encoding="utf-8")).get("codes_off", []))
+        except (OSError, ValueError, AttributeError):
+            names = set()
+        _CODES_OFF[:] = [key, names]
+    return set(_CODES_OFF[1])
+
+
+_CODES_OFF: list = [None, set()]
+
+
+def set_code_enabled(name: str, enabled: bool = True) -> None:
+    """Switch the simulation code ``name`` (:mod:`ewald.codes`) on or off for every later session.
+    Unlike :func:`set_enabled` this keeps the readers of a built-in group: only what the code adds
+    (run info, checks, workflow steps, thermo) goes. Takes effect at once; nothing is reloaded."""
+    path = _state_path()
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        state = {}
+    off = set(state.get("codes_off", []))
+    if enabled:
+        off.discard(name)
+    else:
+        off.add(name)
+    state["codes_off"] = sorted(off)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(state, indent=1) + "\n", encoding="utf-8", newline="\n")
+    _CODES_OFF[0] = None   # mtime may not tick within one write
 
 
 def installed() -> dict[str, Plugin]:

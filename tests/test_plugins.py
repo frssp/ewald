@@ -835,13 +835,16 @@ def test_installed_plugins_name_workflow_and_code_kinds(tmp_path):
 
 
 # ---------------------------------------------------------------- table readers (load_table)
-CP2K_ENER = EXAMPLE.parent / "cp2k_ener.py"
+IPI = EXAMPLE.parent / "ipi_properties.py"
 
 
-def _ener(path, rows=40):
-    lines = ["#     Step Nr.          Time[fs]        Kin.[a.u.]          Temp[K]            Pot.[a.u.]        Cons Qty[a.u.]        UsedTime[s]"]
+def _ipi(path, rows=40):
+    lines = ["#  column   1     --> step : The current simulation time step.",
+             "#  column   2     --> time{picosecond} : The elapsed simulation time.",
+             "#  column   3     --> temperature{kelvin} : The current temperature.",
+             "#  column   4     --> potential{electronvolt} : The physical system potential energy."]
     for k in range(rows):
-        lines.append(f"{k:10d} {k * 0.5:16.6f} {0.01:16.9f} {300 + (k % 3):16.6f} {-100.0 - 1e-4 * k:20.9f} {-99.99:20.9f} 0.1")
+        lines.append(f"{k:8d} {k * 0.0005:12.6f} {300 + (k % 3):10.4f} {-100.0 - 1e-4 * k:14.6f}")
     path.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))     # CRLF, as written on Windows
     return path
 
@@ -852,16 +855,19 @@ def test_table_reader_plugin_reads_its_files_for_load_table(tmp_path):
 
     folder = plugins.plugin_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    shutil.copy(CP2K_ENER, folder)
-    ener = _ener(tmp_path / "PROJECT-1.ENER")             # the pattern ignores case
-    t = load_table(ener)
-    assert t.columns == ["Time", "Step", "Temp", "KinEng", "PotEng", "TotEng"] and len(t.x) == 40
-    assert t["Time"][2] == pytest.approx(0.001) and t.path == str(ener)
-    assert plugins.table_reader_for(ener).name == "cp2k-ener"
-    assert "cp2k-ener" in [r["name"] for r in plugins.status()["table_readers"]]
+    shutil.copy(IPI, folder)
+    out = _ipi(tmp_path / "simulation.out")
+    t = load_table(out)
+    assert t.columns == ["Time", "temperature", "potential", "Step"] and len(t.x) == 40
+    assert t["Time"][2] == pytest.approx(0.001) and t.path == str(out)
+    assert plugins.table_reader_for(out).name == "ipi-properties"
+    assert "ipi-properties" in [r["name"] for r in plugins.status()["table_readers"]]
     assert check_run(t).table is not None                  # the table's Step column is enough for the checks
     with pytest.raises(ValueError, match=r"load_table\("):
-        load(ener)                                         # load() names load_table for it
+        load(out)                                          # load() names load_table for it
+    plain = tmp_path / "other.out"
+    plain.write_text("1 2\n3 4\n", encoding="utf-8", newline="\n")
+    assert plugins.table_reader_for(plain) is None         # the sniffer does not claim other files
 
 
 def test_table_reader_registration_sniff_priority_and_errors(tmp_path):

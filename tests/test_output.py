@@ -224,6 +224,23 @@ def test_movie_without_ffmpeg_explains(tmp_path, moving, monkeypatch):
         movie.MovieWriter(tmp_path / "m.mp4")
     with pytest.raises(ValueError, match="unsupported"):
         movie.MovieWriter(tmp_path / "m.xyz")
+    monkeypatch.setattr("sys.frozen", True, raising=False)   # the standalone app installs it on demand
+    with pytest.raises(RuntimeError, match="Optional components.*ewald.exe movie --install"):
+        movie.MovieWriter(tmp_path / "m.mp4")
+
+
+def test_movie_install_cli(monkeypatch, capsys):
+    """``ewald movie --install`` pip-installs imageio-ffmpeg where this EWALD finds it (the add-on
+    folder in the standalone app); ``ewald movie`` without files says what it needs."""
+    from ewald import __main__ as cli
+    from ewald import plugin_catalog
+
+    ran = []
+    monkeypatch.setattr("subprocess.run", lambda cmd, env=None: ran.append(cmd) or type("P", (), {"returncode": 0})())
+    monkeypatch.setattr(plugin_catalog, "pip_command", lambda verb, reqs: ["pip", verb, *reqs])
+    assert not cli.main(["movie", "--install"])
+    assert ran == [["pip", "install", "imageio-ffmpeg"]] and "Installed" in capsys.readouterr().out
+    assert cli.main(["movie"]) == 2 and "INPUT and OUTPUT" in capsys.readouterr().err
 
 
 def _tag(frame, data, *, value=1):

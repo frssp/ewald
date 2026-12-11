@@ -17,7 +17,10 @@ run_info(pipe)
 For VASP it reads `INCAR` in the same folder (or, without one, the parameters VASP echoes at the
 top of `OUTCAR` or in `vasprun.xml`) and `KPOINTS`. For LAMMPS it reads `log.lammps`, which echoes
 every input command, or an input file (`in.*`, `*.in`) when there is no log. Files on an SSH host
-are read in place, the same as the trajectory.
+are read in place, the same as the trajectory. Quantum ESPRESSO, CP2K, GPAW and Gaussian runs are
+read the same way once their plugin is installed (Plugins side bar: `qe`, `cp2k`, `gpaw`,
+`gaussian`); Preferences › Codes lists the codes EWALD knows, and the AI's `list_codes` tool reads
+the same list.
 
 | Field | From |
 |---|---|

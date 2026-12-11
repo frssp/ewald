@@ -438,7 +438,8 @@ VASP NEB folder (`00 .. NN`) or a LAMMPS NEB run folder with one frame per image
 open the whole band. Files, notebooks and NEB folders can also be dropped on the window. In the notebook layout, File › Open also opens `.py`
 notebooks, and File › Save notebook writes one ([Notebooks](notebooks.md)). File › Export › Data writes the
 current frame or the whole trajectory through `export_file`, and File › Export › Movie writes an
-MP4 or GIF (needs the `movie` extra). File › Live reload turns following a growing trajectory
+MP4 or GIF. MP4, AVI and MOV need ffmpeg (the `movie` extra); without it the dialog offers to
+install it (in the standalone app as well, where it is not bundled) or to save a GIF instead. File › Live reload turns following a growing trajectory
 on or off for the session; the default and the interval are in Preferences › General.
 
 Opening a file, connecting to a remote computer, listing its folders and downloading run off the
@@ -482,9 +483,10 @@ copy into Open location.
 ## Preferences
 
 Edit › Preferences (Ctrl+, ; the application menu on macOS) has eleven pages: General, Codes
-(one section per simulation code: VASP, LAMMPS and codes added by [plugins](../plugins/codes.md),
-each with the files and formats it covers and its own settings, such as whether LAMMPS dumps ask for a
-type map), 3D view,
+(one section per simulation code: VASP, LAMMPS, phonopy and codes added by [plugins](../plugins/codes.md)
+such as Quantum ESPRESSO, CP2K, GPAW and Gaussian, each with the files and formats it covers, its own
+settings, such as whether LAMMPS dumps ask for a type map, and a switch that turns the code off while
+its files still open), 3D view,
 Atoms & bonds (per-element color and radius, Jmol, CPK or VESTA scheme, radius preset, bond search, VESTA
 `elements.ini` import), Rendering, Plots (the style of your own plots, saved plot size and font, and the form and *Open as text* button of your
 matplotlib style file, see [Notebooks](notebooks.md)),

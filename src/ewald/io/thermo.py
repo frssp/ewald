@@ -1,4 +1,5 @@
-"""Per-step results next to a trajectory: LAMMPS ``log.lammps`` thermo output, VASP OSZICAR.
+"""Per-step results next to a trajectory: LAMMPS ``log.lammps`` thermo output, VASP OSZICAR, and
+whatever a simulation code plugin reads (:mod:`ewald.codes` ``thermo`` / ``read_thermo``).
 
 A :class:`Thermo` is a table with a ``Step`` column. A pipeline source holding one
 copies the row whose ``Step`` equals a frame's ``Timestep`` into that frame's
@@ -13,6 +14,7 @@ import fnmatch
 import os
 import posixpath
 import re
+from pathlib import PureWindowsPath
 
 import numpy as np
 
@@ -32,10 +34,14 @@ def read_lammps_log(path) -> dict:
     rows: dict[int, dict] = {}
     names: dict[str, None] = {}
     cols, multi, yaml = None, None, None
+    style = None
     with open_binary(path) as fh:
         for line in fh:
             tok = line.split()
             if not tok:
+                continue
+            if tok[0] == b"units" and len(tok) == 2 and cols is None and multi is None and yaml is None:
+                style = tok[1].decode("ascii", "replace").lower()   # the log echoes the input's units command
                 continue
             if tok[0] == b"keywords:":   # thermo_modify line yaml: "keywords: ['Step', 'Temp', ]"
                 yaml = [k.decode() for k in _YAML_KEY.findall(line)]
@@ -94,7 +100,16 @@ def read_lammps_log(path) -> dict:
     for name in names:
         if name != "Step":
             table[name] = np.array([rows[s].get(name, np.nan) for s in order], dtype=float)
-    return table
+    return LogTable(table, style)
+
+
+class LogTable(dict):
+    """The table of a LAMMPS log, with the unit style its ``units`` command named (``units``,
+    None when the log has none: LAMMPS then runs in lj units, which ewald does not assume)."""
+
+    def __init__(self, columns, units: str | None = None):
+        super().__init__(columns)
+        self.units = units
 
 
 _MULTI_PAIR = re.compile(rb"(\S+)\s+=\s+(\S+)")
@@ -110,25 +125,30 @@ def _is_number(tok: bytes) -> bool:
 
 
 def read_thermo(path) -> dict:
-    """Table from a per-step result file: the reader of the simulation code that names the file
-    as its ``thermo`` (:mod:`ewald.codes`), else a LAMMPS log or a VASP OSZICAR (by content,
-    then by trying both)."""
+    """Table from a per-step result file, read by the simulation code (:mod:`ewald.codes`) that
+    names the file in its ``thermo`` or knows it as its own (:func:`ewald.codes.code_of`: by name,
+    such as OSZICAR or log.lammps*, or by content, such as a log of any name that starts with
+    ``LAMMPS (``). ValueError when no code with a ``read_thermo`` reader claims the file."""
     from .. import codes
-    from .vasp_output import is_oszicar, read_oszicar
+    from .base import strip_compression
 
-    name = os.path.basename(str(path)) if not remote.is_remote(str(path)) else \
+    raw = os.path.basename(str(path)) if not remote.is_remote(str(path)) else \
         posixpath.basename(remote.parse_remote(str(path)).path)
-    for code in codes.codes().values():
-        if code.read_thermo is not None and any(fnmatch.fnmatchcase(name.lower(), n.lower())
-                                                for names in code.thermo.values() for n in names):
+    names = {raw.lower(), os.path.basename(strip_compression(raw)).lower()}
+    readers = [c for c in codes.by_priority() if c.read_thermo is not None]
+    for code in readers:
+        if any(fnmatch.fnmatchcase(name, n.lower()) for name in names
+               for pats in code.thermo.values() for n in pats):
             return code.hook("read_thermo")(path)
-
-    if is_oszicar(path):
-        return read_oszicar(path)
-    try:
-        return read_lammps_log(path)
-    except ValueError:
-        return read_oszicar(path)
+    if not remote.is_remote(str(path)) and not os.path.exists(str(path)):
+        raise FileNotFoundError(f"no such file: {path}")
+    owner = codes.code_of(path)
+    if owner is not None and owner.read_thermo is not None:
+        return owner.hook("read_thermo")(path)
+    known = ", ".join(f"{c.title} ({', '.join(n for pats in c.thermo.values() for n in pats) or 'its files'})"
+                      for c in readers)
+    raise ValueError(f"{raw}: no simulation code reads per-step results from this file"
+                     + (f"; known: {known}" if known else ""))
 
 
 def merge_tables(tables) -> dict:
@@ -136,6 +156,7 @@ def merge_tables(tables) -> dict:
     tables = [t for t in tables if t]
     if len(tables) == 1:
         return tables[0]
+    styles = [s for t in tables if (s := getattr(t, "units", None)) is not None]
     steps = np.unique(np.concatenate([np.asarray(t["Step"]) for t in tables]))
     out = {"Step": steps}
     for t in tables:
@@ -152,15 +173,17 @@ def merge_tables(tables) -> dict:
             ok = ~np.isnan(vals)
             merged[idx[ok]] = vals[ok]
             out[name] = merged
-    return out
+    return LogTable(out, styles[-1]) if styles else out
 
 
 class Thermo:
     """A per-step table and the files it came from; see the module docstring."""
 
-    def __init__(self, table: dict, sources=()):
+    def __init__(self, table: dict, sources=(), units: str | None = None):
         self.table = table
         self.sources = list(sources)
+        self.units = units if units is not None else getattr(table, "units", None)
+        self._plain = table if type(table) is dict else dict(table)   # what frames get as "Steps"
         self._row = {int(s): i for i, s in enumerate(table["Step"])}
 
     @property
@@ -189,7 +212,9 @@ class Thermo:
     def annotate(self, data) -> None:
         for k, v in self.row(data.attributes.get("Timestep")).items():
             data.attributes.setdefault(k, v)
-        data.tables["Steps"] = self.table
+        if self.units is not None:   # the log's unit style, for a dump that has no ITEM: UNITS
+            data.attributes.setdefault("Units", self.units)
+        data.tables["Steps"] = self._plain
 
     def __repr__(self):
         return f"<Thermo {len(self)} steps, columns {self.columns}>"
@@ -200,17 +225,59 @@ def _siblings(kind: str) -> tuple:
     ``thermo`` (:mod:`ewald.codes`: OSZICAR for an XDATCAR, log.lammps for a LAMMPS dump)."""
     from .. import codes
 
-    return tuple(n for c in codes.codes().values() for n in c.thermo.get(kind, ()))
+    return tuple(dict.fromkeys(n for c in codes.codes().values() for n in c.thermo.get(kind, ())))
 
 
 def sibling_files(path, kind: str) -> list[str]:
     """Result files next to ``path`` that belong to the same run (OSZICAR next to an
-    XDATCAR, log.lammps next to a dump), local or remote."""
+    XDATCAR, log.lammps next to a dump, a CP2K ``*-1.ener`` next to its ``-pos-1.xyz``), local
+    or remote. A name with ``*``, ``?`` or ``[`` is a pattern, matched ignoring case; when it
+    matches several files, the ones whose names start most like ``path``'s are kept."""
     path = str(path)
     names = _siblings(kind) if kind else ()
+    plain = [n for n in names if not _is_pattern(n)]
+    patterns = [n.lower() for n in names if _is_pattern(n)]
     if remote.is_remote(path):
         rp = remote.parse_remote(path)
-        cands = [str(rp.with_path(posixpath.join(posixpath.dirname(rp.path), n))) for n in names]
-        return [c for c in cands if remote.exists(c)]
+        folder = posixpath.dirname(rp.path)
+        cands = [str(rp.with_path(posixpath.join(folder, n))) for n in plain]
+        found = [c for c in cands if remote.exists(c)]
+        if patterns:
+            listed = [name for name, is_dir, *_ in remote.listdir(str(rp.with_path(folder))) if not is_dir]
+            matched = [str(rp.with_path(posixpath.join(folder, n))) for n in sorted(listed) if _matches(n, patterns)]
+            found += _closest([m for m in matched if m not in found], posixpath.basename(rp.path))
+        return found
     folder = os.path.dirname(os.path.abspath(path))
-    return [os.path.join(folder, n) for n in names if os.path.isfile(os.path.join(folder, n))]
+    found = [os.path.join(folder, n) for n in plain if os.path.isfile(os.path.join(folder, n))]
+    if patterns:
+        try:
+            listed = sorted(os.listdir(folder))
+        except OSError:
+            listed = []
+        matched = [os.path.join(folder, n) for n in listed if _matches(n, patterns)
+                   and os.path.join(folder, n) not in found and os.path.isfile(os.path.join(folder, n))]
+        found += _closest(matched, os.path.basename(path))
+    return found
+
+
+def _closest(paths: list, name: str) -> list:
+    """Of the files a pattern found, those whose names share the longest start with ``name``
+    (``h2o-1.ener``, not ``ice-1.ener``, for ``h2o-pos-1.xyz``)."""
+    if len(paths) < 2:
+        return paths
+    name = name.lower()
+
+    def common(p):
+        other = PureWindowsPath(p).name.lower()   # local or host:/path, "/" or "\\"
+        return len(os.path.commonprefix([name, other]))
+
+    best = max(common(p) for p in paths)
+    return [p for p in paths if common(p) == best]
+
+
+def _is_pattern(name: str) -> bool:
+    return any(c in name for c in "*?[")
+
+
+def _matches(name: str, patterns) -> bool:
+    return any(fnmatch.fnmatchcase(name.lower(), p) for p in patterns)

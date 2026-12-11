@@ -183,16 +183,20 @@ it another format. It is a function of the path that returns `{column: values}` 
 is x when plotted) or a `Table`:
 
 ```python
-# <config dir>/plugins/cp2k_ener.py
+# <config dir>/plugins/xvg_table.py
 import numpy as np
 from ewald.plugin_api import table_reader
 
-@table_reader("cp2k-ener", patterns=("*.ener",))
-def read_cp2k_ener(path):
-    """CP2K MD energies (.ener)."""
-    data = np.loadtxt(path, comments="#", ndmin=2, encoding="utf-8")
-    return {"Time": data[:, 1] / 1000, "Step": data[:, 0].astype(int), "Temp": data[:, 3],
-            "PotEng": data[:, 4] * 27.211386}
+@table_reader("gromacs-xvg", patterns=("*.xvg",))
+def read_xvg(path):
+    """GROMACS .xvg: '@' lines carry the legends, then columns of numbers."""
+    legends = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("@ s") and " legend " in line:
+                legends.append(line.split('"')[1])
+    data = np.loadtxt(path, comments=("#", "@"), ndmin=2, encoding="utf-8")
+    return {"Time": data[:, 0], **{name: data[:, k + 1] for k, name in enumerate(legends)}}   # ps
 ```
 
 `patterns` (globs, case ignored) or `sniff=lambda path: ...` say which files it reads; a table
@@ -200,8 +204,8 @@ reader that claims a file is tried before the built-in guesses, lowest `priority
 `load(path)` on such a file then names `load_table` in its error. Name a column `Step` and
 `check_run(t)` checks the table for equilibration; give `Time` in ps so `show(t, y=...)` plots
 against time. `register_table_reader(name, function, patterns=..., sniff=..., priority=...)` does
-the same without the decorator, and the entry point group is `ewald.table_readers`. The whole
-example is `examples/plugins/cp2k_ener.py`.
+the same without the decorator, and the entry point group is `ewald.table_readers`. A whole
+example with a `sniff` is `examples/plugins/ipi_properties.py` (i-PI's properties output).
 
 ## Example
 

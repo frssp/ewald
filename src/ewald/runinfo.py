@@ -432,6 +432,8 @@ def _frame_timing(info: RunInfo, pipe, path: str):
         return
     if info.kind not in ("md", None) or n < 1:
         return
+    if info.code == "lammps" and _dump_timing(info, pipe, n):
+        return
     steps = None
     if n >= 2:
         try:
@@ -453,6 +455,42 @@ def _frame_timing(info: RunInfo, pipe, path: str):
     elif info.units == "lj" and info.kind == "md":   # LAMMPS reduced units
         dt = info.parameters.get("timestep", LAMMPS_UNITS["lj"][0])
         info.parameters["time_per_frame_tau"] = steps * dt
+
+
+def _dump_timing(info: RunInfo, pipe, n: int) -> bool:
+    """What a LAMMPS dump says about itself: ``ITEM: UNITS`` (the unit style, when no log named
+    one; a note when the log names another) and ``ITEM: TIME`` (the time between the first two
+    frames, which wins over steps times the time step). True when the time per frame was set."""
+    try:
+        a = pipe.source_frame(0).attributes
+        b = pipe.source_frame(1).attributes if n >= 2 else {}
+    except Exception:  # noqa: BLE001 - a broken source has no timing
+        return False
+    style = str(a.get("Units", "") or "").strip().lower() or None
+    if style is not None:
+        if info.units is None:
+            info.units = style
+            info.notes.append(f"unit style {style} from the dump's ITEM: UNITS")
+        elif style != info.units:
+            info.notes.append(f"the dump says ITEM: UNITS {style}, the input files units {info.units}; "
+                              f"times and energies are taken in {info.units}")
+    t0, t1 = a.get("Time"), b.get("Time")
+    if t0 is None or t1 is None or not float(t1) > float(t0):
+        return False
+    units = info.units or style
+    dtime = float(t1) - float(t0)
+    ps_per_unit = LAMMPS_UNITS.get(units, (None, None))[1]
+    if info.kind is None:
+        info.kind = "md"
+    if ps_per_unit is not None:
+        info.time_per_frame = dtime * ps_per_unit
+        info.notes.append(f"{info.time_per_frame:g} ps between stored frames from the dump's ITEM: TIME")
+        return True
+    if units == "lj":
+        info.parameters["time_per_frame_tau"] = dtime
+        info.notes.append(f"{dtime:g} τ between stored frames from the dump's ITEM: TIME (lj units)")
+        return True
+    return False
 
 
 def _vasp_frame_steps(info: RunInfo, path: str, steps):
@@ -816,12 +854,19 @@ def _check_md(check: RunCheck, info: RunInfo, table: dict, pipe):
             ok &= steps >= check.equilibrated_step
         n_atoms = _atom_count(pipe)
         dt_fs = info.timestep
-        if ok.sum() >= 3 and n_atoms and dt_fs:
+        from .units import ENERGY_IN_EV, SYSTEMS
+
+        energy = SYSTEMS.get(info.units if info.code == "lammps" else None, SYSTEMS[None])["energy"]
+        to_ev = ENERGY_IN_EV.get(energy)
+        if ok.sum() >= 3 and n_atoms and dt_fs and to_ev is not None:
             t_ps = steps[ok] * dt_fs / 1000.0
-            slope = np.polyfit(t_ps, e[ok], 1)[0] / n_atoms * 1000.0  # meV/atom/ps
+            native = np.polyfit(t_ps, e[ok], 1)[0] / n_atoms   # the log's energy unit per atom per ps
+            slope = native * to_ev * 1000.0  # meV/atom/ps
             level = "warning" if abs(slope) > 1.0 else "ok"
+            told = f"{slope:+.3g} meV/atom/ps" if energy == "eV" else \
+                f"{native:+.3g} {energy}/atom/ps = {slope:+.3g} meV/atom/ps"
             add(Finding(level, "Energy drift " + ("too large" if level == "warning" else "small"),
-                        f"{cname}: {slope:+.3g} meV/atom/ps (limit 1)"))
+                        f"{cname}: {told} (limit 1)"))
 
 
 def _frame_of_step(pipe, info: RunInfo, step) -> int | None:

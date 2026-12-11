@@ -85,6 +85,23 @@ def _plain_view(view) -> dict:
     return out
 
 
+#: starts a line the bridge prints when a cell starts or ends: ``CELL_MARK + {"id", "running"}``
+#: (:meth:`ewald.kernel.Kernel.run` takes these lines out of the printed text)
+CELL_MARK = "\x1eewald-cell "
+
+
+def _report(cell, running: bool):
+    """Print that ``cell`` starts or ended, at once, so the GUI marks the cell running now."""
+    import sys
+
+    stream = sys.stdout   # outside a cell: the kernel's own, sent to the GUI as it is written
+    try:
+        stream.write(CELL_MARK + json.dumps({"id": cell.id, "running": bool(running)}) + "\n")
+        stream.flush()
+    except (OSError, ValueError, AttributeError):   # no stdout: the marks are only a nicety
+        pass
+
+
 def run(cells: list, index: int, run_below: bool, counter: int, result_path: str, pipeline_name: str = "pipe",
         path: str | None = None, data_dirs: tuple = (), plot_style=None):
     """Run cell ``index`` of ``cells`` and write the result JSON to ``result_path``. ``path`` and
@@ -96,7 +113,11 @@ def run(cells: list, index: int, run_below: bool, counter: int, result_path: str
         nb.set_plot_style(*plot_style)
     _sync(nb, cells)
     nb.counter = counter
-    ok = nb.run_cell(index, run_below=run_below)
+    nb.on_cell = _report   # each cell's start and end, while the run goes on (running-cell marks)
+    try:
+        ok = nb.run_cell(index, run_below=run_below)
+    finally:
+        nb.on_cell = None
     ran = [c for c in nb.cells if c.count is not None and c.count > counter]   # this cell and any re-run below
     pipe = nb.pipeline
     result = {
@@ -178,6 +199,20 @@ def save_frame(data, path: str, steps: list | None = None):
             _save_object(k, v, arrays, meta)
     if isinstance(getattr(data, "color_rule", None), dict) and _plain(data.color_rule):
         meta["color_rule"] = data.color_rule
+    # data.units: (table, column) keys as lists, attribute names as strings (JSON has no tuples)
+    units = [[list(k) if isinstance(k, tuple) else k, u] for k, u in (getattr(data, "units", None) or {}).items()
+             if isinstance(u, str) and (isinstance(k, str) or (isinstance(k, tuple) and all(isinstance(x, str) for x in k)))]
+    if units:
+        meta["units"] = units
+    tables = {}   # what a verbs.Table carries besides its columns: row labels, the step's attributes
+    for name, table in data.tables.items():
+        extra = {k: getattr(table, k) for k in ("labels", "attributes", "units") if getattr(table, k, None)}
+        if "labels" in extra:
+            extra["labels"] = [str(x) for x in extra["labels"]]
+        if extra and _plain(extra):
+            tables[name] = extra
+    if tables:
+        meta["tables"] = tables
     arrays["meta"] = np.asarray(json.dumps(meta))
     arrays["attributes"] = np.asarray(json.dumps(attrs))
     if steps is not None:
@@ -303,6 +338,15 @@ def _load_extras(d, z, meta: dict):
     _load_objects(d, z, meta)
     if isinstance(meta.get("color_rule"), dict):
         d.color_rule = meta["color_rule"]
+    for key, unit in meta.get("units", []):
+        d.units[tuple(key) if isinstance(key, list) else key] = unit
+    if meta.get("tables"):
+        from .verbs import Table
+
+        for name, extra in meta["tables"].items():
+            if name in d.tables:
+                d.tables[name] = Table(name, dict.__getitem__(d.tables, name), labels=extra.get("labels"),
+                                       attributes=extra.get("attributes"), units=extra.get("units"))
     for prop, style in meta.get("vectors", {}).items():
         try:
             d.vectors[prop] = VectorStyle(**style)

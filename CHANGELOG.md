@@ -24,10 +24,39 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   GrainSegmentation's automatic merge threshold. Ask AI is told to quote them.
 - `@table_reader` plugins (`ewald.plugin_api.table_reader`, entry point group
   `ewald.table_readers`): readers of files that hold a table, which `load_table` tries first;
-  example `examples/plugins/cp2k_ener.py` (CP2K `.ener`).
+  example `examples/plugins/ipi_properties.py` (i-PI's properties output).
 - `ewald eval --category research` has three more tasks: a series checked from its OSZICARs
   alone, Li6PS5Cl Nernst-Einstein and collective conductivity with the charges, volume and fit
   window used, and ring statistics of amorphous carbon.
+- Simulation codes: first-party plugins for Quantum ESPRESSO, CP2K, GPAW and Gaussian
+  (frssp/ewald-plugins `ewald-qe`, `ewald-cp2k`, `ewald-gpaw`, `ewald-gaussian`; Plugins side bar):
+  run info from their inputs, `check_run` findings, Workflows side bar steps and `load_table` of
+  the energies per step. phonopy is a built-in code (folders recognized through the registry, tried
+  before VASP), VASP and LAMMPS NEB folders come from those codes' `workflow_step`.
+  Preferences › Codes switches any code off (`codes.set_enabled`, its readers stay), the AI has a
+  read-only `list_codes` tool, `SimulationCode(priority=)` orders folder and content detection,
+  `thermo` names may be patterns (`"*-1.ener"`), and CP2K `-pos-1.xyz` frames take their MD step
+  from the comment line (`i = ...`) as `Timestep`.
+- Unit labels (after D105): `run_info` reads a LAMMPS dump's own `ITEM: UNITS` and
+  `ITEM: TIME` (the time between frames from it); a `log.lammps` `units` command gives the
+  frames their `Units`, so `PotEng`/`TotEng` of the `Steps` table and the energy
+  drift of `check_run` are in the run's units (kcal/mol for `real`; the drift limit is still
+  1 meV/atom/ps); the trajectory analyses label their time axes τ for a run in `lj` units and the
+  verbs take τ from the input; a VACF from a `Velocity` property labels D in the velocities'
+  units (Å$^2$/fs for `vaspout.h5` and ASE files, recorded by the readers as
+  `data.units[(ewald.units.PROPERTY, "Velocity")]`); kernel frames, `TimeAveraging` and
+  `@all_frames` steps keep `data.units` and a table's labels.
+- Cells can be dragged into another notebook tab: held over the tab's name it opens, and the
+  cells (with the selection) move there; dropped on the tab they go to the end.
+- A long output's scrolled or shown-whole state and a hidden output are saved with the cell in
+  `.ipynb` and `.ewd` as Jupyter's `scrolled` and `collapsed` metadata; other cell metadata
+  (tags, timings) is kept on a round trip.
+- In a notebook that runs in another Python (kernel), the cells below that run again after a new
+  `pipe` are marked running one after the other, as in the app's own Python.
+- The Windows standalone app no longer bundles ffmpeg (84 MB) or Qt Quick/QML, Qt PDF and Qt's
+  translations (D128). MP4/AVI/MOV export installs ffmpeg when asked: File › Export › Movie
+  offers "Install ffmpeg" or "Save as GIF", and `ewald movie --install` installs it from the
+  command line (into the app's add-on folder there).
 - Trajectory tubes merge nearly straight runs of steps into one cylinder (within a fifth of the
   radius, color maps kept), so long smooth paths draw with far fewer cylinders in every renderer.
 - `load(path, frames=...)` / `import_file(path, frames=...)` keep some of the frames, as ASE's
@@ -36,7 +65,6 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   keeps its own `frames=` (frames per period).
 - A table a step wrote as a plain dict reads back as an `ewald.verbs.Table`
   (`data.tables["x"]["missing"]` names the columns there are; `.x`, `.columns`, `show(table)`).
-
 - The Legacy GL viewport (`ssh -X`) shows the Render page's picture frame, dragged and fitted as in
   the VTK view.
 - On Windows below OpenGL 3.2 (virtual machines, Remote Desktop without GPU) pictures are ray traced:
@@ -211,6 +239,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   step is known, so `t.x` and `show(t, y=...)` run against time; `t["Step"]` is still there.
 - `check_run` fits the energy drift over the equilibrated part, so a hot start no longer reads
   as drift.
+- `ewald.io.thermo.read_thermo(path)` no longer guesses: the simulation code that names the file
+  (its `thermo` names, its `files` or its `detect`, e.g. a LAMMPS log of any name that starts
+  with `LAMMPS (`) reads it, otherwise it raises ValueError; `load_table` then reads the file as a
+  plain text table as before.
+- `vacf(pipe)` takes the run's time per frame for every code and unit style, not only VASP and
+  LAMMPS `metal`; from velocities in Å/fs (`vaspout.h5`, real units) its diffusion coefficient
+  is in Å$^2$/fs (it was the same numbers integrated over ps and taken as Å$^2$/ps, 1000x off).
 - `ewald.load` (and `ewald.plugin_api.load`) shows `import_file`'s parameters,
   `load(path, format=None, frames=None, **kwargs)`, instead of `(path, *args, **kwargs)`:
   parameter `*args` removed; nothing positional past `format` was ever taken.

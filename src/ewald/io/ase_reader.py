@@ -35,6 +35,9 @@ def _ovito_names(data: DataCollection, atoms) -> None:
 
     if "Momentum" in data.particles:  # ASE stores momenta in its own units; expose velocity in A/fs
         data.particles["Velocity"] = atoms.get_velocities() * units.fs
+        from ..units import PROPERTY
+
+        data.units[(PROPERTY, "Velocity")] = "Å/fs"
         del data.particles["Momentum"]
     if atoms.constraints:  # VASP 'Selective dynamics': True = coordinate may move (VASP 'T')
         from ase.constraints import FixAtoms, FixScaled
