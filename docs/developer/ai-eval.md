@@ -6,6 +6,32 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-11: the researcher probes again, Opus and Sonnet
+
+The 28 short researcher requests of the 2026-10-29 probe and its 16 whole research analyses
+(the paper datasets, with ewald-plumed and ewald-phonopy installed) ran again with Opus 5.5 and
+Sonnet 5.5, once each, as the GUI chat asks (`--context gui`, cells run), after `show()` learned
+to draw a cell's own numbers (public PR #181). "Own matplotlib" counts tasks whose notebook draws
+a figure with matplotlib instead of `show()`:
+
+| | tasks passed | tasks with own matplotlib | tool errors | notebook lines | cost |
+|---|---|---|---|---|---|
+| Opus, 28 probes | 28/28 | 0 | 12 | | $3.91 |
+| Sonnet, 28 probes | 28/28 | 0 (4 on 2026-10-29) | 2 | | $2.14 |
+| Opus, 16 analyses | 16/16 | 0 (4 of 15 on 2026-10-29) | 16 | 1409 | $7.38 |
+| Sonnet, 16 analyses | 16/16 | 0 (7 of 15, 11/15 passed) | 14 | 1072 | $4.07 |
+
+(One Opus analysis uses `matplotlib.colormaps` to color sites in the 3D view, not a plot.) Every
+tool error was a cell the model fixed on its next try. The ones that came back across tasks were
+fixed with this run: `np.asarray(data.cell)[:3, :3]` (four Opus cells; `np.asarray` of a cell is
+now OVITO's 3 x 4 matrix, as indexing it was), `cna(...)` with the verbs missing from the
+notebook's imports, `pipe.add(hide(...))`, `data["ParticleType"]` in Python and an expression
+with an HTML-escaped `&lt;`. Left as single cases: `show(..., columns=[...])`,
+`data.particles.types`/`.bonds`, `Table.to_dataframe()`, `ParticleIdentifier` as a Python name,
+and `add_modifier` with made-up arguments (seven calls in all): the coding agent is not offered it,
+but `Toolset.call` still runs a built-in tool by name, since plugin tools call them that way. The
+transcripts and the script that counts them are in the project files (`ewald-ai-failures/rerun-2026-12-11/`).
+
 ## 2026-12-06: the `hard` category (D114)
 
 Opus, Sonnet and Haiku 5.5 passed all 53 single-step tasks and nearly all study tasks, so the

@@ -107,8 +107,11 @@ show(pipe, table="coordination-rdf", y=["Cu-Cu", "Cu-Zr"], layout="offset")   # 
 
 Frames take colors along viridis (early dark, late light) and columns the plot style's colors.
 A column is named as in the table or by its legend label (`"Cu-Cu"` for `"g(r) Cu-Cu"`). With
-several frames, pick one column with `y=` when the table has more. A comparison stays a fixed
-figure under the cell in the GUI: it does not follow the frame or link to the 3D view.
+several frames, pick one column with `y=` when the table has more. In the GUI a comparison is a
+live plot under the cell (or in the Plots panel with `panel=True`): its curves stay those of the
+frames it names, the wheel and a drag zoom it, and the range goes into the call (`xlim=`,
+`ylim=`). On a comparison of a linked table or histogram (g(r), `Coordination`), a dragged range
+selects the atoms of the frame the 3D view shows, as on the plot of one frame.
 
 Numbers a cell computed are drawn with `show` too, in the same plot style, so a notebook needs
 no matplotlib code for them. Pass a dict of columns (the first one is x) or a pandas DataFrame;
@@ -123,16 +126,18 @@ show({"Cluster size": sizes}, histogram="Cluster size")                   # hist
 
 A column named `"<name> err"` (or `error`, `std`, `sem`) is drawn as the error bars of `<name>`;
 text in the first column names one bar per row; a 2D column over two 1D ones is drawn as filled
-contours with a color bar (free energy surfaces, density maps). Such a plot is a picture under
-the cell, not a live plot linked to the 3D view.
+contours with a color bar (free energy surfaces, density maps). In the GUI such a plot is a live
+plot under the cell: zooming and panning write `xlim=`/`ylim=` into the call. It is not linked to
+the 3D view, since its numbers are the cell's own.
 
 `show(pipe, ...)` anywhere else in a code cell (after other code, several in one cell, with
 arguments from variables) is a live plot too, under the cell where it was called: it follows
-the frame and is linked to the Structure view the same way. Only a cell that is nothing but the
-`show` call writes zooming back into its arguments. A `show` of something other than the
-notebook's pipeline (`show(pipe.compute(5), ...)`, another pipeline) and figures you draw with
-matplotlib yourself stay images of the moment the cell ran. Saved notebooks keep the image as
-well, so Jupyter and GitHub show the plot.
+the frame and is linked to the Structure view the same way. Zooming writes the range into that
+`show` call when the cell's `show` calls and its plots match one to one (no `show` in a loop). A
+`show` of something other than the notebook's pipeline (`show(pipe.compute(5), ...)`, another
+pipeline) and figures you draw with matplotlib yourself stay images of the moment the cell ran.
+Saved notebooks keep the image as well, so Jupyter and GitHub show the plot; a comparison or a
+cell's own numbers opened from a file is that image until the cell runs again.
 
 **Where a plot appears.** By default a plot sits under the cell that made it, as in Jupyter.
 Plots that change with the frame or are linked to the Structure view open in the **Plots

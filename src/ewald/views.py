@@ -443,8 +443,9 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     Comparisons: ``frame=[0, 5, -1]`` draws the table (one column: give ``y``) or histogram of
     each frame, ``y=["Cu-Cu", "Cu-Zr"]`` several columns of one frame (names or their legend
     labels). ``layout`` puts them on one axis (``"overlay"``, the default), shifted one above the
-    other (``"offset"``, a waterfall) or in panels sharing x (``"stack"``). A comparison is a
-    fixed figure in the GUI too (it does not follow the frame).
+    other (``"offset"``, a waterfall) or in panels sharing x (``"stack"``). In the GUI a comparison
+    is a live plot of the frames it names (zoom written back; a range on a linked table or
+    histogram selects the 3D view's atoms); it does not follow the frame.
 
     Numbers a cell computed are drawn the same way, so they need no matplotlib code of their own:
     ``source`` may be a dict of columns (the first is x) or a pandas DataFrame (:func:`as_table`).
@@ -454,11 +455,12 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     (``{"phi": phi, "psi": psi, "F (kJ/mol)": F}``, ``F[i, j]`` at ``(phi[i], psi[j])``) draws
     filled contours with a color bar; ``histogram="Cluster size"`` the histogram of a column;
     ``y=[...]`` and ``layout`` pick and arrange columns as for a table. ``title`` puts a title over
-    the figure (the GUI's live plot of a pipeline table keeps its own).
+    the figure (the GUI's live plot of a pipeline table keeps its own). In the GUI these are live
+    plots too (zoom written back), not linked to the 3D view.
 
     ``mark`` draws dashed vertical lines at x values a cell found: a number, a list, or
-    ``{label: x}`` (``mark={"equilibrated": check.equilibrated_from_time}``); a plot with marks is
-    a fixed figure in the GUI."""
+    ``{label: x}`` (``mark={"equilibrated": check.equilibrated_from_time}``); the GUI's live plot of
+    a pipeline table has no marks, so such a plot stays a fixed figure there."""
     own = source is not None and not _is_structure(source)
     source = as_table(source)
     comparison = is_comparison({"frame": frame, "y": y, "layout": layout})
@@ -468,43 +470,79 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
 
     from . import plotstyle
 
-    if comparison:
-        with plotstyle.context():
-            w, h = plotstyle.figsize()
-            n = len(frame) if isinstance(frame, (list, tuple)) else len(y) if isinstance(y, (list, tuple)) else 1
-            fig = plt.figure(figsize=(w, h * max(1.0, 0.6 * n)) if layout == "stack" else (w, h),
-                             layout="constrained")
-            name = _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim)
-            for ax in fig.axes:
-                if ax.get_label() != "<colorbar>":
-                    _draw_marks(ax, mark)
-            if title:
-                fig.suptitle(title)
-        if save is not None:
-            plotstyle.save(fig, save)
-        plt.show()
-        return Plot(fig, title or name)
-    name, columns = view_data(source, table, y, histogram, frame, bins)
-    with plotstyle.context():
-        fig, ax = plt.subplots(figsize=plotstyle.figsize(), layout="constrained")
-        _draw(ax, name, columns, histogram, own=own)
-        _draw_marks(ax, mark)
-        _limit(ax, xlim, ylim)
-        if title:
-            ax.set_title(title)
-    # what was asked, for the GUI: a show() of the notebook's pipeline is a live plot there
-    args = {"table": table, "y": y, "histogram": histogram, "bins": bins,
+    args = {"table": table, "y": list(y) if isinstance(y, (list, tuple)) else y, "histogram": histogram,
+            "bins": bins, "frame": list(frame) if isinstance(frame, (list, tuple)) else None, "layout": layout,
             "xlim": None if xlim is None else [float(v) for v in xlim],
             "ylim": None if ylim is None else [float(v) for v in ylim],
             "panel": None if panel is None else bool(panel)}
-    if _marks(mark):   # the GUI's live plot has no marks: keep the picture with them
+    if comparison:
+        name, xname, series = compare_data(source, table, y, histogram, frame, bins)
+        drawing = Drawing("compare", name, (xname, series), layout=layout or "overlay",
+                          frames=isinstance(frame, (list, tuple)) and len(frame) > 1, title=title, mark=mark)
+        with plotstyle.context():
+            w, h = plotstyle.figsize()
+            n = len(series)
+            fig = plt.figure(figsize=(w, h * max(1.0, 0.6 * n)) if layout == "stack" else (w, h),
+                             layout="constrained")
+            for ax in drawing.draw(fig):
+                _limit(ax, xlim, ylim)
+    else:
+        name, columns = view_data(source, table, y, histogram, frame, bins)
+        drawing = Drawing("plot", name, columns, histogram=histogram, title=title, mark=mark) if own else None
+        with plotstyle.context():
+            fig = plt.figure(figsize=plotstyle.figsize(), layout="constrained")
+            ax, = drawing.draw(fig) if drawing else [fig.add_subplot()]
+            if drawing is None:
+                _draw(ax, name, columns, histogram, own=own)
+                _draw_marks(ax, mark)
+                if title:
+                    ax.set_title(title)
+            _limit(ax, xlim, ylim)
+    # what was asked, for the GUI: a show() of the notebook's pipeline is a live plot there, and
+    # so are a comparison and a cell's own numbers, drawn again from ``drawing`` (fixed numbers)
+    if drawing is None and _marks(mark):   # the live plot of a pipeline table has no marks: keep the picture
         fig._ewald_view = (None, None)
     else:
         fig._ewald_view = (source, {k: v for k, v in args.items() if v is not None})
+    fig._ewald_drawing = drawing
     if save is not None:
         plotstyle.save(fig, save)
     plt.show()
     return Plot(fig, title or name)
+
+
+class Drawing:
+    """What :func:`show` drew from numbers fixed when its cell ran, so the GUI can draw it again
+    as a live plot (zoom, pan, ranges written back) without running anything: a comparison of
+    frames or columns (``kind="compare"``, ``data`` = ``(x column, series)`` of
+    :func:`compare_data`) or numbers a cell computed (``kind="plot"``, ``data`` = the columns of
+    :func:`view_data`). Kept with the cell's output while the notebook is open, not in files."""
+
+    def __init__(self, kind: str, name: str, data, layout: str = "overlay", frames: bool = False,
+                 histogram: str | None = None, title: str | None = None, mark=None):
+        self.kind, self.name, self.data = kind, name, data
+        self.layout, self.frames, self.histogram, self.title = layout, frames, histogram, title
+        self.mark = mark   # show(mark=...): dashed lines at x values
+
+    def draw(self, fig) -> list:
+        """Draw into ``fig`` (in the active plot style); returns its axes, the first one on top."""
+        if self.kind == "compare":
+            xname, series = self.data
+            axes = _draw_compare(fig, xname, series, self.layout, self.frames)
+            for ax in axes:
+                _draw_marks(ax, self.mark)
+            if self.title:
+                fig.suptitle(self.title)
+            return axes
+        ax = fig.add_subplot()
+        _draw(ax, self.name, self.data, self.histogram, own=True)
+        _draw_marks(ax, self.mark)
+        if self.title:
+            ax.set_title(self.title)
+        return [ax]
+
+    def __repr__(self):
+        return f"<Drawing {self.kind} {self.name!r}>"
 
 
 def _marks(mark) -> list:
@@ -543,7 +581,7 @@ LAYOUTS = ("overlay", "offset", "stack")
 
 def is_comparison(args: dict) -> bool:
     """Whether ``show(**args)`` compares frames or columns (``frame`` or ``y`` a list, or a
-    ``layout``): a fixed figure, not a live plot that follows the frame."""
+    ``layout``): drawn from the numbers of its run (:class:`Drawing`), not a plot that follows the frame."""
     return (isinstance(args.get("frame"), (list, tuple)) or isinstance(args.get("y"), (list, tuple))
             or args.get("layout") is not None)
 
@@ -788,7 +826,7 @@ def in_panel(data, args: dict, num_frames: int | None = None) -> bool:
 
 
 def set_keyword(source: str, key: str, value, index: int = 0, function: str = "show") -> str | None:
-    """``source`` with keyword ``key=value`` set in its ``index``-th ``function(<name>, ...)`` call
+    """``source`` with keyword ``key=value`` set in its ``index``-th ``function(<source>, ...)`` call
     (in reading order; ``value`` None removes the keyword). None when there is no such call or
     the source does not parse. The rest of the text stays as it was."""
     import ast
@@ -798,7 +836,7 @@ def set_keyword(source: str, key: str, value, index: int = 0, function: str = "s
     except SyntaxError:
         return None
     calls = sorted((n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
-                    and n.func.id == function and n.args and isinstance(n.args[0], ast.Name)),
+                    and n.func.id == function and n.args),
                    key=lambda n: (n.lineno, n.col_offset))
     if not 0 <= index < len(calls):
         return None
@@ -951,7 +989,7 @@ def view_args(source: str, function: str = "show") -> dict | None:
     if function == "show" and args["source"] == "pipe" and not {"table", "y", "histogram"} & set(args):
         return None   # show(pipe) alone is a picture of the structure, not a plot (show(table) still plots)
     if function == "show" and is_comparison(args):
-        return None   # frames or columns compared: a fixed figure, not a live plot
+        return None   # frames or columns compared: a code cell's live plot of its run (Drawing), not a view cell
     return args
 
 

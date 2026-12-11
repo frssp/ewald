@@ -10,6 +10,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- In the GUI, `show()` of numbers a cell computed (a dict, a DataFrame) and comparisons
+  (`frame=[...]`, `y=[...]`, `layout=`) are live plots instead of pictures: wheel and drag zoom,
+  the range goes into the `show` call, `panel=True` puts them in the Plots panel, and a range on a
+  comparison of a linked table or histogram selects atoms of the 3D view's frame. Opened from a
+  file they are the saved picture until the cell runs again.
+- New notebooks import `bond_angles`, `cna`, `ptm`, `voronoi` and `clusters` with the other
+  analysis verbs (Ask AI's cells called `cna(...)` and failed with a NameError).
 - `load_table` on a LAMMPS log or OSZICAR puts a `Time` column (ps, from the input files' MD time
   step) in front and labels temperatures (K) and OSZICAR energies (eV). `check_run` takes such a
   table or the file's path, and every `RunCheck` has `equilibrated_from_time` (ps),
@@ -238,6 +245,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- `paint`, `hide`, `isolate`, `fade` and `resize` called without the frame's data
+  (`pipe.add(hide("..."))`) say that they belong in an `[each frame]` cell, with an example;
+  `data["ParticleType"]` names "Particle Type" as the Python spelling; an expression with
+  HTML-escaped `&lt;`/`&gt;`/`&amp;` (as models sometimes write them) reads as `<`, `>`, `&`.
 - The table `load_table` makes of a LAMMPS log or OSZICAR starts with `Time` (ps) when the time
   step is known, so `t.x` and `show(t, y=...)` run against time; `t["Step"]` is still there.
 - `check_run` fits the energy drift over the equilibrated part, so a hot start no longer reads

@@ -715,7 +715,9 @@ def test_questions_carry_the_steps_that_match_their_words():
 
     part = related_part("Li6PS5Cl AIMD /data/run1/XDATCAR.gz: Li가 자리 사이를 몇 번 hopping 했는지")
     assert part.startswith("Steps and functions of ewald") and "- `SiteHopping(" in part
-    assert "(from ewald import bond_angles)" in related_part("bond angle distribution")
+    angles = related_part("bond angle distribution")   # bond_angles comes with the notebook's imports
+    assert "- `bond_angles(" in angles and "(from ewald import bond_angles)" not in angles
+    assert "import workflow_table)" in related_part("load workflow runs table")   # one that does not
     assert part.count("\n- `") <= 4 and "Site occupancy, hops between sites" in part
     assert related_part("안녕하세요") == "" and related_part("Again") == ""   # no matching words, or only common ones
     q = _gui_question(Toolset(), "ring size distribution", "ring size distribution")
@@ -791,6 +793,34 @@ def test_python_api_cells_run_as_documented(tmp_path, monkeypatch):
     monkeypatch.setattr(plugins, "modifiers",
                         lambda: {"GrainTracker": plugins.ModifierPlugin("GrainTracker", tracker, "Plugins", "", "python")})
     assert "`GrainTracker()`: Track grains." in Toolset().call("python_api").content
+
+
+def test_model_habits_from_the_2026_12_probe(tmp_path):
+    """What Sonnet wrote in the 2026-12-06 probe and had to fix by hand: the structure verbs come
+    with the default imports, ``hide`` handed to ``pipe.add`` says where it belongs, "ParticleType"
+    reads "Particle Type" in Python and an HTML-escaped "&lt;" in an expression is a "<"."""
+    from ewald.notebook import IMPORTS, Notebook
+    from ewald.paint import hide
+
+    path = tmp_path / "cu.vasp"
+    write(path, bulk("Cu", "fcc", a=3.615, cubic=True).repeat(2), format="vasp")
+    nb = Notebook.from_py(f"# %%\n{IMPORTS}\n\n# %%\npipe = load({str(path)!r})\n\n"
+                          "# %%\ncounts = cna(pipe).counts\n"
+                          "assert ptm and voronoi and bond_angles and clusters\n")
+    assert nb.run_all()
+    assert nb.namespace["counts"]["FCC"] == 32
+    with pytest.raises(TypeError, match=r"(?s)not a step for pipe.add.*\[each frame\]"):
+        hide("StructureType == 1")
+    with pytest.raises(TypeError, match="not a step"):
+        hide(np.ones(3, bool), "x")
+    data = nb.namespace["pipe"].compute(0)
+    with pytest.raises(KeyError, match=r"how expressions spell 'Particle Type'; in Python use its name"):
+        data.particles["ParticleType"]
+    assert np.array_equal(np.asarray(data.cell), data.cell[:, :])   # OVITO's 3 x 4, as indexing gives it
+    assert np.allclose(np.asarray(data.cell)[:3, :3], data.cell.matrix.T)
+    from ewald.modifiers.expression import evaluate
+
+    assert np.count_nonzero(evaluate("ParticleIndex &lt; 3 &amp;&amp; ParticleIndex &gt;= 1", data)) == 2
 
 
 #: the files the reference's examples load, mapped to shipped example data

@@ -108,7 +108,7 @@ def test_show_marks(hot_run, no_show):
     lines = [ln for ln in ax.get_lines() if ln.get_linestyle() == "--"]
     assert len(lines) == 1 and lines[0].get_xdata()[0] == pytest.approx(c.equilibrated_from_time)
     assert "equilibrated" in [x.get_text() for x in ax.get_legend().get_texts()]
-    assert plot.figure._ewald_view == (None, None)          # a fixed picture: the live plot has no marks
+    assert plot.figure._ewald_drawing.mark is not None       # the GUI's live plot of a cell's table draws them too
     assert len([ln for ln in show(t, y="Temperature", mark=[0.5, None, 2]).figure.axes[0].get_lines()
                 if ln.get_linestyle() == "--"]) == 2      # None (nothing found) is left out
     with pytest.raises(TypeError, match="mark="):

@@ -112,7 +112,7 @@ def _show_calls(source: str) -> int:
     except SyntaxError:
         return 0
     return sum(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "show"
-               and bool(n.args) and isinstance(n.args[0], ast.Name) for n in ast.walk(tree))
+               and bool(n.args) for n in ast.walk(tree))
 
 
 def _badge(mod) -> str:
@@ -185,6 +185,8 @@ class CellBody:
         for slot in outputs.slots:
             slot.decide(data, pipeline)
         for p, args in outputs.panels:
+            if getattr(p, "drawing", None) is not None and p.drawing.kind == "plot":
+                continue   # a cell's own numbers: nothing of the frame in them
             if force or p.data is None:
                 p._applied = apply_view_args(p, args, data, pipeline, getattr(p, "_applied", None))
 
@@ -236,6 +238,7 @@ class CodeBody(CellBody):
         w.outputs.key = cell.id
         w.outputs.plotCreated.connect(w.plotCreated.emit)
         w.outputs.placeRequested.connect(self.place_output)
+        w.outputs.viewChanged.connect(self.zoom_output)
         w.body.addWidget(w.outputs)
         w.outputs.set_outputs(cell.outputs)
         self._figure_slots = {}
@@ -290,13 +293,37 @@ class CodeBody(CellBody):
             if slot.docked:
                 slot.card.set_png(fig.png)
 
+    def zoom_output(self, k: int, xlim, ylim):
+        """The k-th ``show()`` plot under the cell was zoomed or panned (None: back to the full
+        range): ``xlim=``/``ylim=`` go into that call, as in a view cell, when the cell's calls and
+        plots match one to one."""
+        from ..views import set_keyword
+
+        cell = self.cell
+        live = [o for o in cell.outputs if o.kind == "image" and o.view is not None]
+        if _show_calls(cell.source) != len(live) or k >= len(live):
+            return
+        new = cell.source
+        for key, lim in (("xlim", xlim), ("ylim", ylim)):
+            value = None if lim is None else tuple(float(f"{v:.4g}") for v in lim)
+            if value is None:
+                live[k].view.pop(key, None)
+            else:
+                live[k].view[key] = list(value)     # kept with the outputs (.ipynb, .ewd)
+            new = set_keyword(new, key, value, index=k) or new
+        if new != cell.source:
+            def write():
+                cell.source = new
+                self.rewritten()
+            self.w.edit_cell(write)
+
     def place_output(self, k: int, docked: bool):
         """The k-th live plot under the cell moves: ``panel=`` goes into the k-th ``show(...)``
         call when the cell's calls and plots match one to one (else only this run's plot moves)."""
         from ..views import set_keyword
 
         cell = self.cell
-        slot = self.w.outputs.slots[k]
+        slot = next(s for s in self.w.outputs.slots if s.index == k)
         slot.args["panel"] = docked
         live = [o for o in cell.outputs if o.kind == "image" and o.view is not None]
         if k < len(live):
