@@ -393,3 +393,53 @@ def test_mesh_vertex_colors_are_shaded_only_when_lit():
     lit = face_rgb(True)
     assert not np.allclose(lit[0], lit[1])                   # shaded by orientation
     assert (lit <= colors[:2] + 1e-9).all()
+
+
+def test_raytraced_unlit_mesh_keeps_its_colors():
+    """``SurfaceMesh.lit=False`` (a color-mapped slice) is drawn in its own colors by the ray tracer too:
+    no light, no shadow of the atom above it, no AO; a lit mesh under the same atom is shaded."""
+    from ewald import raytrace as rt
+    from ewald.mesh import SurfaceMesh
+
+    cam = {"position": (0, 0, 10), "focal_point": (0, 0, 0), "up": (0, 1, 0), "parallel_projection": True,
+           "parallel_scale": 2.0}
+    verts = [[-2, -2, 0], [2, -2, 0], [2, 2, 0], [-2, 2, 0]]
+    rgb = np.tile([0.2, 0.6, 0.9], (4, 1))
+    for lit in (False, True):
+        scene = Scene()
+        scene.add("slice", SurfaceMesh(verts, [[0, 1, 2], [0, 2, 3]], vertex_properties={"Color": rgb}, lit=lit))
+        scene.add("atoms", Spheres(np.array([[-0.3, 0.3, 1.0]]), np.array([0.6]), rgb=np.array([[1.0, 0, 0]])))
+        sc = rt.scene_from_ir(scene)
+        assert sc.tri_lit.tolist() == [lit, lit]
+        img = rt.raytrace(sc, cam, (40, 40), samples=1, ao_samples=4, light_direction=(0.6, -0.6, 1.0))
+        plane = img[30:38, 2:38, :3].reshape(-1, 3)   # under and around the atom's shadow
+        if not lit:
+            np.testing.assert_allclose(plane, np.broadcast_to(rgb[0], plane.shape), atol=1e-6)
+        else:
+            assert np.abs(plane - rgb[0]).max() > 0.05
+
+
+def test_vector_paints_trajectory_tubes_in_depth_chunks():
+    """A trajectory tube that runs from in front of an atom to behind it is painted in chunks at their own
+    depths, so the part behind the atom goes under it (one piece painted at its start covered the atom);
+    the chunks keep the piece's caps at its ends only."""
+    from ewald.vector import DEPTH_STEP, _depth_chunks, scene_prims
+
+    cam = {"position": (0, 0, 10), "focal_point": (0, 0, 0), "up": (0, 1, 0), "parallel_projection": True,
+           "parallel_scale": 3.0}
+    tube = Cylinders([[-2.0, 0, 2.0]], [[2.0, 0, -2.0]], 0.1, (0.2, 0.8, 0.2), start_cap="round", end_cap="round")
+    chunks = _depth_chunks(tube, cam)
+    assert chunks.count == int(np.ceil(4.0 / DEPTH_STEP))
+    np.testing.assert_allclose([chunks.start[0], chunks.end[-1]], [tube.start[0], tube.end[0]])
+    assert chunks.start_cap.tolist() == [2] + [0] * (chunks.count - 1)
+    assert chunks.end_cap.tolist() == [0] * (chunks.count - 1) + [2]
+    scene = Scene()
+    scene.add("atoms", Spheres(np.array([[1.0, 0, -0.5]]), np.array([0.6]), rgb=np.array([[1.0, 0, 0]])))
+    scene.add("trajectories", tube)
+    prims = sorted(scene_prims(scene, cam, (200, 150), 1.0), key=lambda p: -p[0])
+    atom = next(k for k, p in enumerate(prims) if len(p[2]) > 1 and tuple(p[2][1][:3]) == (1.0, 0.0, 0.0))
+    green = [k for k, p in enumerate(prims) if np.allclose(p[2][0][:3], 0.85 * np.array([0.2, 0.8, 0.2]))]
+    assert min(green) < atom < max(green)    # some chunks under the atom, some over it
+    lines = Lines(np.array([[-2.0, 0, 2.0], [2.0, 0, -2.0]]), [[0, 1]], point_rgb=[[0, 0, 0], [1, 1, 1]])
+    cut = _depth_chunks(lines, cam)
+    assert len(cut.strips) == chunks.count and np.all(np.diff(cut.rgb[:, 0]) > 0)   # the color map goes on

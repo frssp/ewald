@@ -460,3 +460,17 @@ def test_scene_too_large_for_32_bit_codes_stays_on_cpu(fake_gpu, monkeypatch):
     monkeypatch.setattr(rc, "GPU_NO_SHADOW", 4)     # pretend: at most 4 primitives of a kind
     rt.raytrace(busy_scene(), CAM, (16, 12), samples=1, ao_samples=0, device=fake_gpu)
     assert not fake_gpu.launches
+
+
+def test_gpu_draws_unlit_triangles_in_their_colors(fake_gpu):
+    """``lit=False`` triangles (color-mapped slices) skip light, shadows and AO on the GPU as on the CPU."""
+    sc = busy_scene()
+    rgb = np.array([0.2, 0.6, 0.9])
+    sc.add_triangles([[-3, -3, -1.5], [-3, -3, -1.5]], [[3, -3, -1.5], [3, 3, -1.5]], [[3, 3, -1.5], [-3, 3, -1.5]],
+                     rgb, vertex_colors=np.tile(rgb, (2, 3, 1)), surface=True, lit=False)
+    kw = dict(samples=2, ao_samples=4)
+    cpu = rt.raytrace(sc, CAM, (48, 36), **kw)
+    gpu = rt.raytrace(sc, CAM, (48, 36), device=fake_gpu, **kw)
+    plane = np.all(np.abs(cpu[..., :3] - rgb) < 1e-6, axis=-1)
+    assert plane.mean() > 0.05                                    # the plane shows, in its own color
+    assert np.abs(gpu[..., :3] - rgb)[plane].max() < 2e-3

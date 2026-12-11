@@ -28,11 +28,13 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   new frame (2026-11-03); left on the GUI thread: the stick input (`render.stick_data`, 0.1 s at
   108k atoms with bonds), the actors and the upload.
 
-- A smaller Windows standalone app (D80 follow-up): setup.exe 204 MB and zip 322 MB (were 294 and
-  396) after leaving out unused VTK modules (`packaging/bundle_excludes.py`) and sharing the
-  bytecode (`noarchive`). The `Size` step of `windows-release.yml` lists what is still big
-  (llvmlite 115 MB, ffmpeg 84 MB, VTK 230 MB, Qt 105 MB). Next candidates: Qt Quick/QML, which
-  nothing uses, and making movie export's ffmpeg an installable component like GPU compute.
+- A smaller Windows standalone app (D80, D128): setup.exe 204 MB and zip 322 MB before D128,
+  which took out ffmpeg (84 MB, now installed on demand) and Qt Quick/QML, Qt PDF and Qt's
+  translations (about 27 MB). Open: read the new sizes from the `Size` step of the next
+  `windows-release.yml` run and put them in docs/developer/windows-release.md; check there that
+  the `smoke_movie.py` step passes and the windowed GUI starts without the Qt pieces. Further
+  candidates: plotly (34 MB, only pymatgen's plotting modules), the same exclusions in the macOS
+  app (`packaging/macos/ewald.spec`).
 
 - Ask AI analysis design (D84): a second probe (16 whole research analyses, Opus and Sonnet 5.5)
   found notebooks of 80-170 hand-written lines where steps exist (`SiteHopping`, `fes_from_hills`)
@@ -89,26 +91,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Running-cell marks in a kernel notebook: when a cell rebinds `pipe` and the cells below run
   again inside the kernel, only the first cell is marked as running (the kernel reports the rest
   when they are all done); the kernel bridge could send a start message per cell.
-- Trajectory tubes (`trajectory_style="tube"`): the vector renderer paints each piece at the depth
-  of its start (painter's algorithm), so a piece that ends inside an atom nearer the camera than its
-  start can cover that atom, as lines do there; sorting by the far end or splitting pieces at atom
-  surfaces would fix both. Tubes are one cylinder per traced step, so very long paths of many atoms
-  make large meshes in the viewport (no LOD for them yet).
-- Trajectory tubes turning into dots (owner, 2026-11-06, Li6PS5Cl example: trajectory, color by
-  Time, Tube, then unwrapping): the dots were the tubes' round caps (`trajectories:caps`), which
-  no redraw removed, so they stayed after the tubes went (fixed: a redraw removes every actor
-  the last scene added; View › Redraw from scratch). What made the tubes themselves vanish at
-  the unwrap step did not reproduce on Linux (Mesa); check on the owner's Windows GPU. Wrapped
-  paths (`unwrapped=False`) now break where a step jumps across the cell; OVITO instead clips
-  the piece at the cell faces, which would leave no gap.
 - Proteins: a proof-of-concept `ewald-protein` plugin (PDB/mmCIF via gemmi, simplified DSSP,
   cartoon as one `SurfaceMesh`) sits on the ewald-plugins branch `claude/project-thread-v41ert`
   without tests or an index entry; not planned until the owner asks. Open for it: 3-10/pi helices
   and bulges, ligands and nucleic acids, picking a residue on the cartoon, and a lighter vector
   output (a 214-residue cartoon is a 9.7 MB SVG).
-- Mesh lighting: the ray tracer shades every triangle, so grid slices (vertex colours, unlit in
-  OpenGL, the legacy viewport and vector files) come out shaded there; an unlit triangle flag in
-  `raytrace.py` and `raytrace_gpu.py` would make `SurfaceMesh.lit=False` look the same everywhere.
 - Simulation codes (`ewald.codes`, Preferences › Codes): the first-party `qe`, `cp2k`, `gpaw` and
   `gaussian` plugins (frssp/ewald-plugins) are tested on synthetic files only; check them against
   real outputs (pw.x 7.x MD and vc-relax, CP2K 2024 MD with `.ener`, GPAW 24 relax with an ASE MD
@@ -119,10 +106,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
   Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
   keep metadata), and so is a hidden output (Jupyter's `collapsed`).
-- Library API, rest of the audit: frame selection when loading (`load(path, frames=...)` like ASE's
-  `index=":"`); internal state (`Color.rule`) out of `data.attributes`; `data.tables` values as
-  `verbs.Table` (a column missing from a table a step wrote as a plain dict is still a bare
-  KeyError).
+- Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
+  (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
+  takes its units from its column names, not from `data.units`; the GUI's File › Open has no
+  frame selection field (`load(..., frames=)` in the cell).
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
   beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning; the
   attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,
@@ -204,7 +191,8 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   beyond frames and the electronic structure.
 - Workflow folders (`ewald/workflow_folder.py`, docs/user/workflows.md): a killed VASP or LAMMPS
   step shows as running (no mtime or queue check); ABINIT folders are not recognized (QE, CP2K,
-  GPAW and Gaussian come with their plugins); no "remove from list" in the Workflows side bar; a large tree on an SSH host is
+  GPAW and Gaussian come with their plugins); no "remove from list" in the Workflows side bar; a
+  large tree on an SSH host is
   listed one folder at a time (no `find` in one round trip); `load_runs` over the steps of a
   workflow (several MD temperatures as one `Runs`).
 

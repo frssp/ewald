@@ -32,7 +32,8 @@ def test_structure_identification_records_its_colors(cu_pipe):
     assert "'Structure Type'" in text and "1 FCC = #66ff66" in text
     rows = color_rule.legend_entries(r)          # only the types that have atoms
     assert [name for name, _ in rows] == [color_rule.label(e["name"]) for e in r["entries"] if e["count"]]
-    json.dumps(data.attributes[color_rule.KEY])  # travels with kernel frames (plain JSON)
+    json.dumps(data.color_rule)  # travels with kernel frames (plain JSON)
+    assert color_rule.KEY not in data.attributes   # how atoms are drawn is no result of the step
 
 
 def test_identify_diamond_labels():

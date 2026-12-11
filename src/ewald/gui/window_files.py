@@ -545,6 +545,9 @@ class FilesMixin:
             if not path:
                 return
             path = suffixed(path, chosen)
+        path = self._movie_encoder_ready(path)
+        if not path:
+            return None
         from ..render import render_animation
 
         page = self.render_page
@@ -580,6 +583,31 @@ class FilesMixin:
             dlg.close()
         self.message(f"Wrote {path} ({n} frames)")
         return path
+
+    def _movie_encoder_ready(self, path):
+        """``path``, or a .gif instead, or None: video containers need ffmpeg, which the standalone
+        app installs on demand (an optional component, like GPU compute); offer that here."""
+        from .. import movie, settings as settings_mod
+
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in movie.VIDEO_CODECS or movie.ffmpeg_executable() is not None:
+            return path
+        reqs = settings_mod.installable("imageio_ffmpeg")
+        box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Question, "Movie export needs ffmpeg",
+                                    f"{ext[1:].upper()} movies are encoded with ffmpeg, which is not installed here. "
+                                    "Install it now (an optional component, about 40 MB to download), or save a GIF instead?",
+                                    parent=self)
+        install = box.addButton("Install ffmpeg", QtWidgets.QMessageBox.AcceptRole) if reqs else None
+        gif = box.addButton("Save as GIF", QtWidgets.QMessageBox.ActionRole)
+        box.addButton(QtWidgets.QMessageBox.Cancel)
+        box.exec()
+        if install is not None and box.clickedButton() is install:
+            self.install_packages(reqs)
+            self.message("Installing ffmpeg; export the movie again when pip is done")
+            return None
+        if box.clickedButton() is gif:
+            return os.path.splitext(path)[0] + ".gif"
+        return None
 
     # ---------------------------------------------------------------- sessions
     def save_session(self, path=None, ask=False):
