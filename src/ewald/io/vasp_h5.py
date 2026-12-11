@@ -27,6 +27,7 @@ import os
 import numpy as np
 
 from ..data import Cell, DataCollection, VoxelGrid
+from ..units import PROPERTY
 from .base import FrameReader, IncompleteFileError
 from .h5md import open_h5
 from .vasp_output import _KB_TO_EV_A3, _table
@@ -279,6 +280,8 @@ class VaspoutReader(FrameReader):
                     ds = f.get(f"{_DYN}/{key}")
                     if ds is not None and ds.ndim == 3 and index < ds.shape[0] and ds.shape[1:] == (n, 3):
                         data.particles[name] = np.asarray(ds[index], float)
+                        if name == "Velocity":
+                            data.units[(PROPERTY, "Velocity")] = "Å/fs"
                 moments = f.get(_DYN + "/magnetism/spin_moments/values")
                 if moments is not None and moments.ndim == 4 and index < moments.shape[0] \
                         and moments.shape[1] > 1 and moments.shape[2] == n:
@@ -286,6 +289,7 @@ class VaspoutReader(FrameReader):
                     data.particles["Magnetic Moment"] = m[1] if m.shape[0] == 2 else np.ascontiguousarray(m[1:4].T)
             elif _FINAL + "/ion_velocities" in f and f[_FINAL + "/ion_velocities"].shape == (n, 3):
                 data.particles["Velocity"] = np.asarray(f[_FINAL + "/ion_velocities"][()], float)
+                data.units[(PROPERTY, "Velocity")] = "Å/fs"
             if self.grids and index == self._n - 1 and "results/potential" in f:
                 grid = VoxelGrid(cell.copy())
                 for key, name in _POTENTIALS.items():

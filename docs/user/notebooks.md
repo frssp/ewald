@@ -463,10 +463,20 @@ plotstyle.axis_label("Time", d.units["Time"])             # 'Time (ps)'
 ```
 
 Lengths and energies follow the frame's unit system, its `Units` attribute: a LAMMPS style from
-the dump (`ITEM: UNITS`) or from `load(path, units="real")`. Without one they are Angstrom and
-eV. The time axes of the trajectory analyses (MSD, VACF, Fs, NGP, site hopping, conductivity)
-are in ps when `time_per_frame` is known and in frames when it is not; a step records that in
-`data.units` (`data.units[("msd", "Time")]`, `data.units["MeanSquaredDisplacement.diffusion_coefficient"]`).
+the dump (`ITEM: UNITS`), from the `units` command a `log.lammps` next to it echoes, or from
+`load(path, units="real")`. Without one they are Angstrom and eV. The per-step table
+(`tables["Steps"]`: `PotEng`, `TotEng`, `Free Energy`, ...) is labeled the same way. The time
+axes of the trajectory analyses (MSD, VACF, Fs, NGP, site hopping, conductivity) are in ps when
+`time_per_frame` is known, in τ for a LAMMPS run in `lj` units and in frames when it is not;
+a step records that in `data.units` (`data.units[("msd", "Time")]`,
+`data.units["MeanSquaredDisplacement.diffusion_coefficient"]`). `run_info` takes the time
+between frames from a dump's own `ITEM: TIME` when it has one.
+
+A VACF from a `Velocity` property uses the velocities as read and labels the diffusion
+coefficient in their units: Å$^2$/fs for `vaspout.h5` and ASE files (Å/fs), Å$^2$/ps for a
+`metal` dump or MDAnalysis. Readers record a property's unit as
+`data.units[(ewald.units.PROPERTY, "Velocity")]`; `ewald.units.property_unit(data, "Velocity")`
+reads it, or the unit style's, or None when neither says.
 
 ## Notebook tabs
 

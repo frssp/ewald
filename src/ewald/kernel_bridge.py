@@ -199,6 +199,20 @@ def save_frame(data, path: str, steps: list | None = None):
             _save_object(k, v, arrays, meta)
     if isinstance(getattr(data, "color_rule", None), dict) and _plain(data.color_rule):
         meta["color_rule"] = data.color_rule
+    # data.units: (table, column) keys as lists, attribute names as strings (JSON has no tuples)
+    units = [[list(k) if isinstance(k, tuple) else k, u] for k, u in (getattr(data, "units", None) or {}).items()
+             if isinstance(u, str) and (isinstance(k, str) or (isinstance(k, tuple) and all(isinstance(x, str) for x in k)))]
+    if units:
+        meta["units"] = units
+    tables = {}   # what a verbs.Table carries besides its columns: row labels, the step's attributes
+    for name, table in data.tables.items():
+        extra = {k: getattr(table, k) for k in ("labels", "attributes", "units") if getattr(table, k, None)}
+        if "labels" in extra:
+            extra["labels"] = [str(x) for x in extra["labels"]]
+        if extra and _plain(extra):
+            tables[name] = extra
+    if tables:
+        meta["tables"] = tables
     arrays["meta"] = np.asarray(json.dumps(meta))
     arrays["attributes"] = np.asarray(json.dumps(attrs))
     if steps is not None:
@@ -324,6 +338,15 @@ def _load_extras(d, z, meta: dict):
     _load_objects(d, z, meta)
     if isinstance(meta.get("color_rule"), dict):
         d.color_rule = meta["color_rule"]
+    for key, unit in meta.get("units", []):
+        d.units[tuple(key) if isinstance(key, list) else key] = unit
+    if meta.get("tables"):
+        from .verbs import Table
+
+        for name, extra in meta["tables"].items():
+            if name in d.tables:
+                d.tables[name] = Table(name, dict.__getitem__(d.tables, name), labels=extra.get("labels"),
+                                       attributes=extra.get("attributes"), units=extra.get("units"))
     for prop, style in meta.get("vectors", {}).items():
         try:
             d.vectors[prop] = VectorStyle(**style)
