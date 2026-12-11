@@ -8,18 +8,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## In progress
 
-- Ask AI's own matplotlib and tool errors (follow-up of the 2026-10-29 probe): `show()` draws
-  numbers a cell computed (dicts, DataFrames, error bars, named rows, 2D contours, histograms of a
-  column), the prompt and reference say so, eval tasks `plot-own-errorbars` and `plot-own-map`
-  check it, a failed tool is marked in the chat and a Python name called as a tool is pointed to a
-  cell. The 28 probe prompts again with Sonnet 5.5 (2026-12-06): 28/28 passed, 0 tasks with own
-  matplotlib cells (4 on 2026-10-29), $2.77 against $3.69; the 9 tool errors were cells the model
-  fixed itself (the Python-name hint fired twice and worked). Seen there: `cna`/`ptm`/`voronoi`
-  are verbs the notebook's imports leave out (NameError), `hide(...)` passed to `pipe.add`,
-  `ParticleType` for "Particle Type" in Python, `ParticleIndex` in an expression. Left: the
-  research tasks and Opus with a live model; plots of a cell's numbers are fixed pictures in the
-  GUI, not live plots (no zoom write-back or linking).
-
 - 1M atoms in real time in the 3D view (D73, [plan](developer/viewport-performance.md)):
   `benchmarks/viewport.py` is in, the bond search and reading ahead run off the GUI thread
   (phase 1), and bonds are built in numba with alike halves drawn as one stick (phase 2). Phases
@@ -74,10 +62,12 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   (primitive cell, supercell, symmetry) with `to_pymatgen()`/`to_ase()` inside `@pipe.add` steps,
   add eval tasks that check such cells stay reproducible steps, and lead the README with "a pipeline
   you mix with ASE and pymatgen" rather than OVITO compatibility.
-- Comparison plots in the GUI's Plots panel (D82): `show(..., frame=[...], y=[...], layout=...)`
-  draws several frames or columns, but in the GUI it stays a fixed image under the cell. Drawing
-  it as a live plot there (zoom written back into the cell, a range selecting atoms in the frames
-  it shows) needs the panel to hold several series and panels.
+- Left from the 2026-12-11 Ask AI probe ([results](developer/ai-eval.md#2026-12-11-the-researcher-probes-again-opus-and-sonnet)):
+  Opus and Sonnet called `add_modifier`, which the coding agent is not offered, with made-up
+  arguments (seven times; `Toolset.call` runs built-in tools by name because plugin tools call
+  them so): telling the model's calls from a plugin's would let the first get the "write a cell"
+  hint. Single cases the models fixed themselves: `show(..., columns=[...])`,
+  `data.particles.types`/`.bonds`, `Table.to_dataframe()`, `ParticleIdentifier` in Python.
 - Left from the 2026-10-29 Ask AI probe: atoms hidden with `hide`/`isolate` keep the half-bonds of
   their visible neighbours (stubs pointing at nothing) and their type stays in the legend, a
   render change to show the owner as images; no primitive/standardized cell step (both models

@@ -816,6 +816,8 @@ def test_model_habits_from_the_2026_12_probe(tmp_path):
     data = nb.namespace["pipe"].compute(0)
     with pytest.raises(KeyError, match=r"how expressions spell 'Particle Type'; in Python use its name"):
         data.particles["ParticleType"]
+    assert np.array_equal(np.asarray(data.cell), data.cell[:, :])   # OVITO's 3 x 4, as indexing gives it
+    assert np.allclose(np.asarray(data.cell)[:3, :3], data.cell.matrix.T)
     from ewald.modifiers.expression import evaluate
 
     assert np.count_nonzero(evaluate("ParticleIndex &lt; 3 &amp;&amp; ParticleIndex &gt;= 1", data)) == 2

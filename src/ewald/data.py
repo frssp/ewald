@@ -28,6 +28,12 @@ class Cell:
         m.flags.writeable = False
         return m[key]
 
+    def __array__(self, dtype=None, copy=None):
+        """``np.asarray(data.cell)`` is the same 3 x 4 matrix as ``cell[:, :]`` (OVITO's; models
+        wrote ``np.asarray(data.cell)[:3, :3]`` and got a 0-d object array before)."""
+        m = np.column_stack([self.matrix.T, self.origin])
+        return m if dtype is None else m.astype(dtype)
+
     @property
     def volume(self) -> float:
         return float(abs(np.linalg.det(self.matrix)))
