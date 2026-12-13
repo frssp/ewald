@@ -47,6 +47,8 @@ class ColorCoding(Modifier):
     drawn later.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     ALIASES = {"start_value": "start", "end_value": "end"}   # OVITO's names, as attributes too
 
     @staticmethod

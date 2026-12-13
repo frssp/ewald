@@ -27,6 +27,8 @@ class ClusterAnalysis(Modifier):
     'ClusterAnalysis.cluster_count' is always set.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     ALIASES = {"unwrap_particles": "unwrapped"}
 
     def __init__(self, cutoff: float = 3.2, sort_by_size: bool = False, compute_com: bool = False,

@@ -24,6 +24,8 @@ class CentroSymmetry(Modifier):
     'csp-centrosymmetry'.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     def __init__(self, num_neighbors: int = 12, mode: str = "conventional", only_selected: bool = False):
         if num_neighbors < 2 or num_neighbors > 32 or num_neighbors % 2:
             raise ValueError("num_neighbors must be an even number between 2 and 32")
@@ -78,6 +80,8 @@ class AcklandJones(StructureIdentificationModifier):
     Identifies FCC, HCP, BCC and ICO from the 14 nearest neighbors.  Writes
     'Structure Type', 'Color' and ``AcklandJones.counts.<TYPE>``.
     """
+
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     _prefix = "AcklandJones"
     _num_types = 5
@@ -180,6 +184,8 @@ class ChillPlus(StructureIdentificationModifier):
     hexagonal ice, cubic ice, interfacial ice, hydrate or interfacial hydrate.
     Writes 'Structure Type', 'Color' and ``ChillPlus.counts.<TYPE>``.
     """
+
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     _prefix = "ChillPlus"
     _num_types = 6

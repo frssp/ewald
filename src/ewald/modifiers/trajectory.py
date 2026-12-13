@@ -82,14 +82,20 @@ class _TrajectoryModifier(Modifier):
     def _read_positions(self, ctx, frames, first, properties, ids, idx) -> dict | None:
         """:func:`collect_trajectory` of the positions straight from the file
         (``source.read_positions``: a few large reads instead of one frame at a time through the
-        pipeline), when nothing above changes them: every step above is ``reads_only``. None
-        when that does not hold or the reader cannot; the caller then goes frame by frame."""
+        pipeline), when nothing above changes them (every step above is ``reads_only`` or
+        ``selects_only``) or the one step that does is :class:`UnwrapTrajectories`, whose
+        result :func:`_unwrapped_block` computes for all frames at once. None when that does
+        not hold or the reader cannot; the caller then goes frame by frame."""
         source = ctx.pipeline.source
         mods = ctx.pipeline.modifiers[:ctx.modifier_index]
+        moving = [m for m in mods if not _keeps_positions(m)]
         if tuple(properties) != ("Position",) or not hasattr(source, "read_positions") \
-                or not all(_keeps_positions(m) for m in mods):
+                or any(type(m) is not UnwrapTrajectories for m in moving) or len(moving) > 1:
             return None
-        block = source.read_positions(list(frames), ctx.check_cancel)
+        if moving and first.cell.is_valid and first.cell.pbc.any():
+            block = _unwrapped_block(source, frames, first, ctx.check_cancel)
+        else:   # (an UnwrapTrajectories step without a periodic cell changes nothing)
+            block = source.read_positions(list(frames), ctx.check_cancel)
         if block is None or block["Position"].shape[1:] != (first.count, 3) \
                 or not np.allclose(block["Position"][0], first.positions, rtol=0, atol=1e-6):
             return None   # not the particles the pipeline gives (a step above changed them after all)
@@ -156,6 +162,40 @@ class _TrajectoryModifier(Modifier):
         rate = per(unit("length^2", style) if length2 else "1", tpf, style)
         for name in per_time:
             data.units[name] = rate
+
+
+#: Most bytes of positions :func:`_unwrapped_block` reads (every frame from 0 to the last one asked for).
+UNWRAP_BLOCK_BYTES = 1 << 30
+
+
+def _unwrapped_block(source, frames, first, check=None) -> dict | None:
+    """``source.read_positions(frames)`` as an :class:`UnwrapTrajectories` step gives the
+    positions: each frame's wrapped positions plus the cell vectors times the periodic images
+    the particle has crossed since frame 0, counted between consecutive stored frames in the
+    later frame's cell. All frames from 0 are read for that, also when ``frames`` starts later
+    or skips some. None when the reader cannot, the frames carry image counts of their own
+    ('Periodic Image': the step uses those), or the block would be too large."""
+    last = frames[-1]
+    if "Periodic Image" in first or (last + 1) * first.count * 24 > UNWRAP_BLOCK_BYTES:
+        return None
+    block = source.read_positions(list(range(last + 1)), check)
+    if block is None:
+        return None
+    x, cells = block["Position"], np.asarray(block["cells"], dtype=float)
+    pbc = first.cell.pbc.astype(np.int64)
+    out = np.array(x, dtype=float)
+    images = np.zeros(x.shape[1:], dtype=np.int64)
+    piece = max(1, (64 << 20) // max(x.shape[1] * 24, 1))     # frames per pass: temporaries of 64 MB
+    for a in range(1, len(x), piece):
+        if check is not None:
+            check()
+        b = min(a + piece, len(x))
+        crossed = np.round(np.einsum("tni,tij->tnj", x[a:b] - x[a - 1:b - 1], np.linalg.inv(cells[a:b])))
+        counts = images[None] - np.cumsum(crossed.astype(np.int64) * pbc, axis=0)
+        images = counts[-1]
+        out[a:b] += np.einsum("tni,tij->tnj", counts.astype(float), cells[a:b])
+    pick = np.asarray(frames)
+    return {"Position": out[pick], "cells": cells[pick], "Timestep": np.asarray(block["Timestep"])[pick]}
 
 
 def _real(data):

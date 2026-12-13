@@ -62,6 +62,8 @@ class PowderDiffraction(_ExperimentalMixin, Modifier):
     calculated maximum, and ``PowderDiffraction.Rwp`` compares the two.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     choice_parameters = {"radiation": ("xray", "neutron")}
     file_parameters = ("experimental",)
 
@@ -115,6 +117,8 @@ class StructureFactor(_ExperimentalMixin, Modifier):
     but not rescaled, and ``StructureFactor.Rwp``. With ``method="auto"`` the attribute
     ``StructureFactor.choices`` says which method ran (:mod:`ewald.choices`).
     """
+
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     choice_parameters = {"method": ("auto", "direct", "rdf", "debye"), "weighting": ("none", "xray", "neutron")}
     file_parameters = ("experimental",)

@@ -141,6 +141,8 @@ class CommonNeighborAnalysis(StructureIdentificationModifier):
     fixed modes run as vectorized CuPy kernels instead.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     _prefix = "CommonNeighborAnalysis"
     _num_types = 5
     _default_types = (FCC, HCP, BCC, ICO)
@@ -263,6 +265,8 @@ class PolyhedralTemplateMatching(StructureIdentificationModifier):
     attributes ``PolyhedralTemplateMatching.counts.<TYPE>`` and table 'ptm-rmsd'.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     _prefix = "PolyhedralTemplateMatching"
     _num_types = 9
     _default_types = (FCC, HCP, BCC)
@@ -365,6 +369,8 @@ class IdentifyDiamond(StructureIdentificationModifier):
     diamond blue / cyan / green, hexagonal diamond orange / yellow / lime (the view's legend
     and ``ewald.color_rule.describe(data)`` list them).
     """
+
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     _prefix = "IdentifyDiamond"
     _num_types = 7

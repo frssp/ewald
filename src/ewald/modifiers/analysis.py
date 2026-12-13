@@ -111,6 +111,8 @@ class CalculateDisplacements(Modifier):
     'MSD' (mean squared displacement).
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     def __init__(self, reference_frame: int = 0, minimum_image: bool = True):
         self.reference_frame = reference_frame
         self.minimum_image = minimum_image

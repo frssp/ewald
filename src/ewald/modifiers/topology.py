@@ -102,6 +102,8 @@ class BondAngleDistribution(Modifier):
     class as ``.mean.<class>`` and ``.std.<class>`` when partitioned.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     def __init__(self, bins: int = 180, cosine_mode: bool = False, partition: str = "off"):
         self.bins = bins
         self.cosine_mode = cosine_mode
@@ -162,6 +164,8 @@ class BondLengthDistribution(Modifier):
     'Count <class>' columns.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     def __init__(self, bins: int = 100, length_cutoff: float = 4.0, partition: str = "off"):
         self.bins = bins
         self.length_cutoff = length_cutoff
@@ -205,6 +209,8 @@ class FindRings(Modifier):
     finds the same rings, except that it keeps fewer of the near-maximum-size rings that
     differ from another ring of the same size by a smaller ring.
     """
+
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     def __init__(self, minimum_ring_size: int = 4, maximum_ring_size: int = 8, periodic_rings: bool = False):
         self.minimum_ring_size = minimum_ring_size
