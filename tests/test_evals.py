@@ -377,7 +377,7 @@ def test_code_analysers_find_the_habits_ewald_has_a_better_way_for():
 
 
 def test_ewald_steps_counts_the_analyses_ewald_already_has():
-    """The counterpart of code_lines in the A/B of public PR #N (D132): calls of ewald's own steps and
+    """The counterpart of code_lines in the A/B of public PR #211 (D132): calls of ewald's own steps and
     verbs, whatever they are written in; Table and load_table are not analyses."""
     nb = _nb("pipe.add(CoordinationAnalysis(cutoff=3.0))\npipe.add(modifiers.FindRings())",
              "t = rdf(pipe, cutoff=6.0)\nm = ewald.msd(pipe)",

@@ -91,7 +91,7 @@ class CoordinationAnalysis(Modifier):
                 attrs[f"CoordinationAnalysis.first_shell.{b}-{a}"] = n_ab / max(int(counts[ib]), 1)
         if found:
             choices.note(attrs, "CoordinationAnalysis",
-                         "first peak and first minimum of this frame's g(r) smoothed over 0.1 A; first_shell "
+                         "first peak and first minimum of this frame's g(r) smoothed over 0.1 A, first_shell "
                          "counts neighbors closer than first_minimum (a time average is steadier: "
                          "TimeAveraging('table:coordination-rdf') writes TimeAveraging.first_*)")
         if missing:

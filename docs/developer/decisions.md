@@ -1756,7 +1756,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   A/B with Sonnet 5.5 is in docs/developer/ai-eval.md.
 - **Considered:** a separate `find_capability` tool next to `search_api` (it would search the
   same index); only adding more steps.
-- **Landed:** public PR #N.
+- **Landed:** public PR #211.
 
 ## Adding an entry
 

@@ -470,7 +470,7 @@ def _first_shell_attributes(data, table):
                 data.attributes[f"TimeAveraging.first_shell.{b}-{a}"] = shell_count(r, g, low + 1, n_a / volume)
     if found:
         choices.note(data.attributes, "TimeAveraging",
-                     "first peak and minimum of the averaged g(r) smoothed over 0.1 A; first_shell integrates it to "
+                     "first peak and minimum of the averaged g(r) smoothed over 0.1 A, first_shell integrates it to "
                      "first_minimum")
 
 
@@ -481,10 +481,10 @@ class TimeAveraging(_TrajectoryModifier):
     after CoordinationAnalysis gives the time-averaged g(r)) writes ``tables['<name>[average]']``;
     ``'attribute:<name>'`` writes the attribute ``'<name> (Average)'``; ``'property:<name>'``
     writes the per-particle property ``'<name> (Average)'`` (particles matched by identifier).
-    An averaged g(r) (a table with ``r`` and ``g(r)`` columns) also writes its first shell as
-    ``TimeAveraging.first_peak``, ``.first_peak_height``, ``.first_minimum`` and ``.first_shell``.
+    An averaged g(r) also writes ``.first_peak``/``.first_shell``.
 
-    Those are found as for :class:`CoordinationAnalysis` (whose values come from one frame each),
+    Those (``TimeAveraging.first_peak``, ``.first_peak_height``, ``.first_minimum`` and
+    ``.first_shell``, for a table with ``r`` and ``g(r)`` columns) are found as for :class:`CoordinationAnalysis` (whose values come from one frame each),
     per pair (``.first_shell.A-B``: B atoms around an A atom) for partial columns; ``first_shell``
     integrates the averaged g(r) up to the minimum with the current frame's density.
     """

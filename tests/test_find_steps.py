@@ -1,4 +1,4 @@
-"""Ask AI uses the steps ewald has (public PR #N, D132): the numbers models computed by hand after
+"""Ask AI uses the steps ewald has (public PR #211, D132): the numbers models computed by hand after
 finding the right step are step outputs now (g(r)'s first shell, bond angle mean and spread),
 search_api names plugins that are not installed (from the last catalog read, without network),
 and report_missing_step keeps a local list of computations ewald has no step for."""

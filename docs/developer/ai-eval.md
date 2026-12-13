@@ -6,6 +6,34 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-13: steps found, their numbers used (D132)
+
+Claude Sonnet 5.5 (effort high, first-party API, `--context gui`, cells run) on main (e913b4e)
+against public PR #211, both arms at the same time. The 183 `search_api` queries of the earlier
+saved runs had shown that the search finds the right step; what models still wrote by hand were
+numbers the step did not give. One run per paper task, so these are tendencies.
+
+Five analyses from papers on fresh LAMMPS runs (LJ argon D* and alpha2 and g(r), Cu VACF phonon DOS
+and XRD, Cu heating to melt, SW a-Si coordination, angles and rings, 1 keV Cu cascade):
+
+| Arm | Passed | Hand-written lines | ewald steps | Requests | Cost |
+|---|---|---|---|---|---|
+| main | 4/5 | 269 | 22 | 57 | $1.24 |
+| PR #211 | 5/5 | 205 | 25 | 43 | $0.83 |
+
+The LJ task shows the change: on main the model integrated g(r) by hand for the first peak,
+minimum and shell count; with the PR it read them from `TimeAveraging.first_*` of the averaged
+g(r) (1.09 sigma, g 2.99, 12.5 neighbors). A first version took them from one frame with 3-bin
+smoothing, found a noise spike at 3.36 A, and the model rightly did not use it; the finder now
+smooths over 0.1 A and the time average carries the values. On a-Si the model used
+`BondAngleDistribution.mean`/`.std` and ran `sensitivity()` on the bond cutoff with them, but
+still wrote a loop for the angles at 4-fold atoms only. A second a-Si run passed its numbers
+and left out the figure. `report_missing_step` was not called in these runs.
+
+The eight `research` tasks, two runs each: main 14/16, 366 lines, 36 step calls, $1.46; PR
+14/16, 350 lines, 36 step calls, $0.88 (the failures in both arms are a missing figure). These
+tasks did not need the new numbers, so the difference in cost is mostly noise of prompt caching.
+
 ## 2026-12-11: what the API reference adds, analysis cells, the agent skill (D109 measured)
 
 The D109 tools (below) measured with real models: `ewald eval --baseline --allow-code
