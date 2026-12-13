@@ -13,7 +13,7 @@ import numpy as np
 
 from ..kernels import (_per_type, autocorrelation_fft, average_tables, collect_trajectory, diffusion_fit,
                        finite_difference_velocities, fit_lags, green_kubo, msd_curves, path_statistics, unwrap,
-                       unwrap_unless)
+                       unwrap_unless, vibrational_dos)
 from ..pipeline import Modifier
 
 
@@ -287,7 +287,16 @@ class VelocityAutocorrelation(_TrajectoryModifier):
     the running integral ``D(t)`` = (1/3) int VACF dt, and the attribute
     ``VelocityAutocorrelation.diffusion_coefficient``: ``D(t)`` averaged over the second half of
     ``0 .. max_lag_fraction`` of the lags, and ``.choices`` (where the velocities came from, the
-    averaging window; :mod:`ewald.choices`). From a Velocity property whose unit is known
+    averaging window; :mod:`ewald.choices`). Also writes the vibrational density of states,
+    the cosine transform of the VACF (:func:`ewald.kernels.vibrational_dos`), as
+    ``tables['vdos']``: ``Frequency`` (THz with ``time_per_frame`` in ps; cycles per frame
+    without it), ``Wavenumber`` (cm$^{-1}$, with ps), ``VDOS`` and per-type ``VDOS <type>``,
+    each of unit area, and the attribute ``VelocityAutocorrelation.vdos_peak`` (frequency of the
+    highest peak). ``vdos_window`` is how much of the VACF is transformed, in the units of
+    ``time_per_frame`` (frames without it); None takes a quarter of the lags up to
+    ``max_lag_fraction`` (the whole of them made a 20 ps Cu run a forest of noise peaks). It is
+    tapered to zero there: a shorter window gives smoother, broader peaks (resolution about
+    1 / window). From a Velocity property whose unit is known
     (:func:`ewald.units.property_unit`: vaspout.h5 Å/fs, a LAMMPS dump's unit style) ``D`` is
     in that length squared per that time (Å$^2$/fs for vaspout.h5), with the time axis in ps
     as ``time_per_frame``; the velocities are used as read.
@@ -297,7 +306,7 @@ class VelocityAutocorrelation(_TrajectoryModifier):
 
     def __init__(self, start: int = 0, stop: int | None = None, step: int = 1, time_per_frame: float = 0.0,
                  velocities: str = "auto", by_type: bool = True, max_lag_fraction: float = 0.5,
-                 only_selected: bool = False):
+                 only_selected: bool = False, vdos_window: float | None = None):
         self.start = start
         self.stop = stop
         self.step = step
@@ -306,10 +315,12 @@ class VelocityAutocorrelation(_TrajectoryModifier):
         self.by_type = by_type
         self.max_lag_fraction = max_lag_fraction
         self.only_selected = only_selected
+        self.vdos_window = vdos_window
 
     def modify(self, data, ctx):
         table, attrs = self._cached(ctx, lambda: self._compute(ctx))
         attrs = dict(attrs)
+        vdos = attrs.pop("_vdos", None)
         source, velocity_unit, d_unit = attrs.pop("_source", None), attrs.pop("_velocity_unit", None), \
             attrs.pop("_d_unit", None)
         data.tables["vacf"] = dict(table)
@@ -328,6 +339,19 @@ class VelocityAutocorrelation(_TrajectoryModifier):
             for col in table:
                 if col.startswith("VACF") and "normalized" not in col:
                     data.units[("vacf", col)] = squared
+        if vdos is not None:
+            from ..units import FRAMES
+
+            vdos = dict(vdos)
+            unit = self._time_unit(data)
+            if unit == "ps":
+                vdos = {"Frequency": vdos["Frequency"], "Wavenumber": vdos["Frequency"] * 33.35641, **
+                        {k: v for k, v in vdos.items() if k != "Frequency"}}
+                data.units[("vdos", "Wavenumber")] = "cm$^{-1}$"
+            data.tables["vdos"] = vdos
+            data.units[("vdos", "Frequency")] = "THz" if unit == "ps" else \
+                ("1/frame" if unit == FRAMES else f"1/{unit}")
+            data.units["VelocityAutocorrelation.vdos_peak"] = data.units[("vdos", "Frequency")]
 
     def _note_choices(self, data, table, source):
         """Where the velocities came from and the window D was averaged over (:mod:`ewald.choices`)."""
@@ -343,7 +367,16 @@ class VelocityAutocorrelation(_TrajectoryModifier):
                      f"velocities {how[source]}" + (" (velocities='auto')" if self.velocities == "auto" else ""),
                      f"D averaged over D(t) at {t[hi // 2]:.3g}-{t[min(hi, len(t)) - 1]:.3g} {unit} "
                      f"(max_lag_fraction {self.max_lag_fraction:g})",
+                     f"VDOS from the VACF up to {t[self._vdos_lags(len(t)) - 1]:.3g} {unit}"
+                     + (" (vdos_window=None: a quarter of that window)" if getattr(self, "vdos_window", None) is None else ""),
                      choices.time_per_frame(self.time_per_frame, unit))
+
+    def _vdos_lags(self, n: int) -> int:
+        """How many VACF lags (of ``n``) the vibrational DOS transforms."""
+        hi = max(2, int(self.max_lag_fraction * n))
+        w = getattr(self, "vdos_window", None)
+        lags = max(2, hi // 4) if w is None else max(2, int(round(w / self._dt()[0])))
+        return min(lags, n)
 
     def _compute(self, ctx):
         be = ctx.backend
@@ -385,7 +418,19 @@ class VelocityAutocorrelation(_TrajectoryModifier):
         table["D(t)"] = running
         hi = max(2, int(self.max_lag_fraction * len(running)))
         d = float(np.mean(running[hi // 2:hi])) if len(running) > 1 else float("nan")
-        return table, {"VelocityAutocorrelation.diffusion_coefficient": d, **extra}
+        attrs = {"VelocityAutocorrelation.diffusion_coefficient": d, **extra}
+        if len(t) > 2:
+            window = self._vdos_lags(len(t))
+            vdos = {}
+            for col in [c for c in table if c == "VACF" or c.startswith("VACF ") and c != "VACF (normalized)"]:
+                f, g = vibrational_dos(t, table[col], window)
+                vdos.setdefault("Frequency", f)
+                vdos["VDOS" + col[4:]] = g
+            attrs["_vdos"] = vdos
+            band = vdos["Frequency"] > 0
+            attrs["VelocityAutocorrelation.vdos_peak"] = float(vdos["Frequency"][band][np.argmax(vdos["VDOS"][band])]) \
+                if band.any() else float("nan")
+        return table, attrs
 
 
 class TimeAveraging(_TrajectoryModifier):

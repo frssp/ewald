@@ -10,6 +10,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `VelocityAutocorrelation` also writes the vibrational density of states (`tables["vdos"]`:
+  `Frequency`, `Wavenumber` in cm⁻¹ with ps, `VDOS` and per type, unit area; attribute
+  `VelocityAutocorrelation.vdos_peak`; new last parameter `vdos_window`), and the new
+  `LindemannIndex` step gives Berry's pair Lindemann index per atom and per block of frames,
+  with the block's thermo temperature (D131). Both were written by hand by Ask AI when it was
+  asked to repeat phonon and melting analyses from papers.
+
 - `GridSlice` also writes its section as a 2D table (`data.tables["slice"]`: `u`, `v` in Å and the
   values, NaN outside the cell), so `show(pipe, table="slice")` draws a contour map with equal axes.
 - In the GUI, `show()` of numbers a cell computed (a dict, a DataFrame) and comparisons

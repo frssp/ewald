@@ -382,6 +382,74 @@ def green_kubo(time, vacf, dimensions: int = 3):
     return np.concatenate([[0.0], np.cumsum(steps)]) / dimensions
 
 
+def vibrational_dos(time, vacf, window: int | None = None, pad: int = 4):
+    """Vibrational density of states: the cosine transform of a velocity autocorrelation
+    function ``vacf`` at lags ``time`` (evenly spaced), the power spectrum of the velocities.
+
+    The first ``window`` lags (all when None) are tapered with the falling half of a Hann window,
+    so the transform does not ring where the VACF is cut; a shorter window gives smoother,
+    broader peaks (frequency resolution about ``1 / (window * dt)``). The VACF is zero-padded to
+    ``pad`` times the window. Returns ``(frequency, dos)``: frequency in cycles per unit of
+    ``time`` (THz for ps), ``dos`` normalized to unit area (zeros for a zero VACF)."""
+    t = np.asarray(time, dtype=float)
+    c = np.asarray(vacf, dtype=float)
+    if len(c) < 2:
+        return np.zeros(0), np.zeros(0)
+    n = len(c) if window is None else int(min(max(window, 2), len(c)))
+    dt = float(t[1] - t[0])
+    taper = 0.5 * (1.0 + np.cos(np.pi * np.arange(n) / n))      # 1 at lag 0, -> 0 at lag n
+    m = max(int(pad), 1) * 2 * n
+    a = np.zeros(m)
+    a[:n] = c[:n] * taper
+    a[m - n + 1:] = a[1:n][::-1]                                  # even extension: a cosine transform
+    dos = np.fft.rfft(a).real * dt
+    freq = np.fft.rfftfreq(m, dt)
+    area = float(np.sum(0.5 * (dos[1:] + dos[:-1]) * np.diff(freq)))
+    return freq, (dos / area if area > 0 else np.zeros_like(dos))
+
+
+def lindemann_index(unwrapped, cells, pbc, cutoff: float, window: int, backend=None):
+    """Pair Lindemann index (Berry) of an unwrapped trajectory ``(T, N, 3)`` in blocks of
+    ``window`` frames: for each pair (i, j) closer than ``cutoff`` at the block's first frame,
+    ``sqrt(<r_ij^2> - <r_ij>^2) / <r_ij>`` over the block, averaged over the pairs of each atom.
+
+    Pairs keep the periodic image they had at the block's first frame, taken in each frame's
+    own cell, so a pair stays one pair while its atoms cross the boundary. Returns
+    ``(starts, per_atom)``: the first frame of each block and an array ``(blocks, N)`` (NaN for
+    an atom with no neighbor). Blocks shorter than two frames are left out."""
+    be = get_backend(backend)
+    x = np.asarray(be.to_numpy(unwrapped) if not isinstance(unwrapped, np.ndarray) else unwrapped, dtype=float)
+    cells = np.asarray(cells, dtype=float)
+    if cells.ndim == 2:
+        cells = np.broadcast_to(cells, (len(x), 3, 3))
+    T, N = x.shape[0], x.shape[1]
+    window = max(int(window), 2)
+    starts = [s for s in range(0, T, window) if min(s + window, T) - s >= 2]
+    out = np.full((len(starts), N), np.nan)
+    axes = np.asarray(pbc, dtype=float)
+    for b, s in enumerate(starts):
+        e = min(s + window, T)
+        cell0 = Cell(cells[s], pbc=pbc)
+        frac = cell0.to_fractional(x[s])
+        wrapped = (frac - np.floor(frac) * axes) @ cells[s]       # find_pairs wants positions in the cell
+        i, j, _, _ = find_pairs(wrapped, cell0, cutoff, half=True)
+        i, j = np.asarray(be.to_numpy(i)), np.asarray(be.to_numpy(j))
+        if len(i) == 0:
+            continue
+        d0 = (x[s, j] - x[s, i]) @ np.linalg.inv(cells[s])
+        image = -np.round(d0) * axes                               # nearest image at the first frame
+        r = np.empty((e - s, len(i)))
+        for k in range(s, e):
+            r[k - s] = np.linalg.norm(x[k, j] - x[k, i] + image @ cells[k], axis=1)
+        mean = r.mean(0)
+        delta = np.sqrt(np.maximum((r ** 2).mean(0) - mean ** 2, 0.0)) / mean
+        total = np.bincount(i, delta, N) + np.bincount(j, delta, N)
+        count = np.bincount(i, minlength=N) + np.bincount(j, minlength=N)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[b] = np.where(count > 0, total / np.maximum(count, 1), np.nan)
+    return np.asarray(starts, dtype=np.int64), out
+
+
 def path_statistics(unwrapped, backend=None):
     """Per-particle path metrics of an unwrapped trajectory ``(T, N, 3)``.
 

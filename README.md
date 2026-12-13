@@ -155,7 +155,7 @@ polyhedra, isosurfaces), hover readout, picking and measuring. [Desktop GUI](doc
 
 **Analysis.** About 70 modifiers: OVITO's structure identification (CNA, PTM, CSP, Voronoi,
 Wigner-Seitz, DXA through the `ovito` package), clusters, rings, Steinhardt order, statistics and
-binning, symmetry, powder XRD and S(q), trajectories (MSD, displacements, unwrapping, time series),
+binning, symmetry, powder XRD and S(q), trajectories (MSD, VACF and vibrational DOS, Lindemann index, displacements, unwrapping, time series),
 ion transport (van Hove, conductivity, site hops), NEB profiles, isosurfaces and grid slices,
 DOS and band structures from VASP. Ported analyses are tested against OVITO and freud.
 [Modifiers](docs/user/modifiers.md)

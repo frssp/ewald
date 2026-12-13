@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..kernels import (conductivity_from_slope, decay_time, diffusion_fit, displacement_moments, msd_fft,
-                       non_gaussian_parameter, self_intermediate_scattering, unwrap_unless, van_hove_distinct,
-                       van_hove_self)
+from ..backend import get_backend
+from ..kernels import (conductivity_from_slope, decay_time, diffusion_fit, displacement_moments, lindemann_index,
+                       msd_fft, non_gaussian_parameter, self_intermediate_scattering, unwrap_unless,
+                       van_hove_distinct, van_hove_self)
+from ..neighbors import find_pairs
 from .trajectory import _scatter_to_frame, _TrajectoryModifier
 
 
@@ -343,6 +345,114 @@ class NonGaussianParameter(_TrajectoryModifier):
         k = int(np.nanargmax(np.where(ok, a2, -np.inf))) if ok.any() else 0
         return table, {"NonGaussianParameter.max": float(a2[k]) if ok.any() else float("nan"),
                        "NonGaussianParameter.peak_time": float(t[k]) if ok.any() else float("nan")}
+
+
+class LindemannIndex(_TrajectoryModifier):
+    """Lindemann index: how much neighbor distances fluctuate, the classic melting criterion.
+
+    For each pair of atoms closer than ``cutoff`` at the start of a block of ``window`` frames,
+    ``sqrt(<r_ij^2> - <r_ij>^2) / <r_ij>`` over the block (Berry's pair index), averaged over
+    each atom's pairs (:func:`ewald.kernels.lindemann_index`). A crystal stays below about 0.1;
+    melting shows as a jump to 0.2-0.3. ``window`` 0 is one block of the whole frame range;
+    in a heating run, blocks of a few ps follow the index with temperature. ``cutoff`` 0 takes
+    1.2 times the median nearest-neighbor distance of the first frame (between the first and
+    second shells of a close-packed metal).
+
+    Writes ``tables['lindemann']`` with ``Time`` (middle of each block; frames without
+    ``time_per_frame``), ``Lindemann Index`` (mean over the atoms), and the block's mean
+    temperature (``Temp`` or ``Temperature``) when the frames carry a thermo table
+    (``tables['Steps']``); the particle property 'Lindemann Index' of the block holding the
+    current frame (NaN for an atom without neighbors, 0 outside the frame range) and the
+    attributes ``LindemannIndex.value`` (that block's mean) and ``LindemannIndex.cutoff``.
+    ``only_selected`` uses the particles selected at ``start``.
+    """
+
+    reads_only = True
+
+    def __init__(self, window: int = 0, cutoff: float = 0.0, time_per_frame: float = 0.0, start: int = 0,
+                 stop: int | None = None, step: int = 1, only_selected: bool = False):
+        self.window = window
+        self.cutoff = cutoff
+        self.time_per_frame = time_per_frame
+        self.start = start
+        self.stop = stop
+        self.step = step
+        self.only_selected = only_selected
+
+    def modify(self, data, ctx):
+        table, per_atom, starts, cutoff, traj, steps = self._cached(ctx, lambda: self._compute(ctx))
+        table = dict(table)
+        temp = self._temperatures(data, steps, starts)
+        if temp is not None:
+            table[temp[0]] = temp[1]
+        data.tables["lindemann"] = table
+        frames = self._frames(ctx)
+        block = None
+        if ctx.frame in frames and len(starts):
+            k = frames.index(ctx.frame)
+            block = int(np.searchsorted(starts, k, side="right") - 1)
+        values = per_atom[block] if block is not None else np.zeros(per_atom.shape[1])
+        data.particles["Lindemann Index"] = _scatter_to_frame(data, traj, values)
+        data.attributes["LindemannIndex.value"] = float(table["Lindemann Index"][block]) if block is not None \
+            else float("nan")
+        data.attributes["LindemannIndex.cutoff"] = cutoff
+        self._label_units(data, ["lindemann"])
+        if temp is not None:
+            data.units[("lindemann", temp[0])] = "K"
+
+    def _temperatures(self, data, steps, starts):
+        """Mean thermo temperature over each block's steps, or None without a thermo table."""
+        thermo = data.tables.get("Steps") if "Steps" in data.tables else None
+        if thermo is None or not len(starts):
+            return None
+        name = next((c for c in ("Temp", "Temperature") if c in thermo), None)
+        if name is None or "Step" not in thermo:
+            return None
+        s = np.asarray(thermo["Step"], dtype=float)
+        v = np.asarray(thermo[name], dtype=float)
+        ends = list(starts[1:]) + [len(steps)]
+        out = []
+        for a, b in zip(starts, ends):
+            lo, hi = float(steps[a]), float(steps[b - 1])
+            inside = (s >= lo) & (s <= hi) & np.isfinite(v)
+            out.append(float(v[inside].mean()) if inside.any() else float("nan"))
+        return name, np.asarray(out)
+
+    def _compute(self, ctx):
+        be = ctx.backend
+        traj = self._input(ctx, self.only_selected)
+        x = traj["Position"]
+        u = unwrap_unless(x, traj["cells"], traj["pbc"], False, be, type(self).__name__)
+        u = np.asarray(be.to_numpy(u))
+        cutoff = float(self.cutoff)
+        if cutoff <= 0:
+            cutoff = _auto_cutoff(x[0], traj["cells"][0], traj["pbc"], be)
+        window = int(self.window) if self.window and self.window > 0 else len(u)
+        starts, per_atom = lindemann_index(u, traj["cells"], traj["pbc"], cutoff, window, be)
+        dt, _ = self._dt()
+        ends = np.minimum(starts + window, len(u))
+        with np.errstate(invalid="ignore"):
+            mean = np.array([np.nanmean(row) if np.isfinite(row).any() else np.nan for row in per_atom])
+        table = {"Time": 0.5 * (starts + ends - 1) * dt, "Lindemann Index": mean}
+        return table, per_atom, starts, cutoff, traj, np.asarray(traj["Timestep"])
+
+
+def _auto_cutoff(positions, cell, pbc, backend) -> float:
+    """1.2 times the median nearest-neighbor distance (from a search out to 4 A, then 8 A)."""
+    from ..data import Cell
+
+    c = Cell(np.asarray(cell, float), pbc=pbc)
+    frac = c.to_fractional(np.asarray(positions, float))
+    pos = (frac - np.floor(frac) * np.asarray(pbc, float)) @ c.matrix
+    be = get_backend(backend)
+    for reach in (4.0, 8.0, 16.0):
+        i, _, _, dist = find_pairs(pos, c, reach, be)
+        i, dist = np.asarray(be.to_numpy(i)), np.asarray(be.to_numpy(dist))
+        if len(i) and len(np.unique(i)) == len(pos):
+            nearest = np.full(len(pos), np.inf)
+            np.minimum.at(nearest, i, dist)
+            return 1.2 * float(np.median(nearest))
+    raise ValueError("LindemannIndex: no neighbors within 16 A; pass cutoff=")
 
 
 def _drop_short_visits(seq, frames: int):
