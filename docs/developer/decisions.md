@@ -1805,7 +1805,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   0.4 s the review saw was the interpreter lock held by the import thread); letting the import
   thread yield while the window is built (window 0.3 s sooner, 3D view 0.3 s later: not kept);
   importing numba lazily (left open, several modules use it at import).
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #217.
 
 ## Adding an entry
 
