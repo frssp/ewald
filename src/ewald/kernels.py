@@ -67,6 +67,52 @@ def rdf_from_pairs(dist, n: int, volume: float, cutoff: float, nbins: int, backe
     return table
 
 
+def first_shell(r, g, smooth: float = 0.1, reach: float = 0.25) -> tuple[int, int, float] | None:
+    """Bins of the first peak and the first minimum of a g(r) curve and the peak's height,
+    ``(peak, minimum, height)``, or None
+    when it has no clear first peak followed by a minimum below 60 % of it (a gas, or a cutoff that
+    ends inside the first shell). The curve is smoothed over ``smooth`` Angstrom (at least 3 bins)
+    to find them, so a fine histogram of one frame does not stop at a noise spike; the peak is the
+    first maximum of the smoothed curve within ``reach`` Angstrom on both sides that is above 30 % of
+    the highest one (not the highest: diamond's second shell is higher), the minimum the first such
+    minimum after it, and a minimum that is a flat zero between shells (a crystal) is the middle of
+    the gap. Position and height are those of the smoothed curve: the highest bin of one frame's
+    fine histogram is mostly noise."""
+    r, g = np.asarray(r, float), np.asarray(g, float)
+    if len(g) < 3 or not np.any(g > 0):
+        return None
+    dr = float(r[1] - r[0]) if len(r) > 1 else 1.0
+    w = max(3, int(round(smooth / dr)) | 1)
+    s = np.convolve(g, np.ones(w) / w, mode="same")
+    h = max(1, int(round(reach / dr)))
+    top = s.max()
+
+    def extreme(k, fn):
+        lo, hi = max(k - h, 0), min(k + h + 1, len(s))
+        return s[k] == fn(s[lo:hi])
+
+    ipk = next((k for k in range(1, len(s) - 1) if s[k] >= 0.3 * top and s[k] > s[k - 1] and extreme(k, np.max)), None)
+    if ipk is None:
+        return None
+    for k in range(ipk + 1, len(s) - 1):
+        if s[k] < 0.6 * s[ipk] and s[k] <= s[k - 1] and s[k] <= s[k + 1] and extreme(k, np.min):
+            end = k
+            while end + 1 < len(s) and s[end + 1] <= s[k] + 1e-9:
+                end += 1
+            return ipk, (k + end) // 2, float(s[ipk])
+    return None
+
+
+def shell_count(r, g, minimum: int, density: float) -> float:
+    """Neighbors closer than bin ``minimum`` from a g(r) curve: 4 pi rho times the integral of
+    g r^2 dr (each bin a shell), for a g(r) that has no pair list behind it (a time average)."""
+    r, g = np.asarray(r, float), np.asarray(g, float)
+    dr = float(r[1] - r[0]) if len(r) > 1 else 0.0
+    edges = np.concatenate([[max(r[0] - dr / 2, 0.0)], r + dr / 2])
+    shell = 4.0 / 3.0 * np.pi * (edges[1:] ** 3 - edges[:-1] ** 3)
+    return float(density * np.sum((g * shell)[:minimum]))
+
+
 def _bins(bins, kwargs, old: str = "nbins"):
     """``bins``, also accepted under its old name (``nbins``) in ``kwargs``; default 200."""
     if old in kwargs:

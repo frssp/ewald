@@ -702,7 +702,8 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
                                 "tracer diffusion", "einstein relation"),
     "VelocityAutocorrelation": ("vacf", "velocity correlation", "green kubo", "velocity auto correlation"),
     "TimeAveraging": ("time average", "time averaged", "average over frames", "average over trajectory",
-                      "average over time", "ensemble average", "trajectory average"),
+                      "average over time", "ensemble average", "trajectory average", "average structure",
+                      "averaged structure"),
     "TimeSeries": ("time evolution", "versus time", "vs time", "over time", "as a function of frame", "per frame value",
                    "evolution"),
     "GenerateTrajectoryLines": ("atom path", "trace", "trail", "track atoms", "diffusion path", "migration path",
@@ -844,7 +845,7 @@ GLOSSARY: dict[str, str] = {
     "속도자기상관": "velocity autocorrelation", "자기상관": "autocorrelation", "속도": "velocity",
     "이온전도도": "ionic conductivity", "전도도": "conductivity", "호핑": "hopping hop", "도약": "jump", "점프": "jump",
     "체류시간": "residence time", "점유": "occupancy", "자리": "site", "시계열": "time series", "시간평균": "time average",
-    "평균": "average", "동영상": "movie", "애니메이션": "animation", "활성화에너지": "activation energy", "에너지장벽": "energy barrier", "장벽": "barrier",
+    "프레임 평균": "average over frames", "평균 구조": "average structure", "평균": "average", "동영상": "movie", "애니메이션": "animation", "활성화에너지": "activation energy", "에너지장벽": "energy barrier", "장벽": "barrier",
     "아레니우스": "arrhenius", "포논": "phonon", "진동": "vibration", "반호브": "van hove", "비가우시안": "non-gaussian",
     "중간산란함수": "intermediate scattering function", "수렴": "convergence", "평형": "equilibration",
     "온도": "temperature", "에너지": "energy",
@@ -951,13 +952,41 @@ def reference_chunks(with_plugins: bool = False) -> list[tuple[str, str]]:
     return chunks
 
 
+INSTALLABLE = "Plugins you can install"
+
+
+def installable_chunks() -> list[tuple[str, str]]:
+    """One search piece per plugin of the last catalog read that is not installed here
+    (:func:`ewald.plugin_catalog.cached_catalog`; no network): what it provides and how to get it.
+    They are searched with the reference but never printed in it."""
+    from .. import plugin_catalog as pc
+
+    entries = [e for e in pc.cached_catalog() if e.catalog != "examples" and e.compatible]
+    if not entries:
+        return []
+    have = pc.installed()
+    out = []
+    for e in entries:
+        if pc.is_installed(e, have):
+            continue
+        how = f'`pip install "{e.source[4:]}"`' if e.is_pip else "Install in the Plugins side bar"
+        text = (f"Plugin {e.name!r} (not installed here; provides {', '.join(e.kinds) or 'extensions'}): "
+                f"{e.summary.rstrip('.')}. {e.description}".rstrip()
+                + f"\nNot available until the user installs it (Plugins side bar, or {how}); tell the user "
+                  "instead of writing its job by hand when it is what they need.")
+        out.append((INSTALLABLE, text))
+    return out
+
+
 def search_reference(query: str, limit: int = 6, with_plugins: bool = False) -> list[dict]:
     """The pieces of the reference that best match ``query`` (BM25 over words; an entry whose name
     or SYNONYMS contain a query word ranks first; GLOSSARY terms of the query, such as Korean ones,
-    are read as their English words): ``[{"section", "text", "score"}]``, best first."""
+    are read as their English words): ``[{"section", "text", "score"}]``, best first. With
+    ``with_plugins`` the installed plugins are searched too, and so are the plugins of the last
+    catalog read that are not installed (:func:`installable_chunks`, section :data:`INSTALLABLE`)."""
     import math
 
-    chunks = reference_chunks(with_plugins)
+    chunks = reference_chunks(with_plugins) + (installable_chunks() if with_plugins else [])
     docs = [_terms(text) for _, text in chunks]
     names = [_terms(m.group(1)) if (m := re.match(r"- `(\w+)", text)) else [] for _, text in chunks]
     want = list(dict.fromkeys(_terms(_expand(query))))

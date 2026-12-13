@@ -149,7 +149,14 @@ cell. `Replicate(n)` tiles the periodic cell. `WrapAtoms()` maps particles back 
 
 `CoordinationAnalysis(cutoff, bins, partial)` gives the coordination number of
 every particle and the radial distribution function as `tables["coordination-rdf"]`, with
-partial g(r) per type pair when `partial=True`. `ClusterAnalysis(cutoff, ...)` groups
+partial g(r) per type pair when `partial=True`. When the cutoff reaches past g(r)'s first minimum,
+the attributes `CoordinationAnalysis.first_peak` and `.first_peak_height` (position and height of
+the first peak), `.first_minimum` and `.first_shell` (the mean number of neighbors closer than the
+first minimum, counted from the distances) describe the first shell, per pair with `partial`
+(`.first_shell.Na-Cl`: Cl atoms around a Na atom); the `rdf(pipe)` table carries them too.
+These come from one frame; `TimeAveraging("table:coordination-rdf")` writes the same values of the
+averaged g(r) as `TimeAveraging.first_peak`, ..., `.first_shell` (integrated up to the minimum).
+`ClusterAnalysis(cutoff, ...)` groups
 particles connected by distances below the cutoff, with size, center of mass, gyration tensor
 and unwrapped coordinates as OVITO computes them. `CalculateDisplacements(reference_frame)`
 gives each particle's displacement from a reference frame, matched by id.
@@ -208,6 +215,8 @@ pipe.modifiers.append(ReduceProperty("Potential Energy", "sum"))
   bonds at each atom and of bond lengths, as `tables["bond-angle-distr"]` and
   `tables["bond-length-distr"]`, identical to OVITO's. `partition` splits them by particle type
   ("Si-O-Si", the middle type at the vertex), particle selection, bond type or bond selection.
+  The attributes `BondAngleDistribution.mean`, `.std` and `.count` give the mean angle and its
+  spread in degrees from the angles themselves (not the bins), per class when partitioned.
 - `FindRings(minimum_ring_size, maximum_ring_size)`: shortest-path ring statistics (Franzblau)
   of the bond network, for amorphous networks, glasses and zeolites:
   `tables["ring-size-histogram"]`, the atoms of every ring in `tables["6-rings"]` and so on,

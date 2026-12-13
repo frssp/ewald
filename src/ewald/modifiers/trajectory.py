@@ -433,6 +433,47 @@ class VelocityAutocorrelation(_TrajectoryModifier):
         return table, attrs
 
 
+def _first_shell_attributes(data, table):
+    """``TimeAveraging.first_*`` of an averaged g(r) table (the class docstring of TimeAveraging)."""
+    from .. import choices
+    from ..kernels import first_shell, shell_count
+
+    r = np.asarray(table["r"], float)
+    volume = data.cell.volume if data.cell.is_valid else 0.0
+    types = np.asarray(data.types) if data.count else np.array([])
+    found = False
+    for column, g in table.items():
+        if column != "g(r)" and not column.startswith("g(r) "):
+            continue
+        shell = first_shell(r, g)
+        if shell is None:
+            continue
+        found = True
+        peak, low, height = shell
+        pair = column[len("g(r) "):] if column != "g(r)" else ""
+        suffix = f".{pair}" if pair else ""
+        data.attributes[f"TimeAveraging.first_peak{suffix}"] = float(r[peak])
+        data.attributes[f"TimeAveraging.first_peak_height{suffix}"] = height
+        data.attributes[f"TimeAveraging.first_minimum{suffix}"] = float(r[low])
+        if volume <= 0:
+            continue
+        if not pair:
+            data.attributes["TimeAveraging.first_shell"] = shell_count(r, g, low + 1, (data.count - 1) / volume)
+            continue
+        a, sep, b = pair.partition("-")
+        if not sep or "-" in b:
+            continue
+        n_a, n_b = int((types == a).sum()), int((types == b).sum())
+        if n_a and n_b:
+            data.attributes[f"TimeAveraging.first_shell.{a}-{b}"] = shell_count(r, g, low + 1, (n_b - (a == b)) / volume)
+            if a != b:
+                data.attributes[f"TimeAveraging.first_shell.{b}-{a}"] = shell_count(r, g, low + 1, n_a / volume)
+    if found:
+        choices.note(data.attributes, "TimeAveraging",
+                     "first peak and minimum of the averaged g(r) smoothed over 0.1 A, first_shell integrates it to "
+                     "first_minimum")
+
+
 class TimeAveraging(_TrajectoryModifier):
     """Average upstream results over a frame range (OVITO's TimeAveragingModifier).
 
@@ -440,6 +481,12 @@ class TimeAveraging(_TrajectoryModifier):
     after CoordinationAnalysis gives the time-averaged g(r)) writes ``tables['<name>[average]']``;
     ``'attribute:<name>'`` writes the attribute ``'<name> (Average)'``; ``'property:<name>'``
     writes the per-particle property ``'<name> (Average)'`` (particles matched by identifier).
+    An averaged g(r) also writes ``.first_peak``/``.first_shell``.
+
+    Those (``TimeAveraging.first_peak``, ``.first_peak_height``, ``.first_minimum`` and
+    ``.first_shell``, for a table with ``r`` and ``g(r)`` columns) are found as for :class:`CoordinationAnalysis` (whose values come from one frame each),
+    per pair (``.first_shell.A-B``: B atoms around an A atom) for partial columns; ``first_shell``
+    integrates the averaged g(r) up to the minimum with the current frame's density.
     """
 
     def __init__(self, operate_on="table:coordination-rdf", start: int = 0, stop: int | None = None,
@@ -475,6 +522,8 @@ class TimeAveraging(_TrajectoryModifier):
                     data.tables[new] = dict(value)
                 for (table, col), unit in [(k, u) for k, u in data.units.items() if isinstance(k, tuple) and k[0] == name]:
                     data.units[(new, col)] = unit
+                if "r" in value and "g(r)" in value:
+                    _first_shell_attributes(data, value)
             elif kind == "attribute":
                 data.attributes[f"{name} (Average)"] = value
                 if name in data.units:

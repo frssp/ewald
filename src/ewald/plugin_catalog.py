@@ -300,7 +300,60 @@ def catalog(urls=(), timeout: float = 10.0) -> tuple[list[Entry], dict]:
                 entries.append(e)
         except Exception as exc:
             errors[url] = f"{type(exc).__name__}: {exc}"
+    read = [e for e in entries if e.catalog != "examples"]
+    if read:
+        try:
+            save_cache(read)
+        except OSError:     # a read-only config folder: Ask AI only misses the plugins it could suggest
+            pass
     return entries, errors
+
+
+# ---------------------------------------------------------------- the last catalog read, for Ask AI
+CACHE_NAME = "plugin-catalog-cache.json"
+
+
+def cache_path() -> Path:
+    """Where the entries of the last catalog read are kept: ``<config dir>/plugin-catalog-cache.json``."""
+    from .settings import config_dir
+
+    return Path(config_dir()) / CACHE_NAME
+
+
+def save_cache(entries) -> Path:
+    """Keep ``entries`` (read from indexes) for :func:`cached_catalog`; replaces the last ones."""
+    import dataclasses
+    import time
+
+    path = cache_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"format": 1, "time": time.time(), "plugins": [dataclasses.asdict(e) for e in entries]}
+    return fileops.write_text(path, json.dumps(data, ensure_ascii=False, indent=1))
+
+
+def cached_catalog(max_age: float | None = None) -> list[Entry]:
+    """The entries of the last catalog read (the Plugins side bar reads one each time it is shown),
+    without going to the network: ``[]`` when there is none, it cannot be read or it is older than
+    ``max_age`` seconds. Ask AI's ``search_api`` offers the plugins that are not installed from it."""
+    import time
+
+    try:
+        data = json.loads(cache_path().read_text(encoding="utf-8"))
+        if max_age is not None and time.time() - float(data.get("time", 0)) > max_age:
+            return []
+        return [Entry(**{k: v for k, v in raw.items() if k in Entry.__dataclass_fields__})
+                for raw in data.get("plugins", [])]
+    except (OSError, ValueError, TypeError, AttributeError):
+        return []
+
+
+def refresh_cache(urls=None, max_age: float = 86400.0, timeout: float = 5.0) -> bool:
+    """Read the catalogs (``urls``, default :func:`catalog_urls`) when the cached read is older than
+    ``max_age`` seconds; whether a new read was kept. Network: call it off the GUI thread."""
+    if cached_catalog(max_age):
+        return False
+    entries, _ = catalog(catalog_urls() if urls is None else urls, timeout=timeout)
+    return any(e.catalog != "examples" for e in entries)
 
 
 def source_name(source: str) -> str:

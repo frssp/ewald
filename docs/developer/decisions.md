@@ -1742,6 +1742,22 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** only the vibrational DOS; neither for now (left in docs/todo.md).
 - **Landed:** public PR #210.
 
+### D132. Ask AI uses the steps it finds: their numbers, uninstalled plugins and a list of missing steps (2026-12-13)
+
+- **Decision:** asked whether the AI does not know EWALD's syntax, the owner told the thread to
+  start the capability lookup tool the design of D84 proposed ("그래 시작해"). That tool was
+  already there (`search_api` and the matching steps in each question, D84), so the thread
+  checked what it still missed: across the 183 `search_api` queries of all saved runs the search
+  found the right step nearly every time, and the code models still wrote by hand computed a
+  number the step did not give. So `CoordinationAnalysis` writes g(r)'s first peak, first minimum
+  and first-shell count, `BondAngleDistribution` the mean and spread of the angles; `search_api`
+  also names plugins of the catalog that are not installed; `report_missing_step` keeps a local
+  list of computations ewald has no step for; `ewald eval` counts calls of ewald's steps. The
+  A/B with Sonnet 5.5 is in docs/developer/ai-eval.md.
+- **Considered:** a separate `find_capability` tool next to `search_api` (it would search the
+  same index); only adding more steps.
+- **Landed:** public PR #211.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

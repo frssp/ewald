@@ -149,7 +149,7 @@ CELL_WRITERS = frozenset({"load_structure", "open_workflow", "add_modifier", "re
 #: coding agent, computing and changing results by writing and running cells, so the tools that
 #: compute or write fixed cells are left out (still callable, e.g. by plugin tools). Plugin tools stay.
 CODING_TOOLS = frozenset({"list_cells", "read_cell", "insert_cell", "edit_cell", "run_cell", "delete_cell",
-                          "move_cell", "search_api", "python_api", "render_image", "get_view",
+                          "move_cell", "search_api", "report_missing_step", "python_api", "render_image", "get_view",
                           "describe_trajectory", "describe_selection", "check_run"})
 
 #: Modifiers that run code or take Python objects: only PythonScript, and only with allow_code.
@@ -212,6 +212,7 @@ class Toolset:
         self.notebook_access = None
         #: Which local folders and SSH hosts the read tools may open (:mod:`ewald.llm.access`).
         self.read_access = ReadAccess()
+        self.missing_steps: list[dict] = []   # report_missing_step entries of this session
         self._register()
         self.attach_notebook(notebook if notebook is not None else session_notebook(pipeline))
 

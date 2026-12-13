@@ -97,7 +97,9 @@ class BondAngleDistribution(Modifier):
     ``partition``: "off", "particle_type" (one column per type triplet "A-B-C", B the vertex),
     "particle_selection", "bond_type" (one column per bond-type pair) or "bond_selection".
     Writes ``tables['bond-angle-distr']`` with 'Angle' (or 'Cosine') and 'Count' or
-    'Count <class>' columns.
+    'Count <class>' columns, and the attributes ``BondAngleDistribution.mean`` and ``.std``
+    (degrees, from the angles themselves, not the bins) and ``.count`` (number of angles), per
+    class as ``.mean.<class>`` and ``.std.<class>`` when partitioned.
     """
 
     def __init__(self, bins: int = 180, cosine_mode: bool = False, partition: str = "off"):
@@ -109,6 +111,8 @@ class BondAngleDistribution(Modifier):
         bonds = _require_bonds(data, "BondAngleDistribution")
         nbins = max(1, int(self.bins))
         vertex, other, bond, a, b, cos = bond_angles(data, bonds)
+        degrees = np.degrees(np.arccos(cos))
+        self._stats(data.attributes, "", degrees)
         if self.cosine_mode:
             idx = ((cos + 1.0) * (nbins / 2.0)).astype(np.int64)
             x = -1.0 + (np.arange(nbins) + 0.5) * (2.0 / nbins)
@@ -135,9 +139,19 @@ class BondAngleDistribution(Modifier):
                 key = _pair_ids(cls[bond[a]], cls[bond[b]], nc)
                 labels = _pair_names(names)
             hist = np.bincount(key * nbins + idx, minlength=len(labels) * nbins).reshape(len(labels), nbins)
-            for label, h in zip(labels, hist):
+            for k, (label, h) in enumerate(zip(labels, hist)):
                 table[f"Count {label}"] = h.astype(np.int64)
+                self._stats(data.attributes, f".{label}", degrees[key == k])
         data.tables["bond-angle-distr"] = table
+
+    @staticmethod
+    def _stats(attributes, suffix, degrees):
+        """Mean and standard deviation of the angles (degrees); the count only for all of them."""
+        if not suffix:
+            attributes["BondAngleDistribution.count"] = int(len(degrees))
+        if len(degrees):
+            attributes[f"BondAngleDistribution.mean{suffix}"] = float(degrees.mean())
+            attributes[f"BondAngleDistribution.std{suffix}"] = float(degrees.std())
 
 
 class BondLengthDistribution(Modifier):

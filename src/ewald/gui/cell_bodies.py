@@ -528,6 +528,22 @@ class ChipRow(QtWidgets.QWidget):
             self._flow.addWidget(chip)
         self.updateGeometry()
 
+    def _fit(self):
+        """As tall as the wrapped rows (a step that writes many names wraps to a second row)."""
+        h = self._flow.heightForWidth(self.width())
+        if h > 0 and h != self.minimumHeight():
+            self.setMinimumHeight(h)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+    def event(self, event):
+        done = super().event(event)
+        if event.type() == QtCore.QEvent.LayoutRequest:
+            self._fit()
+        return done
+
     def texts(self) -> list:
         return list(self._texts)
 

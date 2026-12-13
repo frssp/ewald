@@ -214,6 +214,18 @@ class _Worker(QtCore.QThread):
             self.failed.emit(f"{type(exc).__name__}: {exc}")
 
 
+def _refresh_catalog():
+    """Read the plugin catalogs once a day before a question (off the GUI thread), so Ask AI's
+    search_api can name plugins that are not installed (:func:`ewald.plugin_catalog.cached_catalog`)."""
+    try:
+        from .. import plugin_catalog, settings
+
+        plugin_catalog.refresh_cache(plugin_catalog.catalog_urls(settings.load()["python.plugin_catalogs"]),
+                                     timeout=3.0)
+    except Exception:   # offline, a broken index or settings file: search_api just names fewer plugins
+        pass
+
+
 _STOPPED: set = set()   # stopped chat workers still waiting for their last request
 
 
@@ -1207,6 +1219,8 @@ class AskPanel(QtWidgets.QWidget):
                 agent.toolset.frame = frame
             agent.toolset.selection = None
             job = lambda: _call(agent.ask, prompt, cancel=worker.cancel)  # noqa: E731
+        first = job
+        job = lambda: (_refresh_catalog(), first())[1]  # noqa: E731
         conv.tools_used = []
         if hasattr(conv.access, "begin"):
             conv.access.begin()   # a Stop of the last answer no longer applies
