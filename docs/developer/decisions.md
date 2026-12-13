@@ -1773,7 +1773,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Considered:** C (a one-line-per-step catalog in the prompt; needs its own A/B), D (declared
   outputs for about 100 steps), embedding search (a new dependency, and neither cause is a
   ranking problem). Left in docs/todo.md.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #212.
 
 ## Adding an entry
 
