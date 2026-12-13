@@ -101,7 +101,7 @@ draws dashed lines at x values (a number, a list or `{label: x}`).
 A number from an analysis rests on choices, and some of them a step makes by itself: the window
 an MSD is fitted over, where a verb's time per frame came from, where SiteHopping's sites are and
 what counts as a hop, the charges IonicConductivity guessed, which S(q) method `"auto"` ran, the
-level an isosurface picked. The step says them in the text attribute `"<Step>.choices"`, and a
+level an isosurface picked, the neighbor cutoff and blocks of LindemannIndex. The step says them in the text attribute `"<Step>.choices"`, and a
 verb's table lists them as `table.choices`:
 
 ```python
