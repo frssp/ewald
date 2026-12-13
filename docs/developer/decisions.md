@@ -1807,6 +1807,23 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   importing numba lazily (left open, several modules use it at import).
 - **Landed:** public PR #217.
 
+### D136. EWALD updates itself from the GitHub repository (2026-12-13)
+
+- **Decision:** the owner asked for an update menu in the GUI that updates from the GitHub
+  repository ("Gui app에 update메뉴를 넣고 깃헙레포 기준으로 업데이트 가능?"). Help › Check for
+  updates and `ewald update` compare the install with GitHub and update it the way it was
+  installed: a git checkout fast-forwards main (and reinstalls only when the C++ part or the
+  metadata changed), a pip install gets a release wheel or a wheel built from the source
+  archive, the Windows installer runs the next release's setup.exe. Files are replaced only
+  after EWALD has exited, by a helper that then starts EWALD again, because Windows keeps a
+  running program's files locked.
+- **Considered:** releases only (there is one release, 0.2.0, and the owner works from main, so
+  "auto" follows main for checkouts and installs from main and releases for wheels and the app;
+  `general.update_channel` switches); running pip inside the open window (fails on Windows on
+  `ewald.exe` and the loaded extension); checking at every start (off by default, opt-in daily
+  check, so EWALD never goes online by itself).
+- **Landed:** public PR #218.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
