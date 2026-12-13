@@ -201,7 +201,8 @@ def test_an_entrys_own_words_still_rank_it_first(query, entry):
 def entries() -> set[str]:
     recipes = {title for title, _, _ in reference.RECIPES}
     functions = {name for _, names in reference.FUNCTIONS for name in names}
-    return (set(modifiers.__all__) - {"Modifier", "PythonModifier"}) | functions | recipes
+    helpers = {spelling for spelling, _ in reference.HELPERS}
+    return (set(modifiers.__all__) - {"Modifier", "PythonModifier"}) | functions | recipes | helpers
 
 
 def test_every_synonym_key_is_an_entry_of_the_reference():

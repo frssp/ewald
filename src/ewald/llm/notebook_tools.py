@@ -368,6 +368,19 @@ def register(ts, access: NotebookAccess):
     again_arg = {"type": "boolean", "description": "true: add it although a cell already does the same "
                                                    "(only when the user wants both)"}
 
+    def hinted(result, source: str):
+        """``result`` of a cell write with the reinvention hints for ``source`` under 'hints'
+        (:mod:`ewald.llm.reinvent`: what ewald already has for code the cell writes by hand; each
+        kind once per conversation)."""
+        from .reinvent import hints
+
+        found = hints(source, ts.hints_given) if source else []
+        if found:
+            content = result.content if isinstance(result, ToolResult) else result
+            if isinstance(content, dict):
+                content["hints"] = found
+        return result
+
     def need() -> Notebook:
         nb = access.notebook()
         if nb is None:
@@ -453,7 +466,7 @@ def register(ts, access: NotebookAccess):
             access.changed(nb, "AI: insert cell", cell)
             return {"inserted": cell_summary(nb, at), "cells": len(nb.cells)}, nb, cell
 
-        return then_run(*access.call(op), run)
+        return hinted(then_run(*access.call(op), run), source if kind == "code" else "")
 
     @T("edit_cell",
        "Change a notebook cell. Either replace its whole 'source', or replace 'old_text' (which must occur "
@@ -497,9 +510,11 @@ def register(ts, access: NotebookAccess):
             out = {"edited": cell_summary(nb, k)}
             if removed:
                 out["note"] = "the steps this cell added are out of the pipeline until the cell runs again"
+            written.append(new if c.kind == "code" else "")
             return out, nb, c
 
-        return then_run(*access.call(op), run)
+        written: list[str] = []
+        return hinted(then_run(*access.call(op), run), written[-1] if written else "")
 
     def located(index, id):
         nb = need()

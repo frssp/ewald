@@ -476,6 +476,17 @@ show({"x (A)": (xe[1:] + xe[:-1]) / 2, "y (A)": (ye[1:] + ye[:-1]) / 2, "atoms":
 - `fade(data, where, transparency: float = 0.7) -> None`: Make the particles `where` is true see-through (0 opaque, 1 hidden).
 - `resize(data, where, factor: float) -> None`: Scale the radius of the particles `where` is true by `factor`.
 
+## Frame helpers
+
+`data = pipe.compute(i)` (and `data` inside a Python step) has these, so a cell needs no hand-written periodic-image, neighbor-search or composition code:
+
+- `data.cell.minimum_image(vectors: np.ndarray) -> np.ndarray`: Displacement vectors (..., 3) wrapped to their nearest periodic image; unchanged without a valid cell or periodic directions.
+- `data.distances(i, j) -> np.ndarray`: Distances between particles `i` and `j` (indices or index arrays, broadcast against each other) in Angstrom, along the shortest periodic image (minimum image convention): `data.distances(0, 5)`, `data.distances(i[:, None], j[None, :])` for a matrix. The vectors themselves: `data.cell.minimum_image(data.positions[j] - data.positions[i])`.
+- `data.neighbors(cutoff: float, of=None, to=None)`: Neighbor pairs within `cutoff` (Angstrom) under the periodic boundary conditions: `i, j, delta, dist = data.neighbors(3.0)` with `delta = r_j - r_i` of the image found, sorted by `i` then distance, each pair listed from both of its atoms. `of` and `to` restrict the center atoms `i` and their neighbors `j`: a type name or names, a boolean mask or indices (`data.neighbors(2.6, of="P", to="S")`: the S atoms around each P; `np.bincount(i, minlength=data.count)` counts them). This is the cell-list search the steps use; a cutoff beyond half the cell lists a pair once per periodic image.
+- `data.type_counts`: How many particles each type has, `{"Li": 24, "P": 4, ...}`, in order of first appearance.
+- `data.density`: Mass density in g/cm^3 from the element masses and the cell volume; None without a cell or when a type is no element (LAMMPS numeric types: pass `type_map` to `load`). The number density is `data.count / data.cell.volume` (atoms per A^3).
+- `data.summary(max_values: int = 6) -> str`: Human- (and LLM-) readable overview: cell, every property with dtype, shape and range (or most common values), attributes and tables. Cheap; print it before writing code against an unfamiliar frame.
+
 ## Modifiers
 
 `from ewald.modifiers import *` (new notebooks do it); OVITO names (`XxxModifier`) resolve too. Add one with `pipe.add(Name(...))` in its own cell.

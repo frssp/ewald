@@ -1758,6 +1758,23 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   same index); only adding more steps.
 - **Landed:** public PR #211.
 
+### D133. Frame helpers in the search, a "no match" answer and hints on cells that rewrite ewald (2026-12-13)
+
+- **Decision:** the owner asked for a second, independent review of how Ask AI finds steps
+  ("그 부분 부터 fable로 다시 리뷰해봐"). It read 95 saved runs and agreed with D132 that steps
+  are found (87% of 164 searches led to an entry the notebook used), and named two causes of
+  hand-written code that more step outputs do not remove: the search index held steps only (a
+  minimum-image fold in about half of the long notebooks although `Cell.minimum_image` exists;
+  frame loops instead of `TimeSeries`), and models search once, at the start, while the
+  hand-written code appears later in sub-problems. Of the five options offered (A index and
+  signals, B hints when a cell is written, C a catalog in the system prompt instead of
+  retrieval, D declared outputs per step, E metrics) the thread recommended A and B first and
+  the owner took them: "진행하고 테스트까지".
+- **Considered:** C (a one-line-per-step catalog in the prompt; needs its own A/B), D (declared
+  outputs for about 100 steps), embedding search (a new dependency, and neither cause is a
+  ranking problem). Left in docs/todo.md.
+- **Landed:** public PR #PRNUM.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

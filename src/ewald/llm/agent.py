@@ -64,7 +64,9 @@ differences from OVITO). ewald reads like OVITO but particle types are names, no
 _REST = """\
 Computations over frames or atoms belong in steps: before you write one, call search_api with what \
 it computes and use the step it finds (a step's attributes and tables often hold the number already: \
-peaks, means, fitted values); when it finds none, call report_missing_step once and write a Python step (a cell headed \
+peaks, means, fitted values); search again for each sub-problem that comes up while you write (a frame \
+has helpers: data.neighbors, data.distances, data.cell.minimum_image, data.type_counts); when it finds none, \
+call report_missing_step once and write a Python step (a cell headed \
 '# %% name [each frame]' or '[all frames]') that stores its result in data.tables[...] or a particle \
 property, and plot it with show(pipe, table=...). Plain code cells are for one-off reading and \
 printing. Draw figures with ewald: show(pipe, table=...), the tables the verbs return (rdf, msd, \
@@ -112,8 +114,10 @@ _NO_REFERENCE = (
      "whole reference when you need the general rules (data model, expressions, differences from "
      "OVITO). ", ""),
     ("call search_api with what it computes and use the step it finds (a step's attributes and tables often hold "
-     "the number already: peaks, means, fitted values); when it finds none, call report_missing_step once and "
-     "write", "use a step of ewald that computes it; otherwise write"),
+     "the number already: peaks, means, fitted values); search again for each sub-problem that comes up while "
+     "you write (a frame has helpers: data.neighbors, data.distances, data.cell.minimum_image, "
+     "data.type_counts); when it finds none, call report_missing_step once and write",
+     "use a step of ewald that computes it; otherwise write"),
 )
 
 
@@ -280,3 +284,4 @@ class Agent:
 
     def reset(self):
         self.chat.reset()
+        self.toolset.hints_given.clear()   # a new conversation hears each reinvention hint again

@@ -213,6 +213,8 @@ class Toolset:
         #: Which local folders and SSH hosts the read tools may open (:mod:`ewald.llm.access`).
         self.read_access = ReadAccess()
         self.missing_steps: list[dict] = []   # report_missing_step entries of this session
+        self.weak_searches: list[str] = []    # search_api queries no entry matched well
+        self.hints_given: set[str] = set()    # reinvention hints already sent (llm/reinvent.py), once each
         self._register()
         self.attach_notebook(notebook if notebook is not None else session_notebook(pipeline))
 

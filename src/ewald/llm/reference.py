@@ -605,10 +605,49 @@ def plugin_reference() -> str:
     return "\n".join(lines).rstrip("\n") + "\n" if lines else ""
 
 
+#: Heading of :func:`helper_reference` (its entries are named by their last part in the search).
+HELPERS_SECTION = "Frame helpers"
+
+#: Methods and properties of a frame that models rewrote by hand in 2026-12 transcripts (minimum
+#: image, neighbor search, composition, density): ``(how a cell spells it, where it lives)``.
+#: :data:`SYNONYMS` names them by the spelling; ``llm/reinvent.py`` points to them.
+HELPERS = [
+    ("data.cell.minimum_image", ("ewald.data", "Cell", "minimum_image")),
+    ("data.distances", ("ewald.data", "DataCollection", "distances")),
+    ("data.neighbors", ("ewald.data", "DataCollection", "neighbors")),
+    ("data.type_counts", ("ewald.data", "DataCollection", "type_counts")),
+    ("data.density", ("ewald.data", "DataCollection", "density")),
+    ("data.summary", ("ewald.data", "DataCollection", "summary")),
+]
+
+
+def _helper(where):
+    import importlib
+
+    module, cls, name = where
+    return inspect.getattr_static(getattr(importlib.import_module(module), cls), name)
+
+
+def helper_reference() -> str:
+    """The frame helpers (:data:`HELPERS`) with signatures and whole docstrings, read from the code."""
+    lines = [f"## {HELPERS_SECTION}", "",
+             "`data = pipe.compute(i)` (and `data` inside a Python step) has these, so a cell needs no "
+             "hand-written periodic-image, neighbor-search or composition code:", ""]
+    for spelling, where in HELPERS:
+        obj = _helper(where)
+        if isinstance(obj, property):
+            lines.append(f"- `{spelling}`: " + " ".join(_plain(inspect.cleandoc(obj.fget.__doc__)).split()))
+        else:
+            sig = re.sub(r"^\(self(, )?", "(", _signature(obj))
+            lines.append(f"- `{spelling}{sig}`: " + " ".join(_plain(inspect.cleandoc(obj.__doc__)).split()))
+    lines.append("")
+    return "\n".join(lines)
+
+
 def api_reference(with_plugins: bool = False) -> str:
-    """The full reference: guide, recipes, function signatures, the live modifier list (+ installed
-    modifier plugins)."""
-    text = "\n".join([GUIDE, recipes_reference(), function_reference(), modifier_reference()])
+    """The full reference: guide, recipes, function signatures, frame helpers, the live modifier
+    list (+ installed modifier plugins)."""
+    text = "\n".join([GUIDE, recipes_reference(), function_reference(), helper_reference(), modifier_reference()])
     plugins_text = plugin_reference() if with_plugins else ""
     return text + ("\n" + plugins_text if plugins_text else "")
 
@@ -705,7 +744,9 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
                       "average over time", "ensemble average", "trajectory average", "average structure",
                       "averaged structure"),
     "TimeSeries": ("time evolution", "versus time", "vs time", "over time", "as a function of frame", "per frame value",
-                   "evolution"),
+                   "evolution", "per frame", "every frame", "each frame", "frame by frame", "versus frame",
+                   "as a function of time", "function of temperature", "versus temperature", "attribute series",
+                   "counts per frame", "fraction per frame"),
     "GenerateTrajectoryLines": ("atom path", "trace", "trail", "track atoms", "diffusion path", "migration path",
                                 "draw trajectory"),
     "NebEnergyProfile": ("nudged elastic band", "migration barrier", "energy barrier", "activation barrier",
@@ -767,7 +808,8 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
     "check_run": ("convergence", "converged", "equilibration", "equilibrated", "sanity check", "health check",
                   "validate run", "diagnose", "warnings", "run finished", "energy drift"),
     "load_runs": ("multiple runs", "many runs", "several trajectories", "batch", "series of runs",
-                  "temperature series", "compare runs", "parameter sweep"),
+                  "temperature series", "compare runs", "parameter sweep", "several runs", "per run", "each run",
+                  "every run", "all runs", "run average", "runs in a folder", "error bars over runs"),
     "arrhenius": ("arrhenius plot", "temperature dependence", "activation barrier", "prefactor"),
     "sensitivity": ("parameter scan", "parameter sweep", "vary parameter", "parameter dependence", "cutoff dependence",
                     "robustness", "convergence test"),
@@ -805,12 +847,29 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
                                                                   "same atoms over time", "fixed selection",
                                                                   "persistent selection"),
 }
+# --- frame helpers, by how a cell spells them (HELPERS)
+SYNONYMS.update({
+    "data.cell.minimum_image": ("minimum image", "nearest image", "periodic vector",
+                                "wrap vector", "pbc vector", "shortest vector", "periodic displacement"),
+    "data.distances": ("distance between atoms", "interatomic distance", "pair distance", "distance between two atoms",
+                       "periodic distance", "pbc distance", "minimum image distance", "distance matrix",
+                       "distance over time"),
+    "data.neighbors": ("neighbor list", "neighbors of an atom", "neighbors within cutoff", "nearest atoms around",
+                       "atoms around", "atoms within", "neighbor search", "kd tree", "pairs within cutoff",
+                       "nearest neighbors of", "neighbor indices"),
+    "data.type_counts": ("composition", "number of atoms of each type", "how many atoms", "atoms per type",
+                         "atoms per element", "count atoms", "stoichiometry", "formula"),
+    "data.density": ("mass density", "density g/cm3", "density of the system", "number density", "system density"),
+    "data.summary": ("what properties", "list properties", "list attributes", "list tables", "inspect frame",
+                     "available properties", "what is in the frame"),
+})
 # a verb adds its modifier, so the same words find both
-SYNONYMS.update({verb: SYNONYMS[step] for verb, step in (
-    ("rdf", "CoordinationAnalysis"), ("msd", "MeanSquaredDisplacement"), ("vacf", "VelocityAutocorrelation"),
-    ("sq", "StructureFactor"), ("xrd", "PowderDiffraction"), ("bond_angles", "BondAngleDistribution"),
-    ("cna", "CommonNeighborAnalysis"), ("ptm", "PolyhedralTemplateMatching"), ("voronoi", "VoronoiAnalysis"),
-    ("clusters", "ClusterAnalysis"))})
+#: The step each notebook verb adds.
+VERB_STEPS = {"rdf": "CoordinationAnalysis", "msd": "MeanSquaredDisplacement", "vacf": "VelocityAutocorrelation",
+              "sq": "StructureFactor", "xrd": "PowderDiffraction", "bond_angles": "BondAngleDistribution",
+              "cna": "CommonNeighborAnalysis", "ptm": "PolyhedralTemplateMatching", "voronoi": "VoronoiAnalysis",
+              "clusters": "ClusterAnalysis"}
+SYNONYMS.update({verb: SYNONYMS[step] for verb, step in VERB_STEPS.items()})
 
 #: Query words the tokenizer cannot read, with the reference's English words for them: Korean terms
 #: (the owner and many users write Korean, and models pass their words through), notation
@@ -845,6 +904,10 @@ GLOSSARY: dict[str, str] = {
     "속도자기상관": "velocity autocorrelation", "자기상관": "autocorrelation", "속도": "velocity",
     "이온전도도": "ionic conductivity", "전도도": "conductivity", "호핑": "hopping hop", "도약": "jump", "점프": "jump",
     "체류시간": "residence time", "점유": "occupancy", "자리": "site", "시계열": "time series", "시간평균": "time average",
+    "프레임별": "per frame", "프레임마다": "per frame", "프레임에 따른": "per frame", "시간에 따른": "versus time",
+    "시간에 따라": "versus time", "시간 변화": "versus time", "온도에 따른": "versus temperature",
+    "온도에 따라": "versus temperature", "거리": "distance", "녹는점": "melting", "녹는 온도": "melting",
+    "용융": "melting", "조성": "composition", "원자 수": "number of atoms", "런마다": "per run", "런별": "per run",
     "프레임 평균": "average over frames", "평균 구조": "average structure", "평균": "average", "동영상": "movie", "애니메이션": "animation", "활성화에너지": "activation energy", "에너지장벽": "energy barrier", "장벽": "barrier",
     "아레니우스": "arrhenius", "포논": "phonon", "진동": "vibration", "반호브": "van hove", "비가우시안": "non-gaussian",
     "중간산란함수": "intermediate scattering function", "수렴": "convergence", "평형": "equilibration",
@@ -911,7 +974,7 @@ def _terms(text: str) -> list[str]:
 def _entry(text: str) -> str:
     """The name a piece of the reference has in SYNONYMS: the modifier or function of an entry
     line, the title of a recipe, '' for other text."""
-    m = re.match(r"- `(\w+)\(", text)
+    m = re.match(r"- `(\w+)\(", text) or re.match(r"- `(data\.[\w.]+)[(`]", text)   # a step or function, a frame helper
     if m:
         return m.group(1)
     title, cells, _ = text.partition(":\n```")
@@ -988,7 +1051,8 @@ def search_reference(query: str, limit: int = 6, with_plugins: bool = False) -> 
 
     chunks = reference_chunks(with_plugins) + (installable_chunks() if with_plugins else [])
     docs = [_terms(text) for _, text in chunks]
-    names = [_terms(m.group(1)) if (m := re.match(r"- `(\w+)", text)) else [] for _, text in chunks]
+    names = [_terms(_entry(text).rpartition(".")[2] if section == HELPERS_SECTION else m.group(1))
+             if (m := re.match(r"- `(\w+)", text)) else [] for section, text in chunks]
     want = list(dict.fromkeys(_terms(_expand(query))))
     if not want or not docs:
         return []

@@ -10,6 +10,22 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Frame helpers for what cells kept writing by hand (D133): `data.distances(i, j)` (minimum-image
+  distances), `data.neighbors(cutoff, of=, to=)` (pairs within a cutoff under periodic boundaries,
+  by type name, mask or indices), `data.type_counts` and `data.density` (g/cm^3). With
+  `data.cell.minimum_image` and `data.summary` they have their own section in the API reference
+  (`llms.txt`, "Frame helpers") and are found by `search_api`.
+- Ask AI reuses them (D133): a cell the AI writes that folds vectors to the nearest image, runs its
+  own neighbor search, loops over frames for one attribute, reads a peak off g(r), computes bond
+  angle statistics from the histogram, draws with matplotlib, loads runs in a loop or counts types
+  gets a hint with the result of `insert_cell`/`edit_cell` naming what ewald has (once per kind in
+  a conversation; `ewald/llm/reinvent.py`); `search_api` says when no entry matches a query well
+  instead of returning chance matches without comment; a question with several parts carries the
+  best step of each part, not only of the one whose words weigh most (up to 8 lines); `TimeSeries`
+  and `load_runs` are found by "per frame" and "per run" wordings; `python_api` no longer asks to
+  be read before every cell. `ewald eval` reports `reinvented` (cells left that rewrite a helper or
+  a step output), each task's weak searches and the hints its cells drew.
+
 - Ask AI finds and uses ewald's steps more (D132): `CoordinationAnalysis` (and the `rdf` table)
   writes g(r)'s first shell as attributes (`.first_peak`, `.first_peak_height`, `.first_minimum`,
   `.first_shell`, per type pair with `partial`), and `TimeAveraging` the same of an averaged g(r); `BondAngleDistribution` writes the mean, spread and

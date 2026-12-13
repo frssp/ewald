@@ -582,11 +582,22 @@ def ewald_steps(nb) -> int:
     return n
 
 
+def reinvented_cells(nb) -> int:
+    """How many code cells of ``nb`` rewrite something ewald has (:func:`ewald.llm.reinvent.found`:
+    a minimum-image fold, a neighbor search, an attribute collected frame by frame, a peak read
+    off g(r), ...; matplotlib figures are counted by :func:`own_plot_cells`). Unlike the code line
+    count it leaves out analyses ewald has no step for."""
+    from .reinvent import found
+
+    return sum(1 for c in nb.cells if c.kind == "code"
+               and any(kind not in ("own-plot", "probing") for kind, _ in found(c.source)))
+
+
 #: The code analysers every task reports (``TaskResult.code_report``), as ALCHEMI's skill eval
 #: reports its machine checks on every trial: how often a model falls back to habits ewald has a
 #: better way for. A task fails on them only where its checks say so.
 CODE_ANALYSERS = {"own_plots": own_plot_cells, "frame_loops": frame_compute_loops, "in_place": in_place_writes,
-                  "ewald_steps": ewald_steps}
+                  "ewald_steps": ewald_steps, "reinvented": reinvented_cells}
 
 
 def code_report(nb) -> dict:
@@ -795,6 +806,8 @@ class TaskResult:
     tools: list = field(default_factory=list)      # tool names in call order
     tool_error_messages: list = field(default_factory=list)   # [tool, start of its error], what to fix
     missing_steps: list = field(default_factory=list)   # goals the model reported with report_missing_step
+    weak_searches: list = field(default_factory=list)   # search_api queries that no entry matched well
+    hints: list = field(default_factory=list)           # kinds of reinvention hints its cells drew (llm/reinvent.py)
     requests: int = 0
     tokens: dict = field(default_factory=dict)     # input, output, cache_read, cache_write
     cost: float | None = None
@@ -1070,6 +1083,8 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
         result.code_lines = code_lines(ts.notebook) if ts.notebook is not None else 0
         result.code_report = code_report(ts.notebook) if ts.notebook is not None else {}
         result.missing_steps = [e["goal"] for e in ts.missing_steps]
+        result.weak_searches = list(ts.weak_searches)
+        result.hints = sorted(ts.hints_given)
 
         state = [c for c in task.checks if c.state]
         if task.reproducible and state and ts.notebook is not None:
@@ -1377,5 +1392,6 @@ def compare(a: dict, b: dict) -> str:
 __all__ = ["ANSWER_HINT", "CODE_ANALYSERS", "EXAMPLE_PLUGINS", "PRICES", "REFERENCE_TOOLS", "Any", "CellNumber", "Cells", "Check", "Data", "File",
            "Matches", "Number", "Outcome", "SolutionClient", "Step", "Task", "TaskResult", "UsageMeter", "UsedTool",
            "View", "along", "answer_values", "code_lines", "code_report", "frame_compute_loops", "in_place_writes",
+           "reinvented_cells",
            "own_plot_cells", "compare", "cost", "error_cells", "format_result", "format_summary",
            "load", "reproduce", "run", "run_task", "same_color", "save", "select", "step_cells", "summarize"]
