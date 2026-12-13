@@ -12,7 +12,8 @@ from itertools import chain
 import numpy as np
 
 from ..kernels import (_per_type, autocorrelation_fft, average_tables, collect_trajectory, diffusion_fit,
-                       finite_difference_velocities, fit_lags, green_kubo, msd_curves, path_statistics, unwrap)
+                       finite_difference_velocities, fit_lags, green_kubo, msd_curves, path_statistics, unwrap,
+                       unwrap_unless)
 from ..pipeline import Modifier
 
 
@@ -246,8 +247,7 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
         be = ctx.backend
         traj = self._input(ctx, self.only_selected)
         x = traj["Position"]
-        if not self.unwrapped:
-            x = unwrap(x, traj["cells"], traj["pbc"], be)
+        x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
         if self.subtract_drift:
             x = x - x.mean(axis=1, keepdims=True)
         dt, _ = self._dt()

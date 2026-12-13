@@ -125,6 +125,47 @@ def unwrap(positions, cells=None, pbc=(True, True, True), backend=None):
     return out
 
 
+def wrapped_jumps(positions, cells=None, pbc=(True, True, True), chunk: int = 64) -> int:
+    """How many frame-to-frame steps of a ``(T, N, 3)`` trajectory cross more than half the
+    cell along a periodic axis: steps of wrapped coordinates (an atom leaving one side comes back
+    in at the other), which no unwrapped trajectory takes between closely stored frames. Read in
+    pieces of ``chunk`` frames, so a large trajectory needs no ``(T, N, 3)`` temporary."""
+    x = np.asarray(positions)
+    if cells is None or not np.any(pbc) or len(x) < 2:
+        return 0
+    cells = np.asarray(cells, dtype=float)
+    if cells.ndim == 2:
+        cells = np.broadcast_to(cells, (len(x), 3, 3))
+    axes = np.asarray(pbc, dtype=bool)
+    count = 0
+    for a in range(1, len(x), chunk):
+        b = min(a + chunk, len(x))
+        step = np.asarray(x[a:b], dtype=np.float64) - np.asarray(x[a - 1:b - 1], dtype=np.float64)
+        f = np.matmul(step, np.linalg.inv(cells[a:b]))
+        count += int(np.count_nonzero(np.abs(f[..., axes]) > 0.5))
+    return count
+
+
+def unwrap_unless(positions, cells, pbc, unwrapped: bool, backend=None, who: str = "this step"):
+    """:func:`unwrap` the trajectory, or with ``unwrapped`` take the positions as they are,
+    unless they jump across the cell between frames (:func:`wrapped_jumps`): then they are
+    wrapped coordinates after all (a LAMMPS dump's ``x y z`` with image flags ``ix iy iz``, not
+    ``xu yu zu``), which as given would make every boundary crossing a jump of a cell length and
+    the MSD and D far too large. Those are unwrapped anyway, with a warning that says so."""
+    if not unwrapped:
+        return unwrap(positions, cells, pbc, backend)
+    jumps = wrapped_jumps(positions, cells, pbc)
+    if jumps:
+        import warnings
+
+        warnings.warn(f"{who}: unwrapped=True, but atoms jump across the periodic cell between frames "
+                      f"{jumps} times: these positions are wrapped (e.g. a LAMMPS dump's x y z rather than "
+                      "xu yu zu), so they were unwrapped as with unwrapped=False", stacklevel=3)
+        return unwrap(positions, cells, pbc, backend)
+    be = get_backend(backend)
+    return be.xp.asarray(positions, dtype=be.xp.float64)
+
+
 @lazy_jit(parallel=True, cache=True, nogil=True)
 def _unwrap_numba(x, mats, invs, pbc, out):  # pragma: no cover - compiled
     T, N = x.shape[0], x.shape[1]

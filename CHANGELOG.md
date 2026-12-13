@@ -413,6 +413,26 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- Found by repeating analyses from papers on fresh LAMMPS runs (LJ argon, Cu EAM, a 1 keV Cu
+  cascade; `tests/test_lammps_paper_runs.py`):
+  - `WignerSeitzAnalysis` in its default output (the reference sites) gave every frame the
+    reference frame's `Time`, `Timestep` and thermo columns, so defect counts against time all
+    fell on t = 0. The frame's own global values are kept now, as in OVITO.
+  - `unwrapped=True` of `MeanSquaredDisplacement`, `NonGaussianParameter`,
+    `SelfIntermediateScattering`, `VanHoveCorrelation` and `IonicConductivity` on wrapped
+    positions (a LAMMPS dump's `x y z` with `ix iy iz`) took every boundary crossing as a jump of a
+    box length (D of an LJ liquid 1.6 times too large). Positions that jump across the cell
+    between frames are unwrapped anyway, with a warning.
+  - `run_info`/`check_run` read a LAMMPS input that equilibrates under `fix nvt`, `unfix`-es it
+    and dumps a `fix nve` run as NVT (Ask AI then told the user the run was NVT). The fixes in
+    force during the dumped run count now.
+  - A LAMMPS log with `reset_timestep 0` between runs gave frames of the later run values of the
+    earlier one at the same step (step 0 of production kept `E_pair` of the starting lattice).
+    A step lower than the one before starts the table over from there.
+  - `PowderDiffraction`'s peak table named a peak of a thermally displaced supercell after a
+    nearly absent reflection at the same 2-theta ((10 2 2) for (6 6 6) of 6x6x6 Cu) and counted
+    those reflections in `Multiplicity` (30 instead of 8). Only reflections that carry the peak
+    count and name it now.
 - `show(pipe, table=result)` with the `Table` a verb returned plots that result instead of raising
   `TypeError: unhashable type: 'Table'` (seen in the 2026-12-11 eval runs).
 - Atoms hidden with `hide`/`isolate` (Transparency 1) take both halves of their bonds with them, so
