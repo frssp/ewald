@@ -117,42 +117,75 @@ def view_part(view: str) -> str:
 _PATHISH = re.compile(r"\S*[/\\]\S*|\S+\.(?:gz|xyz|extxyz|cif|dat|yaml|csv|lammpstrj|h5)\b", re.I)
 
 
-def related_part(question: str, limit: int = 4) -> str:
-    """The steps and functions of the API reference that match ``question``'s words (paths and file
-    names left out), one line each, as a question carries them ('' when nothing matches)."""
-    from .reference import (FUNCTIONS, INSTALLABLE, _doc, _documented, _first_sentence, _signature,
-                            search_reference)
+#: Where a question's parts end: punctuation, brackets and the words that join two asks.
+_CLAUSE = re.compile(r"[,.;:?!()\n]+|\s+(?:and|then|also|그리고|및|또)\s+")
+
+
+def related_part(question: str, limit: int = 4, per_part: int = 4) -> str:
+    """The steps, functions and frame helpers of the API reference that match ``question``'s words
+    (paths and file names left out), one line each, as a question carries them ('' when nothing
+    matches): up to ``limit`` for the question as a whole, then the best entry of each of its
+    parts (split at punctuation and "and"), up to ``per_part`` more, so that a request for three
+    analyses names a step for each and not only for the one whose words weigh most (a part adds
+    no verb whose step is listed, and no step whose verb is)."""
+    from .reference import (FUNCTIONS, HELPERS_SECTION, INSTALLABLE, VERB_STEPS, _doc, _documented, _entry,
+                            _first_sentence, _signature, search_reference)
 
     from .. import modifiers
     from ..notebook import IMPORTS
 
     imported = set(re.findall(r"\w+", IMPORTS)) | set(modifiers.__all__)
     home = {name: module for module, names in FUNCTIONS for name in names}
-    lines = []
-    hits = search_reference(_PATHISH.sub(" ", question), 3 * limit, with_plugins=True)
-    for hit in hits:
-        if hit["score"] < max(6.0, 0.5 * hits[0]["score"]):   # weak matches are noise ("again")
-            break
+    verb_of = {step: verb for verb, step in VERB_STEPS.items()}
+    lines, seen = [], set()
+
+    def add(hit, once: bool = False) -> bool:
+        """Add the line of ``hit`` unless it is there (``once``: or its verb or step is); True
+        when added."""
+        text = hit["text"]
         if hit["section"] == INSTALLABLE:
-            lines.append("- " + hit["text"].split(": ", 1)[0].replace(" here;", ";")
-                         + f": {hit['text'].split(': ', 1)[-1].split('. ', 1)[0]}. The user installs it in the "
-                           "Plugins side bar.")
-            if len(lines) == limit:
-                break
-            continue
-        m = re.match(r"- `(\w+)\(", hit["text"])
-        obj = _documented(m.group(1)) if m else None
-        if obj is None:
-            continue
-        doc = _first_sentence(_doc(obj))
-        where = "" if m.group(1) in imported else f" (from {home.get(m.group(1), obj.__module__)} import {m.group(1)})"
-        lines.append(f"- `{m.group(1)}{_signature(obj)}`{where}" + (f": {doc}" if doc else ""))
-        if len(lines) == limit:
+            key = text.split(": ", 1)[0]
+            line = ("- " + key.replace(" here;", ";") + f": {text.split(': ', 1)[-1].split('. ', 1)[0]}. "
+                    "The user installs it in the Plugins side bar.")
+        elif hit["section"] == HELPERS_SECTION and _entry(text):
+            key = _entry(text)
+            line = _first_sentence(text.replace("\n", " "))
+        else:
+            m = re.match(r"- `(\w+)\(", text)
+            obj = _documented(m.group(1)) if m else None
+            if obj is None:
+                return False
+            key = m.group(1)
+            doc = _first_sentence(_doc(obj))
+            where = "" if key in imported else f" (from {home.get(key, obj.__module__)} import {key})"
+            line = f"- `{key}{_signature(obj)}`{where}" + (f": {doc}" if doc else "")
+        if key in seen or (once and seen & {VERB_STEPS.get(key), verb_of.get(key)}):
+            return False
+        seen.add(key)
+        lines.append(line)
+        return True
+
+    text = _PATHISH.sub(" ", question)
+    hits = search_reference(text, 3 * limit, with_plugins=True)
+    for hit in hits:
+        if hit["score"] < max(6.0, 0.5 * hits[0]["score"]) or len(lines) == limit:   # weak matches are noise ("again")
             break
+        add(hit)
+    parts = [p.strip() for p in _CLAUSE.split(text) if len(p.strip()) > 3]
+    if len(parts) > 1:
+        whole = len(lines)
+        for part in parts[:12]:
+            if len(lines) == whole + per_part:
+                break
+            for hit in search_reference(part, 3, with_plugins=True):
+                if hit["score"] < 10.0:     # a part has few words: only an entry it names
+                    break
+                if add(hit, once=True):
+                    break
     if not lines:
         return ""
-    return ("Steps and functions of ewald that may do this (search_api returns their whole docstrings; use "
-            "them rather than your own code where they fit):\n" + "\n".join(lines))
+    return ("Steps, functions and frame helpers of ewald that may do this (search_api returns their whole "
+            "docstrings; use them rather than your own code where they fit):\n" + "\n".join(lines))
 
 
 def code_blocks(text: str) -> list[str]:

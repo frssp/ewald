@@ -371,9 +371,10 @@ def test_code_analysers_find_the_habits_ewald_has_a_better_way_for():
     assert evals.own_plot_cells(nb) == 2
     assert evals.frame_compute_loops(nb) == 2
     assert evals.in_place_writes(nb) == 2
-    assert evals.code_report(nb) == {"own_plots": 2, "frame_loops": 2, "in_place": 2, "ewald_steps": 0}
+    assert evals.code_report(nb) == {"own_plots": 2, "frame_loops": 2, "in_place": 2, "ewald_steps": 0,
+                                     "reinvented": 1}
     assert evals.code_report(_nb("print(1)", "this is not python (")) == \
-        {"own_plots": 0, "frame_loops": 0, "in_place": 0, "ewald_steps": 0}
+        {"own_plots": 0, "frame_loops": 0, "in_place": 0, "ewald_steps": 0, "reinvented": 0}
 
 
 def test_ewald_steps_counts_the_analyses_ewald_already_has():
@@ -388,7 +389,8 @@ def test_ewald_steps_counts_the_analyses_ewald_already_has():
 
 def test_every_run_reports_the_code_habits_and_compare_shows_them(tmp_path):
     r = _play("plot-no-matplotlib", allow_code=True)
-    assert r.passed and r.code_report == {"own_plots": 0, "frame_loops": 0, "in_place": 0, "ewald_steps": 1}
+    assert r.passed and r.code_report == {"own_plots": 0, "frame_loops": 0, "in_place": 0, "ewald_steps": 1,
+                                         "reinvented": 0}
     own = [("insert_cell", {"source": "import matplotlib.pyplot as plt\nplt.plot([0, 1], [0, 1])"})]
     bad = _play("plot-no-matplotlib", calls=own, allow_code=True)
     assert not bad.passed and bad.code_report["own_plots"] == 1

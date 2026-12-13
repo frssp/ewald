@@ -714,7 +714,7 @@ def test_questions_carry_the_steps_that_match_their_words():
     from ewald.llm.notebook_prompt import related_part
 
     part = related_part("Li6PS5Cl AIMD /data/run1/XDATCAR.gz: Li가 자리 사이를 몇 번 hopping 했는지")
-    assert part.startswith("Steps and functions of ewald") and "- `SiteHopping(" in part
+    assert part.startswith("Steps, functions and frame helpers of ewald") and "- `SiteHopping(" in part
     angles = related_part("bond angle distribution")   # bond_angles comes with the notebook's imports
     assert "- `bond_angles(" in angles and "(from ewald import bond_angles)" not in angles
     assert "import workflow_table)" in related_part("load workflow runs table")   # one that does not

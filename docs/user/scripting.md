@@ -24,6 +24,17 @@ data.cell.origin, data.cell.pbc, data.cell.volume
 print(data.summary())          # everything above with dtypes and ranges
 ```
 
+A frame also answers the questions that otherwise take a few lines of numpy under periodic
+boundaries:
+
+```python
+data.distances(0, 5)                       # minimum-image distance(s) between atoms, Angstrom
+data.cell.minimum_image(vectors)           # vectors folded to their nearest periodic image
+i, j, delta, dist = data.neighbors(2.6, of="P", to="S")   # pairs within a cutoff; of/to: types, mask or indices
+data.type_counts                           # {"Li": 24, "P": 4, ...}
+data.density                               # g/cm^3 (None without a cell or element names)
+```
+
 `data.take(mask)` and `data.delete(mask)` return new collections. `data.to_ase()` and
 `DataCollection.from_ase(atoms)` convert to and from ASE, `data.to_pymatgen()` and
 `DataCollection.from_pymatgen(structure)` to and from pymatgen (when it is installed).

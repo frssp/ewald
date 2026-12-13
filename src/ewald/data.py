@@ -612,6 +612,79 @@ class DataCollection:
                           f"{'it' if len(dropped) == 1 else 'them'}); attributes and tables are kept", stacklevel=2)
         return new
 
+    # ---- geometry and composition helpers ---------------------------------------
+    def _pick(self, which) -> np.ndarray:
+        """Particle indices for ``which``: None (all), a type name or names ("S", ["S", "Cl"]), a
+        boolean mask or indices."""
+        if which is None:
+            return np.arange(self.count)
+        if isinstance(which, str):
+            which = [which]
+        a = np.asarray(which)
+        if a.dtype.kind in "US":
+            types = np.asarray(self.types).astype(str)
+            unknown = sorted(set(a.tolist()) - set(types.tolist()))
+            if unknown:
+                raise KeyError(f"no particles of type {', '.join(map(repr, unknown))}; this frame has: "
+                               f"{', '.join(self.type_counts)}")
+            return np.flatnonzero(np.isin(types, a))
+        if a.dtype == bool:
+            if a.shape != (self.count,):
+                raise ValueError(f"a mask needs one value per particle ({self.count}), got shape {a.shape}")
+            return np.flatnonzero(a)
+        return np.atleast_1d(a).astype(int)
+
+    def distances(self, i, j) -> np.ndarray:
+        """Distances between particles ``i`` and ``j`` (indices or index arrays, broadcast against
+        each other) in Angstrom, along the shortest periodic image (minimum image convention):
+        ``data.distances(0, 5)``, ``data.distances(i[:, None], j[None, :])`` for a matrix. The
+        vectors themselves: ``data.cell.minimum_image(data.positions[j] - data.positions[i])``."""
+        pos = self.positions
+        d = np.linalg.norm(self.cell.minimum_image(pos[np.asarray(j)] - pos[np.asarray(i)]), axis=-1)
+        return d if np.ndim(d) else float(d)
+
+    def neighbors(self, cutoff: float, of=None, to=None):
+        """Neighbor pairs within ``cutoff`` (Angstrom) under the periodic boundary conditions:
+        ``i, j, delta, dist = data.neighbors(3.0)`` with ``delta = r_j - r_i`` of the image found,
+        sorted by ``i`` then distance, each pair listed from both of its atoms. ``of`` and ``to``
+        restrict the center atoms ``i`` and their neighbors ``j``: a type name or names, a boolean
+        mask or indices (``data.neighbors(2.6, of="P", to="S")``: the S atoms around each P;
+        ``np.bincount(i, minlength=data.count)`` counts them). This is the cell-list search the
+        steps use; a cutoff beyond half the cell lists a pair once per periodic image."""
+        from .neighbors import find_pairs
+
+        i, j, delta, dist = (np.asarray(a) for a in find_pairs(self.positions, self.cell, float(cutoff)))
+        keep = np.ones(len(i), dtype=bool)
+        for index, which in ((i, of), (j, to)):
+            if which is not None:
+                inside = np.zeros(self.count, dtype=bool)
+                inside[self._pick(which)] = True
+                keep &= inside[index]
+        i, j, delta, dist = i[keep], j[keep], delta[keep], dist[keep]
+        order = np.lexsort((dist, i))
+        return i[order], j[order], delta[order], dist[order]
+
+    @property
+    def type_counts(self) -> dict:
+        """How many particles each type has, ``{"Li": 24, "P": 4, ...}``, in order of first appearance."""
+        types = np.asarray(self.types).astype(str)
+        names, first, counts = np.unique(types, return_index=True, return_counts=True)
+        return {str(names[k]): int(counts[k]) for k in np.argsort(first)}
+
+    @property
+    def density(self) -> float | None:
+        """Mass density in g/cm^3 from the element masses and the cell volume; None without a
+        cell or when a type is no element (LAMMPS numeric types: pass ``type_map`` to ``load``).
+        The number density is ``data.count / data.cell.volume`` (atoms per A^3)."""
+        if not (self.cell.is_valid and self.count):
+            return None
+        from .radii import element_masses
+
+        m = element_masses(self.types, default=None)
+        if np.isnan(m).any():
+            return None
+        return float(m.sum() * 1.66053906660 / self.cell.volume)
+
     def apply(self, modifier) -> "DataCollection":
         """Run ``modifier`` (a :class:`~ewald.pipeline.Modifier` or an ``f(frame, data)`` function) on
         this frame alone and return the result, as OVITO's ``data.apply(mod)``; ``self`` stays as it

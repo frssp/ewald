@@ -6,6 +6,41 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-13: frame helpers in the search, hints on rewritten code (D133)
+
+Claude Sonnet 5.5 (effort high, first-party API, `--context gui`, cells run) on main (d8c979d)
+against public PR #212, one run per task, so these are tendencies. A review of 95 saved runs
+had shown where hand-written code still came from: things that are not steps were not in the
+index (19 of 37 longer notebooks wrote their own minimum image), and models searched once at
+the start. "Rewritten" below counts cells that `ewald.llm.reinvent` flags (own minimum image,
+neighbor search, loop over frames or runs, type counts, peak of g(r), ...).
+
+| Tasks | Arm | Passed | Hand-written lines | Rewritten cells | `search_api` (after the first cell) | `python_api` reads | Tool errors | Cost |
+|---|---|---|---|---|---|---|---|---|
+| 14 research | main | 13/14 | 874 | 12 | 19 (2) | 8 | 14 | $3.53 |
+| 14 research | PR #212 | 14/14 | 705 | 2 | 34 (13) | 4 | 8 | $2.47 |
+| 5 paper | main | 4/5 | 182 | 4 | 10 (4) | 1 | 5 | $0.88 |
+| 5 paper | PR #212 | 3/5 | 198 | 7 | 9 (3) | 2 | 3 | $0.86 |
+
+On the research tasks the helpers were found and used: the notebooks of the PR arm call
+`data.neighbors` 8 times, `cell.minimum_image` 7 times, `data.type_counts` 6 times and
+`data.density` once (main: none exist), own minimum-image code went from 5 cells to 0, own type
+counts from 3 to 0, and the model searched again while writing. The largest notebooks shrank
+most (NbO2F anion order 139 to 65 lines, alanine FES 125 to 90).
+
+The five paper tasks did not improve: they need steps, not helpers, and the steps were found in
+both arms. The failures (a-Si with the PR, LJ in both arms) are a missing figure. What the
+hints show is their limit: 16 were given in 19 runs, and about half of the flagged code stayed,
+because the hint arrives after the cell ran and gave its numbers. On a-Si the model kept a
+hand-written all-pairs distance loop for a cutoff scan after three hints. A loop over fit ranges
+that builds one pipeline each was flagged as a frame loop, which it is not. `TimeSeries` was
+still used once per arm; loops over frames remain (10 to 5 on research, 3 to 5 on paper).
+No search scored below the "no match" threshold in these runs, so that reply was only
+exercised by the unit tests.
+
+Left out: the 100k-atom a-Si S(q) task (out of memory in the 15 GB container in both arms) and
+the ammonia borane walkers task (its dataset was not in the container).
+
 ## 2026-12-13: steps found, their numbers used (D132)
 
 Claude Sonnet 5.5 (effort high, first-party API, `--context gui`, cells run) on main (e913b4e)

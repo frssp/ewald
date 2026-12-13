@@ -55,12 +55,17 @@ its own arguments, `theme` among them, are for that one picture), `list_visuals`
 (overlays such as the coordinate tripod), `list_styles` (themes and color maps, each marked
 whether it reads in grayscale), `export_file`, `get_script` and `python_api` (the API reference
 for writing cells: the notebook's cell kinds, `show`/`view`/`paint`, every modifier and the modifier plugins
-installed here; the model is told to read it before it writes Python) and `search_api` (the entries
-of that reference matching a few words: the model looks for an existing step before it writes one;
+installed here; the model reads it for the general rules) and `search_api` (the entries
+of that reference matching a few words, steps and frame helpers such as `data.neighbors` alike: the
+model looks for an existing step before it writes one, and is told when no entry matches well;
 it also names plugins of the catalog that are not installed, so the AI can tell you to install one
 instead of writing its job by hand) and `report_missing_step` (when nothing fits, the model notes
 what it needed in `ai/missing-steps.jsonl` in the settings folder before it writes the step itself;
-the file stays on your computer and lists the steps worth adding to ewald). In the GUI the plugin
+the file stays on your computer and lists the steps worth adding to ewald). When a cell the AI
+writes does by hand what ewald has (a minimum-image fold, its own neighbor search, a loop that
+collects one attribute per frame, a peak read off g(r), a matplotlib figure), the result of
+`insert_cell` or `edit_cell` carries a hint naming the helper, step output or function, once per
+kind in a conversation; the cell itself is left as written. In the GUI the plugin
 catalogs are read at most once a day before a question, off the GUI thread, for that search. Plugins add their own tools with
 `@ai_tool` (also spelled `@claude_tool`; [AI tool plugins](../plugins/tools.md)); the ewald-plumed plugin adds
 `compute_plumed_cvs` and `read_plumed_output` ([PLUMED](plumed.md)).

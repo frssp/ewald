@@ -11,6 +11,11 @@ from ... import plugins
 from ..tools import _obj, _settings_folder
 
 
+#: A best search_api score below this is a weak match (words shared by chance): the result says so.
+#: The entries a query is about score 15 and up; "primitive cell", which ewald has no step for, 3.
+WEAK_MATCH = 6.0
+
+
 def register(self) -> None:
     """Add this group's tools to the :class:`~ewald.llm.tools.Toolset` ``self``."""
     T = self.tool
@@ -81,9 +86,10 @@ def register(self) -> None:
         return {"script": self.to_script()}
 
     @T("python_api",
-       "Reference for the ewald Python API (data model, expression syntax, differences from OVITO, every "
-       "modifier signature, the notebook's cell kinds, show/view/paint, and the modifier plugins installed here). "
-       "Read it before writing notebook cells (insert_cell, edit_cell, or code blocks in answers).", _obj({}))
+       "The whole reference of the ewald Python API, about 75 KB (data model, expression syntax, differences "
+       "from OVITO, every modifier signature, the notebook's cell kinds, show/view/paint, and the modifier "
+       "plugins installed here). Read it once for the general rules; to find the step, function or frame "
+       "helper for one job, search_api returns just that entry.", _obj({}))
     def python_api():
         from ..reference import api_reference
 
@@ -91,10 +97,12 @@ def register(self) -> None:
 
     @T("search_api",
        "Search the ewald API reference (steps, verbs, functions, recipes and the modifier plugins installed "
-       "here) for what does a job, e.g. 'Li site hops residence time' or 'ring statistics'. Returns the best "
+       "here) for what does a job, e.g. 'Li site hops residence time', 'ring statistics' or 'neighbors within a "
+       "cutoff'. Returns the best "
        "matching entries with their signatures and outputs, and plugins the user could install. Call it "
-       "before you write a Python step or hand-written numpy/matplotlib for an analysis, and use the step it "
-       "finds instead.",
+       "before you write a Python step or hand-written numpy/matplotlib for an analysis, and again for each "
+       "sub-problem that comes up while you write (distances under periodic boundaries, a value per frame, a "
+       "peak of a table), and use what it finds instead.",
        _obj({"query": {"type": "string", "description": "what you want to compute or draw, in plain words "
                                                         "(English; Korean terms of the field are read too)"},
              "limit": {"type": "integer", "description": "entries to return (default 6)"}}, ["query"]))
@@ -102,8 +110,16 @@ def register(self) -> None:
         from ..reference import search_reference
 
         hits = search_reference(str(query), max(1, min(int(limit), 15)), with_plugins=True)
-        return {"query": query, "results": [{"section": h["section"], "text": h["text"][:4000]} for h in hits],
-                **({} if hits else {"note": "nothing matched; python_api has the whole reference"})}
+        out = {"query": query, "results": [{"section": h["section"], "text": h["text"][:4000]} for h in hits]}
+        if not hits:
+            out["note"] = "nothing matched; python_api has the whole reference"
+        elif hits[0]["score"] < WEAK_MATCH:   # a few shared words, no entry about this
+            self.weak_searches.append(str(query))
+            out["note"] = ("no entry matches this well: the results below only share a word or two with the "
+                           "query. Try the field's usual name for it once; if ewald has no step for it, call "
+                           "report_missing_step and write a Python step (frame helpers such as data.neighbors "
+                           "and data.cell.minimum_image still apply)")
+        return out
 
     @T("report_missing_step",
        "Note a computation ewald has no step or function for, when search_api found none and you are about "
