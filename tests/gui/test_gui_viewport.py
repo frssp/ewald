@@ -1363,8 +1363,8 @@ def test_view_waits_for_its_modules_imported_on_a_thread(app, monkeypatch):
 def test_view_built_early_waits_for_the_preload_thread(app, monkeypatch):
     # the 3D view asked for (``plotter``) while the preload thread still imported pyvista got a
     # half-initialized module ("cannot import name 'global_theme' from 'pyvista'"), and every
-    # later GUI test failed with it; matplotlib is imported before the thread starts for the same
-    # reason (cells and plots import it on other threads)
+    # later GUI test failed with it; matplotlib is imported first on that thread for the same
+    # reason (cells and plots import it on other threads; they wait at the import gate)
     import sys
     import threading
     import time
@@ -1373,8 +1373,8 @@ def test_view_built_early_waits_for_the_preload_thread(app, monkeypatch):
     from ewald.view_style import ViewStyle
 
     vpmod.preload_view_modules()
-    assert "matplotlib.pyplot" in sys.modules
     vpmod._preload_thread.join(30)
+    assert "matplotlib.pyplot" in sys.modules
     done = threading.Event()
     slow = threading.Thread(target=lambda: (time.sleep(0.3), done.set()), daemon=True)
     monkeypatch.setattr(vpmod, "_preload_thread", slow)
@@ -1383,3 +1383,55 @@ def test_view_built_early_waits_for_the_preload_thread(app, monkeypatch):
     assert v.plotter is not None and done.is_set()
     v.close()
     _dispose(v)
+
+
+def test_matplotlib_imports_elsewhere_wait_for_the_preload_thread():
+    # matplotlib is imported on the preload thread now (0.3-0.5 s of every start on the GUI
+    # thread before): another thread's first import of a matplotlib module waits at the gate
+    # until that thread is through, instead of meeting half-imported modules
+    import sys
+    import threading
+    import time
+
+    from ewald.gui import viewport as vpmod
+
+    owner = threading.Thread(target=lambda: None)
+    gate = vpmod._ImportGate(owner)
+    sys.meta_path.insert(0, gate)
+    try:
+        seen = []
+
+        def other():
+            seen.append(gate.find_spec("matplotlib.figure"))
+            seen.append(time.perf_counter())
+
+        t = threading.Thread(target=other, daemon=True)
+        t.start()
+        t.join(0.2)
+        assert t.is_alive() and not seen                    # held
+        assert gate.find_spec("numpy.linalg") is None       # other packages pass
+        start = time.perf_counter()
+        gate.open()
+        t.join(5)
+        assert not t.is_alive() and seen[0] is None and seen[1] - start < 1.0
+        assert gate not in sys.meta_path
+        gate.open()                                         # twice (the thread's two finally blocks) is fine
+        assert gate.find_spec("matplotlib.pyplot") is None  # open: nobody waits
+    finally:
+        if gate in sys.meta_path:
+            sys.meta_path.remove(gate)
+    # the thread that imports matplotlib is never held itself
+    gate2 = vpmod._ImportGate(threading.current_thread())
+    assert gate2.find_spec("matplotlib") is None
+
+
+def test_preload_imports_the_console_modules_and_leaves_no_gate(app):
+    import sys
+
+    from ewald.gui import viewport as vpmod
+
+    vpmod.preload_view_modules()
+    vpmod.wait_view_modules()
+    assert vpmod.modules_ready() and vpmod.view_modules_ready()
+    assert not any(isinstance(f, vpmod._ImportGate) for f in sys.meta_path)
+    assert "matplotlib.pyplot" in sys.modules and "qtconsole.inprocess" in sys.modules

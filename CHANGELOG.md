@@ -296,6 +296,16 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   cutoff 6 A: 3.4 ms, now 0.6 ms a frame). Every step that searches neighbors per frame gains
   (CoordinationAnalysis, CreateBonds, structure identification). `method="brute"` is still the
   array code. `Cell.perpendicular_widths` takes 6 us instead of 50.
+- The window starts a little sooner (D135; `benchmarks/startup.py` in the Linux container, medians
+  of six runs: `MainWindow()` returns after 2.03 s instead of 2.33 s, the 3D view is built at
+  2.36 s instead of 2.50 s, the console at 2.64 s instead of 2.88 s, and `import ewald.gui.app`
+  takes 0.44 s instead of 0.57 s). `import matplotlib.pyplot` runs on the thread that imports
+  the 3D view's modules, no longer on the GUI thread before the window is built; another
+  thread's first import of a matplotlib module waits until it is in. The View tab's cards are
+  built when the tab is first shown. The Python console is built when its modules have been
+  imported (on a thread) and the 3D view stands; before, it waited for the import thread on the
+  GUI thread right after the window's first paint. `scipy.spatial` is imported when a
+  non-periodic nearest-neighbor query needs it, which also takes 0.15 s off `import ewald.modifiers`.
 - A large OUTCAR opens again without being searched (D134): what the search for its ionic steps
   found (where each step's lattice, positions and magnetic moments start, its energies, pressure
   and stress) is kept in the cache folder next to the frame indexes of dumps and XDATCARs, for

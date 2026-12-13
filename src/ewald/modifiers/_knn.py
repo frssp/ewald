@@ -12,7 +12,6 @@ from __future__ import annotations
 import itertools
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from ..data import Cell
 from ..numba_guard import guarded
@@ -47,6 +46,8 @@ class PeriodicKDTree:
         self._bins = None
 
     def _build(self, skin: float):
+        from scipy.spatial import cKDTree   # here, not at import: 0.15 s of every start, and periodic cells never use it
+
         if not self.periodic:
             self._tree = cKDTree(self.points)
             self._image_index = np.arange(len(self.points))

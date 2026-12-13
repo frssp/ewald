@@ -1792,6 +1792,21 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   the averaged g(r) no longer builds a pair list at all.
 - **Landed:** public PR #214 (A and F), public PR #215 (C), public PR #216 (B, OUTCAR).
 
+### D135. GUI start after the performance review: what is cut and what is only moved (2026-12-13)
+
+- **Decision:** after A, B and C of D134 the owner asked about the GUI ("Gui 성능은?") and,
+  offered candidate D of the review (GUI start), said "진행". Done: `import matplotlib.pyplot`
+  moved from the GUI thread to the thread that imports the 3D view's modules (other threads'
+  first matplotlib import waits at a gate until it is in), the View tab's cards are built when
+  the tab is first shown or asked for, the Python console is built once its modules are
+  imported on a thread and the 3D view stands instead of joining the import thread right after
+  the first paint, and `scipy.spatial` is imported when a non-periodic neighbor query needs it.
+- **Considered:** building the Render page on demand (measured alone it takes 0.07 s; the
+  0.4 s the review saw was the interpreter lock held by the import thread); letting the import
+  thread yield while the window is built (window 0.3 s sooner, 3D view 0.3 s later: not kept);
+  importing numba lazily (left open, several modules use it at import).
+- **Landed:** public PR #217.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

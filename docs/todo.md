@@ -269,9 +269,19 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   instead of 5.2-5.9 s; a grown one is searched from where the kept part ends). Open from
   that review: (B) vasprun.xml is still scanned in full on every open, the first open of an
   OUTCAR still takes the full search (3.2 s of it `grep_lines`, 1.8 s reading the 600000 lines
-  found), and the first frame read in a process loads the compiled parser (0.4 s); (D) GUI start: `MainWindow()` 1.9 s, of which
-  `import matplotlib.pyplot` on the GUI thread 0.46 s, the Render page 0.35-0.44 s, the Display
-  panel's first refresh 0.26 s; (E) `SelfIntermediateScattering` 9-12 s (numpy FFT on one core) and
+  found), and the first frame read in a process loads the compiled parser (0.4 s); (D) GUI start, done as far as it went (D135): `benchmarks/startup.py` in the
+  container went from 2.33 s to 2.03 s until `MainWindow()` returns, 2.50 to 2.36 s until the 3D
+  view is built and 2.88 to 2.64 s until the console is (medians of six runs). What is left is
+  work that has to be done by one interpreter: importing matplotlib (0.3-0.45 s), pyvista and
+  VTK (0.6 s), numba (0.17 s, at `import ewald.modifiers`) and qtconsole (0.3 s), building the
+  window's widgets (0.55 s) and the console (0.2 s). The review's "Render page 0.35-0.44 s" was
+  the GUI thread waiting for the interpreter lock while the import thread loaded VTK, not the
+  page (0.07 s alone). Letting the import thread step back while the window is built brought the
+  window up 0.3 s sooner and the 3D view 0.3 s later, so it was not kept. Open: numba imported
+  only when a kernel compiles (it is imported at module level in `neighbors`, `raytrace`,
+  `modifiers/crystal`, `modifiers/_knn`); the same benchmark on the owner's Windows machine,
+  where the imports wait for the disk and the matplotlib import no longer holds the GUI thread;
+  (E) `SelfIntermediateScattering` 9-12 s (numpy FFT on one core) and
   `NonGaussianParameter` 13-16 s (array code); (G) Ask AI: 6.2 requests and 24 s a task in the
   saved Sonnet runs, effort high by default (an A/B with medium costs tokens). Also left:
   averaged bond angles (CreateBonds + BondAngleDistribution + TimeAveraging) still run frame by

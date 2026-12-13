@@ -490,9 +490,35 @@ class DisplayPanel(AtomsCards, ColorsCard, BondsCard, SurfacesCards, TrajectoryC
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
         lay.addWidget(self.scroll, 1)
-        self.sections = {}
+        self._sections = {}
 
     _stale = False   # the style changed while the tab was hidden: rebuild the cards when shown
+    _unbuilt = False   # ... before any card was built (a window that starts): built when shown or asked for
+
+    @property
+    def sections(self) -> dict:
+        """The cards by title; built now if they still waited for the tab to be shown."""
+        self._build_pending()
+        return self._sections
+
+    @sections.setter
+    def sections(self, value):
+        self._sections = value
+
+    def _build_pending(self):
+        if self._unbuilt:
+            self._unbuilt = False
+            self.refresh(now=True)
+
+    @property
+    def _forms(self) -> dict:
+        """Plugin visual index -> its ParameterForm; like :attr:`sections`, built when asked for."""
+        self._build_pending()
+        return self._forms_
+
+    @_forms.setter
+    def _forms(self, value):
+        self._forms_ = value
 
     def showEvent(self, event):
         if self._stale:
@@ -522,7 +548,7 @@ class DisplayPanel(AtomsCards, ColorsCard, BondsCard, SurfacesCards, TrajectoryC
             self._emitting = False
         self.update_marks()
 
-    def refresh(self, select=None):
+    def refresh(self, select=None, now=False):
         """Rebuild the cards from the style (``select`` is accepted for older callers). While
         the tab is hidden (its usual state) the cards are rebuilt when it is shown: opening a
         notebook rebuilt them for its saved style, a third of the time the open took. (Only in a
@@ -530,23 +556,27 @@ class DisplayPanel(AtomsCards, ColorsCard, BondsCard, SurfacesCards, TrajectoryC
         if self._emitting:
             self.update_marks()
             return
-        if self.sections and not self.isVisible() and self.window() is not self and self.window().isVisible():
+        hidden = not now and not self.isVisible() and self.window() is not self
+        if self._sections and hidden and self.window().isVisible():
             self._stale = True
             return
-        self._stale = False
+        if not self._sections and hidden:   # the window is being built: 0.2 s of its start for a hidden tab
+            self._stale = self._unbuilt = True
+            return
+        self._stale = self._unbuilt = False
         self._marks, self._forms = [], {}
         fm = self.fontMetrics()
         self._label_w = fm.horizontalAdvance(_LABEL_WIDEST) + 8
         page = _FlowPage(objectName="viewPage")
         flow = MasonryLayout(page, spacing=10, column=max(280, fm.averageCharWidth() * 40))
         flow.setContentsMargins(10, 10, 10, 10)
-        self.sections = {}
+        self._sections = {}
         builders = {"Atoms": self._particles_editor, "Colors": self._colors_editor, "Types": self._types_editor, "Bonds": self._bonds_editor,
                     "Polyhedra": self._polyhedra_editor, "Surfaces": self._surfaces_editor, "Cell": self._cell_editor, "Labels": self._labels_editor,
                     "Camera": self._camera_editor, "Elements": self._elements_editor}
         for title in _SECTION_KEYS:
             card = self._section(title, builders[title]())
-            self.sections[title] = card
+            self._sections[title] = card
             flow.addWidget(card)
         old = self.scroll.takeWidget()
         if old is not None:
@@ -595,12 +625,12 @@ class DisplayPanel(AtomsCards, ColorsCard, BondsCard, SurfacesCards, TrajectoryC
     def set_folded(self, title: str, folded: bool):
         """Fold (only the title row shows) or unfold the card ``title``; stays so across rebuilds."""
         (self.folded.add if folded else self.folded.discard)(title)
-        if title in self.sections:
-            self._show_folded(self.sections[title], folded)
+        if title in self._sections:
+            self._show_folded(self._sections[title], folded)
 
     def fold_all(self, folded: bool = True):
         """Fold (or unfold) every card; the window keeps the folded cards for the next start."""
-        for title in list(self.sections) or list(_SECTION_KEYS):
+        for title in list(self._sections) or list(_SECTION_KEYS):
             self.set_folded(title, folded)
 
     @staticmethod
@@ -695,6 +725,8 @@ class DisplayPanel(AtomsCards, ColorsCard, BondsCard, SurfacesCards, TrajectoryC
 
     def update_marks(self):
         """Mark rows and cards whose settings the notebook's view cell sets (tooltip: the values)."""
+        if self._unbuilt:   # no cards yet: they are marked when they are built
+            return
         values = self._set_keys()
         for lab, keys in self._marks:
             try:
@@ -712,12 +744,12 @@ class DisplayPanel(AtomsCards, ColorsCard, BondsCard, SurfacesCards, TrajectoryC
     def update_status(self):
         """Counts and periodicity of the current frame under the cards (no rebuild)."""
         self._fill_color_legend()
-        if self.data is None or not self.sections:
+        if self.data is None or not self._sections:
             return
-        types = self.sections["Types"].status
+        types = self._sections["Types"].status
         types.setText(f"{self.data.count:,} atoms")
         types.show()
-        cell = self.sections["Cell"].status
+        cell = self._sections["Cell"].status
         if self.data.cell.is_valid:
             cell.setText(cell_summary(self.data.cell))
             cell.show()

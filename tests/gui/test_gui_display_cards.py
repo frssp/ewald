@@ -150,3 +150,37 @@ def test_labels_card_keeps_what_code_set(app, srtio3_pipe):
     panel._set_labels("")
     assert panel.style.labels is None
     _dispose(panel)
+
+
+def test_cards_of_a_hidden_tab_are_built_when_asked_for_or_shown(app):
+    """In a window that is being built the hidden View tab builds no cards (0.2 s of every
+    start); they come when the tab is shown, or when code asks for them."""
+    from ewald.gui.pipeline_panel import DisplayPanel
+
+    host = QtWidgets.QWidget()
+    lay = QtWidgets.QVBoxLayout(host)
+    panel = DisplayPanel()
+    lay.addWidget(panel)
+    panel.hide()
+    panel.refresh()
+    assert panel._unbuilt and not panel._sections and panel.scroll.widget() is None
+    panel.update_status()
+    panel.update_marks()
+    panel.set_folded("Atoms", False)        # none of these builds them
+    assert panel._unbuilt
+    assert "Atoms" in panel.sections and not panel._unbuilt     # asked for: built
+    other = DisplayPanel()
+    lay.addWidget(other)
+    other.hide()
+    other.refresh()
+    assert other._unbuilt
+    assert other._forms is not None and not other._unbuilt and other._sections   # the cards' forms: built too
+    third = DisplayPanel()
+    lay.addWidget(third)
+    third.hide()
+    third.refresh()
+    host.show()
+    third.show()
+    app.processEvents()
+    assert not third._unbuilt and third._sections and third.scroll.widget() is not None
+    host.close()
