@@ -425,7 +425,7 @@ def test_files_are_replaced_only_through_fileops():
     retries and names that program, so every replace goes through it."""
     bad = []
     for rel, tree in _sources():
-        if rel == "fileops.py":
+        if rel in ("fileops.py", "update_helper.py"):   # the helper runs from a copy, without ewald
             continue
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("replace", "rename"):

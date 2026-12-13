@@ -10,6 +10,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Help › Check for updates and `ewald update [--check]` update EWALD from GitHub (D136): they
+  show how far this install is behind main or the latest release, then update a git checkout
+  (fast-forward, `pip install -e .` only when the C++ part or the metadata changed), a pip
+  install (release wheel, or a wheel built from the source archive) or the Windows installer,
+  and open EWALD again. Files are replaced only after EWALD has exited, by a helper, since
+  Windows keeps a running program's files locked. Preferences › General › Update from
+  (`general.update_channel`: auto, main, release) and an opt-in daily check
+  (`general.check_updates`).
 - Frame helpers for what cells kept writing by hand (D133): `data.distances(i, j)` (minimum-image
   distances), `data.neighbors(cutoff, of=, to=)` (pairs within a cutoff under periodic boundaries,
   by type name, mask or indices), `data.type_counts` and `data.density` (g/cm^3). With

@@ -598,6 +598,7 @@ class MenusMixin:
         h.addAction("&Keyboard shortcuts", self.show_shortcuts)
         h.addAction("&Freeze log", self.open_freeze_log)
         h.addSeparator()
+        h.addAction("Check for &updates…", self.check_for_updates).setMenuRole(QtGui.QAction.ApplicationSpecificRole)
         about = h.addAction("&About EWALD", self.about)
         about.setMenuRole(QtGui.QAction.AboutRole)
 
@@ -758,6 +759,51 @@ class MenusMixin:
             f"<b>EWALD {__version__}</b><br>{__title__.split(': ', 1)[1].replace('&', '&amp;')}<p>Atomistic structure and trajectory visualization and analysis "
             f"in Python notebooks, with AI and plugins built in.</p><p>{self.hardware_summary()}</p>"
             f"<p><a href='{self.help_url()}'>Manual</a></p>")
+
+    def check_for_updates(self):
+        """Help › Check for updates: compare with GitHub and update (gui/update_dialog.py)."""
+        from .update_dialog import UpdateDialog
+
+        dialog = UpdateDialog(self)
+        dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        dialog.open()
+        return dialog
+
+    def report_update(self):
+        """After an update: say in the status bar that it finished, or show why it failed."""
+        from .. import updates
+
+        result = updates.take_result()
+        if not result:
+            return None
+        if result.get("ok"):
+            to = result.get("to", "")
+            self.message(f"EWALD was updated{' to ' + to[:12] if to else ''}.")
+        else:
+            QtWidgets.QMessageBox.warning(
+                self, "Update failed",
+                f"The update did not finish ({result.get('failed') or 'see the log'}); EWALD is "
+                f"unchanged or half updated. Running Help › Check for updates again repairs it.\n\n"
+                f"Log: {result.get('log', '')}")
+        return result
+
+    def check_updates_quietly(self):
+        """``general.check_updates``: once a day, ask GitHub in the background and mention a
+        newer EWALD in the status bar."""
+        from .. import updates
+        from . import workers
+
+        if not self.settings.get("general.check_updates") or not updates.due():
+            return
+
+        def done(status, error):
+            if error or not workers.alive(self):
+                return
+            updates.mark_checked(status)
+            if status.newer:
+                self.message(f"{status.describe()} Help › Check for updates installs it.")
+
+        workers.start(lambda: updates.check(channel=self.settings.get("general.update_channel")), done)
 
     def open_freeze_log(self):
         """Help › Freeze log: what EWALD was doing when the window stopped responding."""

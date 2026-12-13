@@ -61,6 +61,11 @@ def build_parser():
     g.add_argument("input", nargs="*", help="structure/trajectory files, notebooks or .ewald sessions")
     g.add_argument("--type-map", default=None)
     g.add_argument("--device", default=None)
+    up = sub.add_parser("update", help="update ewald from GitHub (main or the latest release)")
+    up.add_argument("--check", action="store_true", help="only say whether a newer ewald is out")
+    up.add_argument("--channel", choices=("auto", "main", "release"), default=None,
+                    help="compare with main or the latest release (default: Preferences, general.update_channel)")
+    up.add_argument("-y", "--yes", action="store_true", help="do not ask before updating")
     rl = sub.add_parser("register-links", help="open ewald:// links from web pages with this install")
     rl.add_argument("--remove", action="store_true", help="remove the registration instead")
     ex = sub.add_parser("examples", help="list the shipped example files (POSCAR, CIF, extxyz, LAMMPS, ...)")
@@ -356,6 +361,10 @@ def _run(args):
 
         extra = list(args.input) + (["--type-map", args.type_map] if args.type_map else [])
         return gui_main(extra + (["--device", args.device] if args.device else []))
+    if args.cmd == "update":
+        from .updates import cli
+
+        return cli(check_only=args.check, channel=args.channel, yes=args.yes)
     if args.cmd == "register-links":
         from . import deeplink
 

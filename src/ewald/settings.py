@@ -95,6 +95,13 @@ OPTIONS = (
            "Off: they open at once. Either way a link opens only a location of an installed reader."),
     Option("general.docs_url", "", "Documentation URL",
            "Where Help opens the manual. Empty = the docs folder on GitHub; or a hosted or built site."),
+    Option("general.update_channel", "auto", "Update from",
+           "What Help › Check for updates compares with: main (the newest commit on GitHub) or the "
+           "latest release. auto: main for git checkouts and installs from main, releases for wheels "
+           "and the standalone app (which only has releases).", choices=("auto", "main", "release")),
+    Option("general.check_updates", False, "Check for updates daily",
+           "Once a day, a while after the window opens, ask GitHub in the background whether a newer "
+           "EWALD is out and say so in the status bar. Off: only Help › Check for updates asks."),
 
     Option("viewport.follow_theme", True, "Background follows the UI theme",
            "Use the UI theme's viewport color (dark in Graphite, light in Paper). Off: the Background color."),
