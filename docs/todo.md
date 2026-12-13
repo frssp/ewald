@@ -57,6 +57,18 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## Next
 
+- Left from repeating analyses from papers on LAMMPS runs (2026-12-13, LJ argon, Cu EAM 300 K /
+  heating, SW a-Si, 1 keV Cu cascade; numbers matched LAMMPS' own `compute msd/vacf/voronoi`,
+  matscipy rings and ASE angles): no vibrational DOS (power spectrum of the VACF, what papers plot
+  next to the VACF; Ask AI wrote the cosine transform by hand) and no Lindemann index step (Ask AI
+  wrote 40 lines for it); MSD and friends unwrap by minimum image between frames and do not use
+  the dump's image flags `ix iy iz`, which would be exact for sparse dumps; `run_info` gives a
+  variable-timestep run (`fix dt/reset`) one time per frame from its first frames although the
+  dump has `ITEM: TIME`; `show(table, x="t")` is a TypeError (Ask AI tried it); PTM/CNA FCC
+  fractions fall from 800 K in a superheated crystal (thermal noise, default RMSD cutoff 0.1), so
+  a melting recipe should point to the volume jump or Lindemann instead; Sonnet answered a
+  Korean prompt in English again (cascade task).
+
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): measured 2026-12-11 (docs/developer/ai-eval.md).
   Write analysis cells is on by default since D130. Left: try the agent skill in Codex (not
   installed in the cloud container).

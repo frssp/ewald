@@ -42,6 +42,7 @@ WAVELENGTHS = {
 }
 _TWO_THETA_TOL = 1e-5      # reflections closer than this (degrees) are one peak (as pymatgen)
 _SCALED_INTENSITY_TOL = 1e-3   # peaks below this fraction of 100 are systematic absences
+_PEAK_SHARE = 0.1   # reflections of a peak below this share of its strongest one do not carry it
 
 
 @lru_cache(maxsize=1)
@@ -189,8 +190,11 @@ def powder_peaks(positions, types, cell: Cell, wavelength="CuKa", radiation: str
     elements to B factors (Angstrom^2, ``exp(-B s^2)``). Reflections at the same 2-theta are one
     peak. Returns ``{'2theta', 'Intensity', 'd', 'h', 'k', 'l', 'Multiplicity'}`` sorted by
     2-theta, with the strongest peak at 100 when ``scaled``; ``h k l`` is one representative of the
-    reflections in the peak, in the basis of the given cell (a primitive cell gives primitive
-    indices), and ``Multiplicity`` how many there are (``hkl`` and ``-hkl`` counted).
+    reflections that carry the peak, in the basis of the given cell (a primitive cell gives
+    primitive indices, an n x n x n supercell n times the indices of its unit cell), and
+    ``Multiplicity`` how many reflections carry it (``hkl`` and ``-hkl`` counted): reflections
+    at the same 2-theta with less than ``_PEAK_SHARE`` of the strongest one's intensity (the
+    nearly absent ones of a supercell of a thermally displaced crystal) do neither.
     """
     be = get_backend(backend)
     xp = be.xp
@@ -236,11 +240,22 @@ def powder_peaks(positions, types, cell: Cell, wavelength="CuKa", radiation: str
     np.add.at(summed, inverse, intensity)
     top = summed.max() if len(summed) else 0.0
     ok = summed / top * 100 > _SCALED_INTENSITY_TOL if top > 0 else np.zeros(len(summed), bool)
-    first, summed, counts = first[ok], summed[ok], counts[ok]
+    # The representative of a peak is its strongest reflection and the multiplicity counts the
+    # reflections that carry its intensity: in a 6x6x6 supercell of Cu at 300 K, (10 2 2) sits at
+    # the 2-theta of (6 6 6) with 1e-4 of its intensity and must neither name the peak nor count.
+    top_in_peak = np.zeros(len(keys))
+    np.maximum.at(top_in_peak, inverse, intensity)
+    carries = intensity >= _PEAK_SHARE * top_in_peak[inverse]
+    best = np.full(len(keys), -1, dtype=np.int64)
+    for i in np.flatnonzero(carries)[::-1]:       # the first (sorted) reflection that carries it
+        best[inverse[i]] = i
+    best = np.where(best >= 0, best, first)
+    counts = np.bincount(inverse[carries], minlength=len(keys))
+    first, summed, counts, best = first[ok], summed[ok], counts[ok], best[ok]
     if scaled and len(summed):
         summed = summed / summed.max() * 100.0
     return {"2theta": tt[first], "Intensity": summed, "d": 1.0 / gv[first],
-            "h": hkl[first, 0], "k": hkl[first, 1], "l": hkl[first, 2], "Multiplicity": 2 * counts}
+            "h": hkl[best, 0], "k": hkl[best, 1], "l": hkl[best, 2], "Multiplicity": 2 * counts}
 
 
 def powder_profile(peaks: dict, two_theta=None, fwhm: float = 0.1, eta: float = 0.5,

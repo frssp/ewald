@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..kernels import (conductivity_from_slope, decay_time, diffusion_fit, displacement_moments, msd_fft,
-                       non_gaussian_parameter, self_intermediate_scattering, unwrap, van_hove_distinct,
+                       non_gaussian_parameter, self_intermediate_scattering, unwrap_unless, van_hove_distinct,
                        van_hove_self)
 from .trajectory import _scatter_to_frame, _TrajectoryModifier
 
@@ -120,8 +120,7 @@ class IonicConductivity(_TrajectoryModifier):
         traj = self._input(ctx, False, tuple(props))
         q = self._charges(first, traj)
         x = traj["Position"]
-        if not self.unwrapped:
-            x = unwrap(x, traj["cells"], traj["pbc"], be)
+        x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
         x = xp.asarray(x)
         if self.subtract_drift:
             w = xp.asarray(_masses(traj["types"]))
@@ -217,7 +216,7 @@ class VanHoveCorrelation(_TrajectoryModifier):
         dt, _ = self._dt()
         table = {}
         if self.part in ("self", "both"):
-            u = x if self.unwrapped else unwrap(x, traj["cells"], traj["pbc"], be)
+            u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
             r, p = van_hove_self(u, lags, self.r_max, self.bins, self.max_origins, be)
             table["r"] = r
             with np.errstate(divide="ignore", invalid="ignore"):
@@ -285,7 +284,7 @@ class SelfIntermediateScattering(_TrajectoryModifier):
             qs = [2 * np.pi / (volume / max(x.shape[1], 1)) ** (1 / 3)]
         else:
             qs = [float(v) for v in np.atleast_1d(self.q)]
-        u = x if self.unwrapped else unwrap(x, traj["cells"], traj["pbc"], be)
+        u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
         fs = self_intermediate_scattering(u, qs, self.directions, be)
         dt, _ = self._dt()
         t = np.arange(x.shape[0]) * dt
@@ -334,7 +333,7 @@ class NonGaussianParameter(_TrajectoryModifier):
         be = ctx.backend
         traj = self._input(ctx, self.only_selected)
         x = traj["Position"]
-        u = x if self.unwrapped else unwrap(x, traj["cells"], traj["pbc"], be)
+        u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
         r2, r4 = displacement_moments(u, self.max_origins, be)
         a2 = non_gaussian_parameter(r2, r4)
         dt, _ = self._dt()

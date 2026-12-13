@@ -29,9 +29,22 @@ def read_lammps_log(path) -> dict:
     Runs with different ``thermo_style`` columns are joined by ``Step``: columns a run does
     not print are NaN, and a step printed twice (the last step of a run is the first of
     the next) keeps the values of both, the later run winning where both print a column.
+    A step lower than the one before (``reset_timestep``: an equilibration, then a production
+    run counted from 0 again) starts the table over from that step: the earlier run's rows from
+    there on are dropped, so a frame of the later run never gets values of the earlier one.
     WARNING lines inside a run are skipped; a truncated last line (running job) is dropped.
     """
     rows: dict[int, dict] = {}
+    last = None
+
+    def row_at(step: int) -> dict:
+        nonlocal last
+        if last is not None and step < last:
+            for old in [k for k in rows if k >= step]:
+                del rows[old]
+        last = step
+        return rows.setdefault(step, {})
+
     names: dict[str, None] = {}
     cols, multi, yaml = None, None, None
     style = None
@@ -54,7 +67,7 @@ def read_lammps_log(path) -> dict:
                     values = [v for v in body[3:-1].split(b",") if v.strip()]
                     if len(values) == len(yaml) and all(_is_number(v) for v in values):
                         names.update(dict.fromkeys(yaml))
-                        row = rows.setdefault(int(float(values[yaml.index("Step")])), {})
+                        row = row_at(int(float(values[yaml.index("Step")])))
                         row.update(zip(yaml, map(float, values)))
                     continue
                 if body == b"data:":
@@ -62,7 +75,7 @@ def read_lammps_log(path) -> dict:
                 yaml = None   # "..." ends the run's document
             if tok[0].startswith(b"-----") and len(tok) > 2 and tok[1] == b"Step" and _is_number(tok[2]):
                 # thermo_style multi: '---- Step 100 ----- CPU = 0.1 (sec) ----' then 'Name = value' lines
-                cols, multi = None, rows.setdefault(int(float(tok[2])), {})
+                cols, multi = None, row_at(int(float(tok[2])))
                 names["Step"] = None
                 if b"CPU" in tok[3:-2] and _is_number(tok[tok.index(b"CPU") + 2]):
                     multi["CPU"] = float(tok[tok.index(b"CPU") + 2])
@@ -84,7 +97,7 @@ def read_lammps_log(path) -> dict:
                         values = None
                     if values is not None:
                         step = int(values[cols.index("Step")])
-                        row = rows.setdefault(step, {})
+                        row = row_at(step)
                         row.update(zip(cols, values))
                         continue
                 if tok[0] in (b"Loop", b"ERROR:", b"ERROR"):

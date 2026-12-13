@@ -159,8 +159,12 @@ def read_lammps_input(path) -> dict:
     """The commands that matter for timing and ensembles from a LAMMPS input or log file (a log
     echoes every command): ``units``, ``timestep``, ``fixes`` ``[(style, args)]``, ``dump_every``,
     ``runs`` (steps of each ``run``), ``minimize``, ``neb``, plus ``warnings``/``errors`` counts
-    and the first error line."""
+    and the first error line. ``fixes`` are the fixes in force during the run the trajectory
+    comes from: of the runs while a dump was defined (all runs when none was), the longest, the
+    later one on a tie. An input that equilibrates under ``fix nvt``, ``unfix``-es it and dumps a
+    ``fix nve`` run is NVE, not NVT."""
     out = {"fixes": [], "runs": [], "minimize": False, "neb": False, "warnings": 0, "errors": 0}
+    every, active, dumps, states = [], {}, set(), []   # states: (steps, fixes, dumped) of each run
     with open_binary(path) as fh:
         for raw in fh:
             line = raw.decode("utf-8", "replace").split("#", 1)[0].strip()
@@ -180,17 +184,25 @@ def read_lammps_input(path) -> dict:
                 if isinstance(v, (int, float)):
                     out["timestep"] = float(v)
             elif word == "fix" and len(tok) > 3:
-                out["fixes"].append((tok[3], tok[4:]))
+                every.append((tok[3], tok[4:]))
+                active.pop(tok[1], None)   # a fix redefined under its ID moves to the end
+                active[tok[1]] = (tok[3], tok[4:])
             elif word == "unfix" and len(tok) > 1:
-                pass  # kept simple: a fix that was undone still says what the run was meant to be
+                active.pop(tok[1], None)
             elif word == "dump" and len(tok) > 4 and tok[4].isdigit():
                 out.setdefault("dump_every", int(tok[4]))
+                dumps.add(tok[1])
+            elif word == "undump" and len(tok) > 1:
+                dumps.discard(tok[1])
             elif word == "run" and len(tok) > 1 and tok[1].isdigit():
                 out["runs"].append(int(tok[1]))
+                states.append((int(tok[1]), list(active.values()), bool(dumps)))
             elif word == "minimize":
                 out["minimize"] = True
             elif word in ("neb", "neb/spin"):
                 out["neb"] = True
+    dumped = [st for st in states if st[2]] or states
+    out["fixes"] = max(reversed(dumped), key=lambda st: st[0])[1] if dumped else every
     return out
 
 

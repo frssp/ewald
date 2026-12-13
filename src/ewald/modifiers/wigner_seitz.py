@@ -70,8 +70,12 @@ class WignerSeitzAnalysis(Modifier):
             if "Particle Identifier" in ref:
                 out.particles["Site Identifier"] = ref["Particle Identifier"][site]
         else:
+            # the sites come from the reference frame, but the frame's global values (Time,
+            # Timestep, thermo columns, step results) are the current frame's, as in OVITO:
+            # a defect count against Time must not plot every frame at the reference time
             out = ref
-            out.attributes.update({k: v for k, v in data.attributes.items() if k not in out.attributes})
+            out.attributes.update(data.attributes)
+            out.tables.update(data.tables)
             out.particles["Occupancy"] = occ
         out.attributes["WignerSeitz.vacancy_count"] = vacancies
         out.attributes["WignerSeitz.interstitial_count"] = interstitials
