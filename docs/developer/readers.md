@@ -91,7 +91,11 @@ VASP XDATCAR, 256 atoms x 20,000 frames (162 MB):
 The frame index of a local dump, XDATCAR or extxyz file of 32 MB or more is kept on disk
 (`ewald.io.index_cache`, keyed by path, size and modification time), so a second open skips the
 scan (2026-11-03 in the container: 340 MB XDATCAR 3.9 s -> 0.02 s, 395 MB 1M-atom dump
-1.2 s -> 0.33 s, the rest being the first frame's header and checks).
+1.2 s -> 0.33 s, the rest being the first frame's header and checks). An OUTCAR keeps what its
+line search found (where each ionic step's lattice, positions and moments start, and the step's
+energies, pressure and stress), so the next open reads no more than the last step, and an OUTCAR
+VASP has appended to is searched only from where the kept part ends (2026-12-13: 139 MB, 40000
+steps, 5.2-5.9 s -> 0.25-0.3 s; what is left builds the per-step records and the thermo table).
 
 ## Open gaps
 

@@ -296,6 +296,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   cutoff 6 A: 3.4 ms, now 0.6 ms a frame). Every step that searches neighbors per frame gains
   (CoordinationAnalysis, CreateBonds, structure identification). `method="brute"` is still the
   array code. `Cell.perpendicular_widths` takes 6 us instead of 50.
+- A large OUTCAR opens again without being searched (D134): what the search for its ionic steps
+  found (where each step's lattice, positions and magnetic moments start, its energies, pressure
+  and stress) is kept in the cache folder next to the frame indexes of dumps and XDATCARs, for
+  files of 32 MB or more, under the file's size and modification time. A 139 MB OUTCAR of 40000
+  steps opens in 0.25-0.3 s instead of 5.2-5.9 s the second time; one VASP has appended to is
+  searched only from where the kept part ends; `EWALD_INDEX_CACHE=0` turns it off. The first
+  open and vasprun.xml are as before.
 - Trajectory steps keep reading the file in large pieces below more steps (D134):
   `UnwrapTrajectories` above MSD, VACF, IonicConductivity and the other all-frames steps no longer
   sends every frame through the pipeline; the file is read in pieces and unwrapped as the step

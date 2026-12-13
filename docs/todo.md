@@ -264,9 +264,12 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   `UnwrapTrajectories` and below the analysis steps that only add results (`reads_only`:
   CreateBonds, the structure identifiers, ...) the trajectory steps keep their batch read
   (Unwrap then MSD, XDATCAR 200 x 20000: 7.0 s, now 1.9 s; with a file's own 'Periodic Image'
-  counts or more than 1 GiB of positions it is frame by frame as before). Open from
-  that review: (B) OUTCAR and vasprun.xml are scanned in full on every open (a 139 MB OUTCAR of
-  40000 steps: 5.2-5.9 s); (D) GUI start: `MainWindow()` 1.9 s, of which
+  counts or more than 1 GiB of positions it is frame by frame as before). B done for OUTCAR: what
+  the line search found is kept on disk (a 139 MB OUTCAR of 40000 steps opens again in 0.25-0.3 s
+  instead of 5.2-5.9 s; a grown one is searched from where the kept part ends). Open from
+  that review: (B) vasprun.xml is still scanned in full on every open, the first open of an
+  OUTCAR still takes the full search (3.2 s of it `grep_lines`, 1.8 s reading the 600000 lines
+  found), and the first frame read in a process loads the compiled parser (0.4 s); (D) GUI start: `MainWindow()` 1.9 s, of which
   `import matplotlib.pyplot` on the GUI thread 0.46 s, the Render page 0.35-0.44 s, the Display
   panel's first refresh 0.26 s; (E) `SelfIntermediateScattering` 9-12 s (numpy FFT on one core) and
   `NonGaussianParameter` 13-16 s (array code); (G) Ask AI: 6.2 requests and 24 s a task in the
@@ -289,8 +292,8 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   the all-frames steps are; nondeterministic ones are the risk); sources without files
   (`StaticSource`, workflow folders, plugin schemes such as `aiida:`); a notebook run in a
   separate kernel restarts it on Run all, so nothing is kept there; the store's size is
-  Preferences › Compute › Memory (`performance.result_memory`, 512 MB). The frame index on disk now follows grown files and remote files; OUTCAR and
-  vasprun.xml are still scanned on every open (they only look for a few lines).
+  Preferences › Compute › Memory (`performance.result_memory`, 512 MB). The frame index on disk now follows grown files and remote files, and an OUTCAR keeps its
+  ionic steps there too (D134); vasprun.xml is still scanned on every open.
 - Structure identification at 108k atoms: the periodic kNN is a numba cell list now (0.10-0.22 s
   for k = 12-33, was 0.32-0.71 s with cKDTree + image padding). PTM (0.93 s) and Steinhardt
   (0.95 s) are now dominated by their per-atom kernels (PTM's C++ template matching, the Ylm

@@ -63,6 +63,10 @@ _OUTCAR_KEYS = "|".join((
 _OUTCAR_LITERALS = (b"Iteration", b"direct lattice vectors", b"TOTAL-FORCE", b"TOTEN", b"without entropy", b"in kB",
                     b"external pressure", b"magnetization", b"EKIN", b"ETOTAL", b"POTCAR:", b"ions per type",
                     b"NIONS =", b"position of ions in cartesian", b"General timing")
+# the scalar values of an ionic step, as the kept index numbers them (append only: the numbers are on disk)
+_OUTCAR_VALUES = ("Free Energy", "Energy", "Pressure", "Magnetization", "Kinetic Energy", "Temperature",
+                  "Total Energy")
+_OUTCAR_INDEX = 1   # layout of the kept index; another number makes older entries miss
 
 
 class OutcarReader(FrameReader):
@@ -76,8 +80,12 @@ class OutcarReader(FrameReader):
         size = file_size(self.path)
         # a running VASP may have written half a line; it is looked at again by refresh()
         self._scanned = complete_size(self.path, size) if size else None
-        hits = grep_lines(self.path, _OUTCAR_KEYS, _OUTCAR_LITERALS)
-        self._consume(hits if self._scanned is None else [h for h in hits if h[0] < self._scanned])
+        start = self._restore() if self._scanned is not None else 0   # what an earlier open found, kept on disk
+        kept = None
+        if self._scanned is None or start < self._scanned:
+            hits = grep_lines(self.path, _OUTCAR_KEYS, _OUTCAR_LITERALS, start=start)
+            self._consume(hits if self._scanned is None else [h for h in hits if h[0] < self._scanned])
+            kept = self._index() if self._scanned is not None else None
         counts = self._counts
         if counts is None:
             if self._scanned is not None or self._potcars:  # VASP has only just started writing it
@@ -96,6 +104,75 @@ class OutcarReader(FrameReader):
             raise IncompleteFileError(f"{path}: no ionic step with positions yet (VASP still running the first "
                                       f"one, or stopped)")
         self._set_incomplete(self._note(skipped))
+        if kept is not None:
+            from . import index_cache
+
+            index_cache.store(self.path, "outcar", **kept)
+
+    def _index(self) -> dict:
+        """What :meth:`_consume` has found so far as integer arrays, for
+        :mod:`ewald.io.index_cache`: the next open of the unchanged file skips the search, and one
+        of a file VASP has appended to searches only the new part (as :meth:`refresh` does).
+        Numbers are kept as the bits of their float64."""
+        steps = sorted(self._all_steps.items())
+        seen = dict.fromkeys(k for _, rec in steps for k in rec["values"])
+        order = [_OUTCAR_VALUES.index(k) for k in seen]   # columns in the order a fresh search meets them
+        names = [_OUTCAR_VALUES[i] for i in order]
+        nan = float("nan")
+        offsets = [[rec.get("pos", -1), -1 if rec.get("lat") is None else rec["lat"],
+                    *(rec["mag"].get(axis, -1) for axis in range(3))] for _, rec in steps]
+        values = [[rec["values"].get(k, nan) for k in names] + list(rec.get("kb", (nan,) * 6)) for _, rec in steps]
+        initial = (-1, -1) if self._initial is None else (self._initial[0], -1 if self._initial[1] is None
+                                                          else self._initial[1])
+        potcars = b"\n".join(b" ".join(p) for p in self._potcars)
+        return {"state": [_OUTCAR_INDEX, self._scanned, self._ionic, -1 if self._lattice is None else self._lattice,
+                          *initial, int(self._finished), -1 if self._natoms is None else self._natoms],
+                "counts": [] if self._counts is None else self._counts,
+                "potcars": np.frombuffer(potcars, dtype=np.uint8), "order": order,
+                "steps": [n for n, _ in steps], "offsets": np.array(offsets, dtype=np.int64).reshape(-1, 5),
+                "values": np.array(values, dtype=np.float64).reshape(len(steps), -1).view(np.int64)}
+
+    def _restore(self) -> int:
+        """Take the state an earlier open kept for this file (:meth:`_index`); the offset the
+        search goes on from, 0 when nothing fits."""
+        from . import index_cache
+
+        kept = index_cache.lookup(self.path, "outcar") or index_cache.lookup_prefix(self.path, "outcar")
+        try:
+            state = kept["state"].tolist()
+            version, scanned, ionic, lattice, initial, initial_lattice, finished, natoms = state
+            if version != _OUTCAR_INDEX or not 0 < scanned <= self._scanned:
+                return 0
+            names = [_OUTCAR_VALUES[i] for i in kept["order"].tolist()]
+            numbers, offsets = kept["steps"].tolist(), kept["offsets"]
+            moments = (offsets[:, 2:] >= 0).any(axis=1).tolist()
+            offsets = offsets.tolist()
+            values = np.ascontiguousarray(kept["values"]).view(np.float64)
+            if not (len(numbers) == len(offsets) == len(values)) or values.shape[1] != len(names) + 6:
+                return 0
+            missing = np.isnan(values)
+            have_kb, full = (~missing[:, len(names)]).tolist(), (~missing[:, :len(names)].any(axis=1)).tolist()
+            steps = {}
+            for n, off, row, kb, whole, mag in zip(numbers, offsets, values.tolist(), have_kb, full, moments):
+                rec = steps[n] = {"values": dict(zip(names, row)) if whole else
+                                  {k: x for k, x in zip(names, row) if x == x},
+                                  "mag": {axis: x for axis, x in enumerate(off[2:]) if x >= 0} if mag else {}}
+                if off[0] >= 0:
+                    rec["pos"], rec["lat"] = off[0], off[1] if off[1] >= 0 else None
+                if kb:
+                    rec["kb"] = row[len(names):]
+            potcars = kept["potcars"].astype(np.uint8).tobytes()
+            counts = kept["counts"].tolist()
+        except (TypeError, KeyError, ValueError, IndexError):   # nothing kept, or not in this layout
+            return 0
+        self._all_steps = steps
+        self._potcars = [line.split() for line in potcars.split(b"\n")] if potcars else []
+        self._counts = counts or None
+        self._natoms = natoms if natoms >= 0 else None
+        self._ionic, self._lattice = ionic, lattice if lattice >= 0 else None
+        self._initial = None if initial < 0 else (initial, initial_lattice if initial_lattice >= 0 else None)
+        self._finished = bool(finished)
+        return scanned
 
     def _note(self, skipped: bool) -> str | None:
         """What is missing, for :attr:`incomplete`; None for a finished run."""
@@ -162,9 +239,12 @@ class OutcarReader(FrameReader):
         steps = [(n, rec) for n, rec in sorted(self._all_steps.items()) if "pos" in rec]
         if not steps and self._initial is not None:  # no ionic step done yet: the starting structure
             steps = [(0, {"values": {}, "mag": {}, "pos": self._initial[0], "lat": self._initial[1], "initial": True})]
-        for _, rec in steps:
-            if "kb" in rec:
-                rec["values"]["Stress"] = _voigt_from_kb(*rec["kb"])
+        with_kb = [rec for _, rec in steps if "kb" in rec]
+        if with_kb:   # every step's stress in one go: a long MD run has tens of thousands
+            kb = np.array([rec["kb"] for rec in with_kb])
+            stress = _voigt_from_kb(*kb.T).T
+            for rec, row in zip(with_kb, stress):
+                rec["values"]["Stress"] = row
                 rec["values"].setdefault("Pressure", sum(rec["kb"][:3]) / 3)
         self._steps = steps
         complete = True
@@ -174,7 +254,7 @@ class OutcarReader(FrameReader):
             except (ValueError, IndexError):
                 self._steps = steps = steps[:-1]
                 complete = False
-        self.thermo = _table([{"Step": n, **{k: x for k, x in rec["values"].items() if np.isscalar(x)}}
+        self.thermo = _table([{"Step": n, **{k: x for k, x in rec["values"].items() if k != "Stress"}}
                               for n, rec in steps])
         return complete
 

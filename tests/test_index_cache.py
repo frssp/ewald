@@ -212,3 +212,99 @@ def test_windows_paths_name_entries_without_a_host(cache):
     # 'C:\\...' is a drive, never an SSH host: it is named as a local path
     name = index_cache._name("C:\\runs\\dump.lammpstrj")
     assert not name.startswith("remote")
+
+
+# ----------------------------------------------------------------------- OUTCAR
+def _same_outcar(a, b):
+    assert len(a) == len(b) and a.incomplete == b.incomplete and list(a.thermo) == list(b.thermo)
+    for key in a.thermo:
+        np.testing.assert_array_equal(a.thermo[key], b.thermo[key])
+    assert list(a.types) == list(b.types) and a.natoms == b.natoms
+    for i in range(len(a)):
+        x, y = a.read(i), b.read(i)
+        assert list(x.attributes) == list(y.attributes) and list(x.particles) == list(y.particles)
+        for key in x.attributes:
+            np.testing.assert_array_equal(x.attributes[key], y.attributes[key])
+        for key in x.particles:
+            np.testing.assert_array_equal(x.particles[key], y.particles[key])
+        np.testing.assert_array_equal(x.cell.matrix, y.cell.matrix)
+
+
+def _fresh_outcar(path, monkeypatch):
+    from ewald.io import vasp_output
+
+    with monkeypatch.context() as m:
+        m.setenv("EWALD_INDEX_CACHE", "0")
+        return vasp_output.OutcarReader(path)
+
+
+@pytest.mark.parametrize("name", ["OUTCAR", os.path.join("md", "OUTCAR")])
+@pytest.mark.parametrize("crlf", [False, True])
+def test_outcar_index_is_kept(cache, tmp_path, monkeypatch, name, crlf):
+    """What the search of an OUTCAR found (offsets, energies, stress of every ionic step) is kept:
+    the second open does not search the file and gives the same frames and table."""
+    from ewald.io import vasp_output
+
+    path = _copy(os.path.join(DATA, "vasp", name), tmp_path / "OUTCAR", crlf)
+    first = vasp_output.OutcarReader(path)
+    assert len(list(cache.glob("outcar-*.npz"))) == 1
+    with monkeypatch.context() as m:
+        m.setattr(vasp_output, "grep_lines", _no_scan)
+        again = vasp_output.OutcarReader(path)
+    _same_outcar(again, first)
+    _same_outcar(again, _fresh_outcar(path, monkeypatch))
+    assert again.refresh() is None
+
+
+@pytest.mark.parametrize("cut", [0.6, 0.68, 0.75, 0.9])
+def test_a_grown_outcar_is_searched_from_where_the_index_ends(cache, tmp_path, monkeypatch, cut):
+    """VASP went on writing: the next open takes the kept steps and searches only the new bytes,
+    also when the kept part ended inside a line or an ionic step."""
+    from ewald.io import vasp_output
+
+    with open(os.path.join(DATA, "vasp", "md", "OUTCAR"), "rb") as f:
+        raw = f.read()
+    path = str(tmp_path / "OUTCAR")
+    part = int(len(raw) * cut)
+    with open(path, "wb") as f:
+        f.write(raw[:part])
+    running = vasp_output.OutcarReader(path)
+    assert running.incomplete and running._scanned == raw.rfind(b"\n", 0, part) + 1
+    with open(path, "ab") as f:
+        f.write(raw[part:])
+    st = os.stat(path)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    calls = _counting(vasp_output, "grep_lines", monkeypatch)
+    grown = vasp_output.OutcarReader(path)
+    assert [c[1].get("start") for c in calls] == [running._scanned]
+    assert len(grown) > len(running)
+    _same_outcar(grown, _fresh_outcar(path, monkeypatch))
+    calls.clear()
+    _same_outcar(vasp_output.OutcarReader(path), grown)
+    assert not calls   # the whole file's index replaced the partial one
+
+
+def test_outcar_index_that_does_not_fit_is_ignored(cache, tmp_path, monkeypatch):
+    from ewald.io import vasp_output
+
+    path = _copy(os.path.join(DATA, "vasp", "md", "OUTCAR"), tmp_path / "OUTCAR")
+    first = vasp_output.OutcarReader(path)
+    kept = index_cache.lookup(path, "outcar")
+    calls = _counting(vasp_output, "grep_lines", monkeypatch)
+    for change in ({"state": [99, *kept["state"][1:]]},              # another layout
+                   {"state": kept["state"][:-1]},                      # fewer numbers than expected
+                   {"steps": kept["steps"][:-1]},                      # arrays that do not belong together
+                   {"order": [len(vasp_output._OUTCAR_VALUES) + 3] * len(kept["order"])}):
+        calls.clear()
+        assert index_cache.store(path, "outcar", **{**kept, **change})
+        _same_outcar(vasp_output.OutcarReader(path), first)
+        assert [c[1].get("start") for c in calls] == [0]
+    with open(path, "rb") as f:   # the same size and time, other content: rewritten files change one of them
+        raw = f.read()
+    st = os.stat(path)
+    with open(path, "wb") as f:
+        f.write(raw + b" trailing line\n")
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
+    calls.clear()
+    _same_outcar(vasp_output.OutcarReader(path), first)
+    assert [c[1].get("start") for c in calls] == [first._scanned]   # grew by a line: only that is searched

@@ -213,7 +213,9 @@ table for equilibration (see [Runs](runs.md)). Plugins add formats with `@table_
 
 OUTCAR and vasprun.xml are indexed by searching only for the lines that matter, so a large
 OUTCAR opens about three times faster than with ASE and holds one ionic step in memory at a
-time; over SSH the search runs as `grep` on the host. `format="vasp-out"` / `"vasp-xml"`
+time; over SSH the search runs as `grep` on the host. What the search of an OUTCAR of 32 MB or
+more found is kept in the cache folder, so opening it again does not search it, and one VASP has
+written more steps to is searched only from there (`EWALD_INDEX_CACHE=0` turns that off). `format="vasp-out"` / `"vasp-xml"`
 still use ASE's readers.
 
 ## NEB runs
