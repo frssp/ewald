@@ -1044,7 +1044,8 @@ def test_failed_cells_lists_errors():
 READ_ONLY_TOOLS = {"describe_frame", "describe_selection", "describe_trajectory", "event_details", "list_modifiers",
                    "show_pipeline", "set_frame", "evaluate_expression", "compute_rdf", "analyze_symmetry",
                    "compute_diffraction", "compute_msd", "check_run", "render_image", "get_view", "list_visuals",
-                   "list_overlays", "list_styles", "get_script", "python_api", "search_api", "list_cells", "read_cell", "list_codes"}
+                   "list_overlays", "list_styles", "get_script", "python_api", "search_api", "list_cells", "read_cell", "list_codes",
+                   "report_missing_step"}
 WORKFLOW_TOOLS = {"list_workflows", "describe_workflow"}   # read-only; offered with a workflow source (test_workflow.py)
 CELL_WRITING_TOOLS = set(tools_mod.CELL_WRITERS)
 CELL_EDITING_TOOLS = {"insert_cell", "edit_cell", "move_cell", "delete_cell", "run_cell"}
@@ -1083,7 +1084,8 @@ def test_read_only_tools_change_nothing(cu_file, fake_render):
     calls = {"describe_selection": {"indices": [0], "image": False}, "event_details": {"frame": 1},
              "evaluate_expression": {"expression": "Coordination > 0"}, "compute_rdf": {"cutoff": 4.0},
              "set_frame": {"frame": 2}, "render_image": {"theme": "VESTA", "direction": "x"},
-             "read_cell": {"index": 0}, "search_api": {"query": "coordination"}}
+             "read_cell": {"index": 0}, "search_api": {"query": "coordination"},
+             "report_missing_step": {"goal": "octahedral tilt angles"}}
     for name in sorted(READ_ONLY_TOOLS):
         r = ts.call(name, calls.get(name, {}))
         assert not r.is_error, (name, r.content)
@@ -1335,15 +1337,15 @@ def test_builtin_tools_come_from_their_group_modules_in_a_fixed_order():
 
     ts = Toolset()
     builtin = [name for name, tool in ts.tools.items() if not tool.plugin]
-    assert builtin[:34] == [
+    assert builtin[:35] == [
         "load_structure", "describe_frame", "describe_selection", "describe_trajectory", "event_details",
         "list_modifiers", "add_modifier", "remove_modifier", "show_pipeline", "set_frame", "evaluate_expression",
         "compute_rdf", "analyze_symmetry", "compute_diffraction", "compute_msd", "check_run",
         "render_image", "get_view", "set_view", "list_visuals", "add_visual", "remove_visual", "list_overlays",
         "add_overlay", "remove_overlay", "list_styles",
-        "export_file", "get_script", "python_api", "search_api",
+        "export_file", "get_script", "python_api", "search_api", "report_missing_step",
         "list_workflows", "open_workflow", "describe_workflow", "add_analysis"]
-    modules = {ts.tools[n].function.__module__.rsplit(".", 1)[-1] for n in builtin[:34]}
+    modules = {ts.tools[n].function.__module__.rsplit(".", 1)[-1] for n in builtin[:35]}
     assert modules == {"structure", "analysis", "view", "export", "workflows"}
 
 

@@ -11,9 +11,17 @@ from ..pipeline import Modifier
 class CoordinationAnalysis(Modifier):
     """Coordination numbers within ``cutoff`` and the radial distribution function.
 
-    Writes 'Coordination' and the table ``tables['coordination-rdf']`` with
-    columns ``r`` and ``g(r)`` (plus partial ``g(r) A-B`` columns if ``partial``).
+    Writes 'Coordination', ``tables['coordination-rdf']`` (``r``, ``g(r)``, ``g(r) A-B`` if
+    ``partial``) and the first shell: ``.first_peak``, ``.first_minimum``, ``.first_shell``.
     Runs on the pipeline's device (``compute(device="cuda")``).
+
+    Those (``CoordinationAnalysis.first_peak``, ``.first_peak_height``, ``.first_minimum``,
+    ``.first_shell``) are there when the cutoff reaches past the first minimum: ``first_peak`` is r
+    of the first clear maximum and ``first_peak_height`` g there, ``first_minimum`` the r of the minimum
+    after it (a natural coordination cutoff), ``first_shell`` the mean number of neighbors closer
+    than that, counted from the distances rather than the histogram. Per pair the names end in
+    ``.A-B``, and ``first_shell.A-B`` is the mean number of B atoms around an A atom (both orders
+    are given). ``CoordinationAnalysis.choices`` says how peak and minimum were found.
     """
 
     ALIASES = {"number_of_bins": "bins"}   # OVITO's name
@@ -35,6 +43,61 @@ class CoordinationAnalysis(Modifier):
         data.tables["coordination-rdf"] = rdf_from_pairs(
             dist, n, volume, self.cutoff, self.bins, be, half=True,
             i=i, j=j, types=data.types if self.partial else None)
+        self._first_shells(data, be, i, j, dist)
+
+    def _first_shells(self, data, be, i, j, dist):
+        """The first-shell attributes (class docstring) of the g(r) columns just written."""
+        from .. import choices
+        from ..kernels import first_shell
+
+        table = data.tables["coordination-rdf"]
+        r = np.asarray(table["r"])
+        attrs = data.attributes
+        dist = be.to_numpy(dist)
+        names, codes = (np.unique(np.asarray(data.types), return_inverse=True) if self.partial else ((), None))
+        counts = np.bincount(codes, minlength=len(names)) if codes is not None else None
+        found = missing = 0
+        for column, g in table.items():
+            if column == "r":
+                continue
+            shell = first_shell(r, g)
+            pair = column[len("g(r) "):] if column != "g(r)" else ""
+            suffix = f".{pair}" if pair else ""
+            if shell is None:
+                missing += 1
+                continue
+            found += 1
+            peak, low, height = shell
+            rmin = float(r[low])
+            attrs[f"CoordinationAnalysis.first_peak{suffix}"] = float(r[peak])
+            attrs[f"CoordinationAnalysis.first_peak_height{suffix}"] = height
+            attrs[f"CoordinationAnalysis.first_minimum{suffix}"] = rmin
+            close = dist < rmin
+            if not pair:
+                attrs["CoordinationAnalysis.first_shell"] = 2.0 * int(close.sum()) / max(data.count, 1)
+                continue
+            a, b = pair.split("-", 1) if pair.count("-") == 1 else (None, None)
+            ia = int(np.searchsorted(names, a)) if a is not None else -1
+            ib = int(np.searchsorted(names, b)) if b is not None else -1
+            if not (0 <= ia < len(names) and names[ia] == a and 0 <= ib < len(names) and names[ib] == b):
+                continue
+            ti, tj = codes[be.to_numpy(i)[close]], codes[be.to_numpy(j)[close]]
+            if ia == ib:
+                n_ab = 2 * int(((ti == ia) & (tj == ia)).sum())
+                attrs[f"CoordinationAnalysis.first_shell.{a}-{a}"] = n_ab / max(int(counts[ia]), 1)
+            else:
+                n_ab = int((((ti == ia) & (tj == ib)) | ((ti == ib) & (tj == ia))).sum())
+                attrs[f"CoordinationAnalysis.first_shell.{a}-{b}"] = n_ab / max(int(counts[ia]), 1)
+                attrs[f"CoordinationAnalysis.first_shell.{b}-{a}"] = n_ab / max(int(counts[ib]), 1)
+        if found:
+            choices.note(attrs, "CoordinationAnalysis",
+                         "first peak and first minimum of this frame's g(r) smoothed over 0.1 A; first_shell "
+                         "counts neighbors closer than first_minimum (a time average is steadier: "
+                         "TimeAveraging('table:coordination-rdf') writes TimeAveraging.first_*)")
+        if missing:
+            choices.note(attrs, "CoordinationAnalysis",
+                         f"no first minimum within cutoff {self.cutoff:g} A for {missing} g(r) column(s): "
+                         "raise cutoff to get first_shell")
 
 
 class CalculateDisplacements(Modifier):

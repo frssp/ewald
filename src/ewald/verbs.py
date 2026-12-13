@@ -298,7 +298,8 @@ def _timing_note(info, style=None) -> str:
 def rdf(pipe, cutoff: float = 6.0, bins: int = 200, partial: bool = False, frame: int = 0) -> Table:
     """Radial distribution function g(r) up to ``cutoff`` (Angstrom), per type pair with
     ``partial=True``: adds :class:`~ewald.modifiers.CoordinationAnalysis` (which also writes the
-    ``Coordination`` property) and returns its ``coordination-rdf`` table."""
+    ``Coordination`` property) and returns its ``coordination-rdf`` table, whose ``attributes`` hold
+    the first peak, first minimum and first-shell count (``CoordinationAnalysis.first_*``)."""
     from .modifiers import CoordinationAnalysis
 
     return _verb(pipe, CoordinationAnalysis, "coordination-rdf", frame, cutoff=cutoff, bins=bins,

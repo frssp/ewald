@@ -13,7 +13,7 @@ from collections import Counter
 import numpy as np
 
 from ..data import DataCollection
-from ..kernels import rdf
+from ..kernels import first_shell, rdf
 from ..neighbors import find_pairs
 
 #: Below this distance (Angstrom) two atoms are reported as overlapping.
@@ -59,19 +59,8 @@ def suggest_cutoff(data: DataCollection, rmax: float = 6.0, nbins: int = 240) ->
     r, g = np.asarray(table["r"]), np.asarray(table["g(r)"])
     if not np.any(g > 0):
         return None
-    g = np.convolve(g, np.ones(3) / 3, mode="same")
-    gmax = g.max()  # first clear peak (not the global max: diamond's 2nd shell is higher)
-    ipk = next(k for k in range(1, len(g) - 1)
-               if g[k] >= 0.3 * gmax and g[k] >= g[k - 1] and g[k] >= g[k + 1])
-    after = g[ipk:]
-    # first local minimum after the peak that is clearly below it
-    for k in range(1, len(after) - 1):
-        if after[k] <= after[k - 1] and after[k] <= after[k + 1] and after[k] < 0.6 * after[0]:
-            end = k  # crystals: g(r) sits on a flat zero between shells -> take the gap's middle
-            while end + 1 < len(after) and after[end + 1] <= after[k] + 1e-9:
-                end += 1
-            return float(r[ipk + (k + end) // 2])
-    return None
+    shell = first_shell(r, g)
+    return None if shell is None else float(r[shell[1]])   # (peak, minimum, height)
 
 
 def coordination_summary(data: DataCollection, cutoff: float) -> dict:

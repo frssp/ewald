@@ -63,7 +63,8 @@ differences from OVITO). ewald reads like OVITO but particle types are names, no
 
 _REST = """\
 Computations over frames or atoms belong in steps: before you write one, call search_api with what \
-it computes and use the step it finds; otherwise write a Python step (a cell headed \
+it computes and use the step it finds (a step's attributes and tables often hold the number already: \
+peaks, means, fitted values); when it finds none, call report_missing_step once and write a Python step (a cell headed \
 '# %% name [each frame]' or '[all frames]') that stores its result in data.tables[...] or a particle \
 property, and plot it with show(pipe, table=...). Plain code cells are for one-off reading and \
 printing. Draw figures with ewald: show(pipe, table=...), the tables the verbs return (rdf, msd, \
@@ -110,7 +111,9 @@ _NO_REFERENCE = (
     ("Look up what you need with search_api (signatures and whole docstrings); python_api returns the "
      "whole reference when you need the general rules (data model, expressions, differences from "
      "OVITO). ", ""),
-    ("call search_api with what it computes and use the step it finds", "use a step of ewald that computes it"),
+    ("call search_api with what it computes and use the step it finds (a step's attributes and tables often hold "
+     "the number already: peaks, means, fitted values); when it finds none, call report_missing_step once and "
+     "write", "use a step of ewald that computes it; otherwise write"),
 )
 
 

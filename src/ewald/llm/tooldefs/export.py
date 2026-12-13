@@ -92,8 +92,9 @@ def register(self) -> None:
     @T("search_api",
        "Search the ewald API reference (steps, verbs, functions, recipes and the modifier plugins installed "
        "here) for what does a job, e.g. 'Li site hops residence time' or 'ring statistics'. Returns the best "
-       "matching entries with their signatures and outputs. Call it before you write a Python step or "
-       "hand-written numpy/matplotlib for an analysis, and use the step it finds instead.",
+       "matching entries with their signatures and outputs, and plugins the user could install. Call it "
+       "before you write a Python step or hand-written numpy/matplotlib for an analysis, and use the step it "
+       "finds instead.",
        _obj({"query": {"type": "string", "description": "what you want to compute or draw, in plain words "
                                                         "(English; Korean terms of the field are read too)"},
              "limit": {"type": "integer", "description": "entries to return (default 6)"}}, ["query"]))
@@ -103,3 +104,19 @@ def register(self) -> None:
         hits = search_reference(str(query), max(1, min(int(limit), 15)), with_plugins=True)
         return {"query": query, "results": [{"section": h["section"], "text": h["text"][:4000]} for h in hits],
                 **({} if hits else {"note": "nothing matched; python_api has the whole reference"})}
+
+    @T("report_missing_step",
+       "Note a computation ewald has no step or function for, when search_api found none and you are about "
+       "to write it yourself (once per computation). It changes nothing in the notebook: it adds a line to "
+       "the list of steps ewald may get next (missing-steps.jsonl in the settings folder).",
+       _obj({"goal": {"type": "string", "description": "what you needed, in plain words, e.g. 'octahedral tilt "
+                                                       "angles per frame'"},
+             "searched": {"type": "string", "description": "the search_api queries you tried"}}, ["goal"]))
+    def report_missing_step(goal, searched=""):
+        from ..missing import record
+
+        entry = record(goal, searched)
+        self.missing_steps.append(entry)
+        return {"recorded": entry["goal"], "next": "write it as a Python step ('# %% name [each frame]' or "
+                                                   "'[all frames]') that stores its result in data.tables or "
+                                                   "a particle property"}

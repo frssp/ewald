@@ -120,7 +120,8 @@ _PATHISH = re.compile(r"\S*[/\\]\S*|\S+\.(?:gz|xyz|extxyz|cif|dat|yaml|csv|lammp
 def related_part(question: str, limit: int = 4) -> str:
     """The steps and functions of the API reference that match ``question``'s words (paths and file
     names left out), one line each, as a question carries them ('' when nothing matches)."""
-    from .reference import FUNCTIONS, _documented, _first_sentence, _doc, _signature, search_reference
+    from .reference import (FUNCTIONS, INSTALLABLE, _doc, _documented, _first_sentence, _signature,
+                            search_reference)
 
     from .. import modifiers
     from ..notebook import IMPORTS
@@ -132,6 +133,13 @@ def related_part(question: str, limit: int = 4) -> str:
     for hit in hits:
         if hit["score"] < max(6.0, 0.5 * hits[0]["score"]):   # weak matches are noise ("again")
             break
+        if hit["section"] == INSTALLABLE:
+            lines.append("- " + hit["text"].split(": ", 1)[0].replace(" here;", ";")
+                         + f": {hit['text'].split(': ', 1)[-1].split('. ', 1)[0]}. The user installs it in the "
+                           "Plugins side bar.")
+            if len(lines) == limit:
+                break
+            continue
         m = re.match(r"- `(\w+)\(", hit["text"])
         obj = _documented(m.group(1)) if m else None
         if obj is None:

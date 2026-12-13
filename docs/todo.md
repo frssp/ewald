@@ -49,8 +49,15 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `research` category has eight tasks (series checked from OSZICARs, Li conductivity with its
   charges and volume, carbon ring statistics added): Opus 8/8, Sonnet 15/16 (one conductivity run
   without a figure). Open: more tasks from the owner's own requests; steps whose choices are not
-  recorded yet (CreateBonds' cutoffs by mode, CoordinationAnalysis, Voronoi, the PTM/CNA
-  thresholds). `StructureFactor` (direct) now goes through the atoms in
+  recorded yet (CreateBonds' cutoffs by mode, Voronoi, the PTM/CNA thresholds). Since
+  2026-12-13 (D132) the 183 `search_api` queries of all saved runs were checked: the search found
+  the right step for nearly all of them, and the hand-written code that was left computed numbers
+  the step did not give (g(r)'s first peak, minimum and shell count, the mean bond angle), which
+  `CoordinationAnalysis` and `BondAngleDistribution` now write; `search_api` names catalog plugins
+  that are not installed, `report_missing_step` keeps `ai/missing-steps.jsonl`, and `ewald eval`
+  counts `ewald_steps`. Searches that found nothing because nothing exists: primitive cell (6
+  queries; structure editing is deferred), kinetic temperature per frame from velocities (3),
+  surface site classification (corner/edge/facet), octahedral tilt and polyhedron rotation. `StructureFactor` (direct) now goes through the atoms in
   chunks and sums only the part of each reciprocal plane inside `q_max` (100k atoms, x-ray,
   q_max 10 in the container: 96 s and 3.0 GB, now 67 s and 1.9 GB); the |g| grid, the amplitudes
   and the x-ray weight grids are still whole (about 0.8 GB there).

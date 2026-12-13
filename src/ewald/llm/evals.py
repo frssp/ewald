@@ -36,6 +36,7 @@ import re
 import shutil
 import tempfile
 import time
+import warnings
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -49,7 +50,7 @@ from .tools import Toolset
 EXAMPLE_PLUGINS = Path(__file__).resolve().parents[3] / "examples" / "plugins"
 
 #: The tools the baseline arm (``reference=False``) runs without: ewald's API reference.
-REFERENCE_TOOLS = ("search_api", "python_api")
+REFERENCE_TOOLS = ("search_api", "python_api", "report_missing_step")
 
 #: Appended to every task prompt, so numeric answers can be graded.
 ANSWER_HINT = ("\n\n(This question is part of an automated evaluation. Work in the notebook as usual. "
@@ -486,9 +487,12 @@ def _cell_trees(nb):
             continue
         src = "\n".join("" if ln.lstrip().startswith(("%", "!")) else ln for ln in c.source.splitlines())
         try:
-            yield c, ast.parse(src)
+            with warnings.catch_warnings():     # a model's "\(" in a string is the model's warning
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(src)
         except SyntaxError:
             continue
+        yield c, tree
 
 
 def own_plot_cells(nb) -> int:
@@ -560,10 +564,29 @@ def in_place_writes(nb) -> int:
     return n
 
 
+def ewald_steps(nb) -> int:
+    """How many calls in the code cells of ``nb`` use an analysis ewald already has: a step class of
+    :mod:`ewald.modifiers` (``pipe.add(MeanSquaredDisplacement(...))``) or a verb that adds one
+    (``rdf(pipe)``, ``msd(pipe)``); the counterpart of the hand-written code ``code_lines`` counts."""
+    import ast
+
+    from .. import modifiers, verbs
+
+    names = set(modifiers.__all__) | (set(verbs.__all__) - {"Table", "load_table"})
+    n = 0
+    for _c, tree in _cell_trees(nb):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                f = node.func
+                n += (f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else "") in names
+    return n
+
+
 #: The code analysers every task reports (``TaskResult.code_report``), as ALCHEMI's skill eval
 #: reports its machine checks on every trial: how often a model falls back to habits ewald has a
 #: better way for. A task fails on them only where its checks say so.
-CODE_ANALYSERS = {"own_plots": own_plot_cells, "frame_loops": frame_compute_loops, "in_place": in_place_writes}
+CODE_ANALYSERS = {"own_plots": own_plot_cells, "frame_loops": frame_compute_loops, "in_place": in_place_writes,
+                  "ewald_steps": ewald_steps}
 
 
 def code_report(nb) -> dict:
@@ -771,6 +794,7 @@ class TaskResult:
     tool_errors: int = 0
     tools: list = field(default_factory=list)      # tool names in call order
     tool_error_messages: list = field(default_factory=list)   # [tool, start of its error], what to fix
+    missing_steps: list = field(default_factory=list)   # goals the model reported with report_missing_step
     requests: int = 0
     tokens: dict = field(default_factory=dict)     # input, output, cache_read, cache_write
     cost: float | None = None
@@ -1045,6 +1069,7 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
         result.score = round(sum(ok for _, ok, _ in result.checks) / len(result.checks), 4) if result.checks else None
         result.code_lines = code_lines(ts.notebook) if ts.notebook is not None else 0
         result.code_report = code_report(ts.notebook) if ts.notebook is not None else {}
+        result.missing_steps = [e["goal"] for e in ts.missing_steps]
 
         state = [c for c in task.checks if c.state]
         if task.reproducible and state and ts.notebook is not None:
@@ -1230,6 +1255,7 @@ def summarize(results: list[dict]) -> dict:
         "tool_calls": sum(r["tool_calls"] for r in ran),
         "tool_calls_per_task": round(sum(r["tool_calls"] for r in ran) / len(ran), 2) if ran else None,
         "tool_errors": sum(r["tool_errors"] for r in ran),
+        "missing_steps": [f"{r['id']}: {g}" for r in ran for g in r.get("missing_steps", [])],
         "requests": sum(r["requests"] for r in ran),
         "tokens": tokens,
         "cost": round(sum(costs), 4) if costs else None,

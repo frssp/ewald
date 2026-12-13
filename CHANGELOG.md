@@ -10,6 +10,16 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Ask AI finds and uses ewald's steps more (D132): `CoordinationAnalysis` (and the `rdf` table)
+  writes g(r)'s first shell as attributes (`.first_peak`, `.first_peak_height`, `.first_minimum`,
+  `.first_shell`, per type pair with `partial`), and `TimeAveraging` the same of an averaged g(r); `BondAngleDistribution` writes the mean, spread and
+  count of the angles (`.mean`, `.std`, `.count`); `search_api` also names plugins of the last
+  catalog read that are not installed (kept in `plugin-catalog-cache.json` in the settings folder,
+  `plugin_catalog.cached_catalog()`); the new `report_missing_step` tool keeps a local list of
+  computations Ask AI needed and ewald has no step for (`ai/missing-steps.jsonl`); `ewald eval`
+  reports `ewald_steps` (calls of ewald's steps and verbs) and each task's missing steps. Models
+  computed these numbers by hand after finding the right step.
+
 - `VelocityAutocorrelation` also writes the vibrational density of states (`tables["vdos"]`:
   `Frequency`, `Wavenumber` in cm⁻¹ with ps, `VDOS` and per type, unit area; attribute
   `VelocityAutocorrelation.vdos_peak`; new last parameter `vdos_window`), and the new
