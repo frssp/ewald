@@ -361,7 +361,12 @@ recomputes them.
   `fit_time=(t0, t1)` in the units of `time_per_frame`. The attributes
   `MeanSquaredDisplacement.fit_start` and `.fit_end` give the window that was fitted.
 - `VelocityAutocorrelation(time_per_frame, ...)`: VACF from velocities or differentiated
-  positions, with the Green-Kubo diffusion coefficient.
+  positions, with the Green-Kubo diffusion coefficient, and the vibrational density of states
+  (`tables["vdos"]`: the VACF's cosine transform, Frequency in THz and Wavenumber in cm⁻¹ with
+  `time_per_frame` in ps). `vdos_window` sets how much of the VACF goes in (default: a quarter
+  of the averaging window); shorter is smoother and broader. On a 300 K Cu EAM run the TA and
+  LA peaks (4.55 and 7.05 THz) sit within 0.1 THz of the harmonic phonon DOS of the same
+  potential.
 - `TimeAveraging(operate_on)`: average of a table, attribute or property over frames, for
   example the time-averaged g(r) with `"table:coordination-rdf"`.
 - `TimeSeries(operate_on)`: attributes as a function of time.
@@ -447,6 +452,12 @@ default in every modifier, as in OVITO, D55).
   default q is 2π/d for the mean spacing d of the analyzed particles.
 - `NonGaussianParameter()`: α₂(t) = 3⟨Δr⁴⟩ / 5⟨Δr²⟩² − 1, zero for Fickian motion and
   peaked at the hopping time scale.
+- `LindemannIndex(window=0, cutoff=0.0)`: Berry's pair Lindemann index, the relative
+  fluctuation of neighbor distances, per atom and per block of `window` frames
+  (`tables["lindemann"]` with the block's mean thermo temperature when a log is loaded). A
+  crystal stays below about 0.1 and melting jumps to 0.3: in a Cu EAM heating run (300 to
+  2200 K in 200 ps) it goes from 0.11 to 0.36 between 1570 and 1680 K, where the volume jumps,
+  while PTM's FCC fraction already falls from 800 K on thermal noise.
 - `SiteHopping(sites=None, site_type="", site_radius=0.0, min_stay=0.0)`: assigns each mobile
   ion to a site (its own position at `start`, an array of positions, the atoms of a structure
   file such as the ideal Li sublattice, or `sites="density"`: the maxima of the ions'

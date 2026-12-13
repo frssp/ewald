@@ -1731,6 +1731,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Alternatives:** keep it off (recommended), the reading staying in the chat.
 - **Landed:** public PR #208.
 
+### D131. Vibrational DOS and the Lindemann index are built in (2026-12-13)
+
+- **Decision:** `VelocityAutocorrelation` also writes the vibrational density of states
+  (the VACF's cosine transform) and a new `LindemannIndex` step gives Berry's pair index per
+  atom and per block of frames. Repeating analyses from papers on LAMMPS runs, Ask AI wrote both
+  by hand (a cosine transform for the Cu phonon DOS, 40 lines for the Lindemann index of a
+  heating run). Claude proposed adding both; the owner picked "둘 다 추가" on the decision card
+  and gave no further reason.
+- **Alternatives:** only the vibrational DOS; neither for now (left in docs/todo.md).
+- **Landed:** public PR #210.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

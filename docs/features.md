@@ -11,7 +11,7 @@ in the [TODO list](todo.md); how each feature works is in the rest of this manua
 
 ## Modifiers
 
-65 built-in modifiers in `ewald.modifiers` (OVITO spellings such as `CommonNeighborAnalysisModifier` also import). Details: [Modifiers](user/modifiers.md).
+66 built-in modifiers in `ewald.modifiers` (OVITO spellings such as `CommonNeighborAnalysisModifier` also import). Details: [Modifiers](user/modifiers.md).
 
 ### Analysis
 
@@ -181,6 +181,7 @@ in the [TODO list](todo.md); how each feature works is in the rest of this manua
 | `SelfIntermediateScattering` | Self intermediate scattering function F_s(q, t) and its relaxation time. |
 | `NonGaussianParameter` | Non-Gaussian parameter alpha_2(t) = 3 <dr^4> / (5 <dr^2>^2) - 1 of the displacements. |
 | `SiteHopping` | Site occupancy, hops between sites and residence times of mobile ions. |
+| `LindemannIndex` | Lindemann index: how much neighbor distances fluctuate, the classic melting criterion. |
 
 ### vectors
 
@@ -744,7 +745,8 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
     - Structure factor S(q)
   - Trajectory
     - Mean squared displacement / diffusion
-    - Velocity autocorrelation
+    - Velocity autocorrelation / vibrational DOS
+    - Lindemann index (melting)
     - Time averaging (g(r), attributes)
     - Time series of attributes
     - Trajectory lines / paths

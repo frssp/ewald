@@ -59,9 +59,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 - Left from repeating analyses from papers on LAMMPS runs (2026-12-13, LJ argon, Cu EAM 300 K /
   heating, SW a-Si, 1 keV Cu cascade; numbers matched LAMMPS' own `compute msd/vacf/voronoi`,
-  matscipy rings and ASE angles): no vibrational DOS (power spectrum of the VACF, what papers plot
-  next to the VACF; Ask AI wrote the cosine transform by hand) and no Lindemann index step (Ask AI
-  wrote 40 lines for it); MSD and friends unwrap by minimum image between frames and do not use
+  matscipy rings and ASE angles; vibrational DOS and `LindemannIndex` added, D131): MSD and friends unwrap by minimum image between frames and do not use
   the dump's image flags `ix iy iz`, which would be exact for sparse dumps; `run_info` gives a
   variable-timestep run (`fix dt/reset`) one time per frame from its first frames although the
   dump has `ITEM: TIME`; `show(table, x="t")` is a TypeError (Ask AI tried it); PTM/CNA FCC

@@ -300,6 +300,12 @@ The AI's `set_view` / `get_view` tools take the same settings.
   `SelfIntermediateScattering(q)` (F_s(q,t), `.relaxation_time`), `NonGaussianParameter()` (alpha_2) and
   `SiteHopping(sites, site_radius)` (hops, residence times, jump D). Put `SelectType("Li")` above them with
   `only_selected=True` to analyze one species; `time_per_frame` is in ps.
+- Vibrations and melting: `VelocityAutocorrelation(time_per_frame=...)` also writes `tables['vdos']` (`Frequency` THz,
+  `Wavenumber` cm^-1, `VDOS`, per type; `.vdos_peak`; `vdos_window` in ps sets the smoothing): the phonon DOS of an MD
+  run, no hand-written Fourier transform. `LindemannIndex(window=frames per block, time_per_frame=...)` gives
+  `tables['lindemann']` (`Time`, `Lindemann Index`, and the block's mean `Temp` when a log is loaded) and the per-atom
+  'Lindemann Index': in a heating run melting is where it jumps past ~0.1; PTM/CNA FCC fractions already fall from
+  thermal noise well below the melting point, so read melting from the volume jump or the Lindemann index.
 - Volumetric files (`CHGCAR`, `CHG`, `PARCHG`, `AECCAR*`, `LOCPOT`, `ELFCAR`, `*.cube`): `import_file` gives the atoms
   plus `data.grids[name]` (a `VoxelGrid`: `.shape`, `.domain` (a Cell), `grid["Charge Density"]` (e/A^3, already divided
   by the cell volume), `"Magnetization"`, `"Spin Up"`/`"Spin Down"`, `"Potential"`, `"ELF"`, cube `"Value"`,

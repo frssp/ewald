@@ -54,7 +54,8 @@ MODIFIER_MENU = {
     },
     "Trajectory": {
         "Mean squared displacement / diffusion": mods.MeanSquaredDisplacement,
-        "Velocity autocorrelation": mods.VelocityAutocorrelation,
+        "Velocity autocorrelation / vibrational DOS": mods.VelocityAutocorrelation,
+        "Lindemann index (melting)": mods.LindemannIndex,
         "Time averaging (g(r), attributes)": mods.TimeAveraging,
         "Time series of attributes": mods.TimeSeries,
         "Trajectory lines / paths": mods.GenerateTrajectoryLines,
@@ -129,7 +130,8 @@ _VECTORS = ("Force", "Displacement", "Velocity", "Magnetic Moment", "Dipole Orie
 _BOND_STEPS = ("BondAngleDistribution", "BondLengthDistribution", "FindRings")
 _TRAJECTORY_STEPS = ("MeanSquaredDisplacement", "VelocityAutocorrelation", "TimeSeries", "TimeAveraging",
                      "GenerateTrajectoryLines", "NebEnergyProfile", "OverlayFrames", "IonicConductivity",
-                     "VanHoveCorrelation", "SelfIntermediateScattering", "NonGaussianParameter", "SiteHopping")
+                     "VanHoveCorrelation", "SelfIntermediateScattering", "NonGaussianParameter", "SiteHopping",
+                     "LindemannIndex")
 
 
 def step_unavailable(mod, data, pipeline=None) -> str | None:

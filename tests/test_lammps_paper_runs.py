@@ -1,4 +1,5 @@
-"""What analyses from papers met on real LAMMPS runs (2026-12-13, LJ argon, Cu EAM heating, a 1 keV
+"""What analyses from papers met on real LAMMPS runs, and the two steps they lacked (vibrational DOS,
+Lindemann index; D131) (2026-12-13, LJ argon, Cu EAM heating, a 1 keV
 Cu cascade): multi-stage inputs (``fix nvt`` + ``unfix`` + ``fix nve``, ``reset_timestep 0``), dumps
 of wrapped ``x y z`` with image flags, Wigner-Seitz defect counts against time, and the powder
 pattern of a thermally displaced supercell. Each test writes a small run of that shape."""
@@ -163,3 +164,76 @@ def test_powder_peak_of_a_hot_supercell_is_named_by_the_reflections_that_carry_i
     assert hkl == [(6, 6, 6), (0, 0, 12), (0, 12, 12)]
     assert list(p["Multiplicity"][top]) == [8, 6, 12]
     assert p["2theta"][top[0]] == pytest.approx(43.35, abs=0.01)
+
+
+def test_vibrational_dos_finds_the_frequency_of_the_velocities(tmp_path):
+    """Atoms vibrating at 5 THz give a VDOS peak at 5 THz (166.8 cm^-1) of unit area."""
+    from ewald.kernels import vibrational_dos
+
+    t = np.arange(400) * 0.01                                   # ps
+    f, g = vibrational_dos(t, np.cos(2 * np.pi * 5.0 * t), window=200)
+    assert f[np.argmax(g)] == pytest.approx(5.0, abs=0.15)
+    assert np.sum(0.5 * (g[1:] + g[:-1]) * np.diff(f)) == pytest.approx(1.0)
+    rng = np.random.default_rng(0)
+    phase = rng.uniform(0, 2 * np.pi, (6, 1))
+    lines = []
+    for k, tk in enumerate(t):
+        v = np.cos(2 * np.pi * 5.0 * tk + phase) * np.array([[1.0, 0.5, -0.3]])
+        lines += ["ITEM: TIMESTEP", str(10 * k), "ITEM: NUMBER OF ATOMS", "6", "ITEM: BOX BOUNDS pp pp pp",
+                  *["0 10"] * 3, "ITEM: ATOMS id type x y z vx vy vz"]
+        lines += [f"{i + 1} 1 {i + 1}.0 5.0 5.0 {a:.6f} {b:.6f} {c:.6f}" for i, (a, b, c) in enumerate(v)]
+    _write(tmp_path / "dump.vel", "\n".join(lines) + "\n", crlf=True)
+    pipe = import_file(tmp_path / "dump.vel")
+    from ewald.modifiers import VelocityAutocorrelation
+
+    pipe.add(VelocityAutocorrelation(time_per_frame=0.01, vdos_window=2.0))
+    d = pipe.compute()
+    vdos = d.tables["vdos"]
+    assert d.attributes["VelocityAutocorrelation.vdos_peak"] == pytest.approx(5.0, abs=0.15)
+    assert np.asarray(vdos["Wavenumber"])[1] == pytest.approx(np.asarray(vdos["Frequency"])[1] * 33.35641)
+    assert d.units[("vdos", "Frequency")] == "THz"
+    assert "VDOS from the VACF up to 1.99 ps" in d.attributes["VelocityAutocorrelation.choices"]
+
+
+def _brute_lindemann(true, box, cutoff, window):
+    """Berry's pair index from unwrapped positions by the definition, pairs from the block start."""
+    out = []
+    for s in range(0, len(true), window):
+        x = true[s:s + window]
+        d0 = x[0][None] - x[0][:, None]
+        img = -np.round(d0 / box) * box
+        r = np.linalg.norm(x[:, None, :, :] - x[:, :, None, :] + img[None], axis=-1)   # (T, N, N), j - i
+        n = len(x[0])
+        near = (r[0] < cutoff) & ~np.eye(n, dtype=bool)
+        with np.errstate(invalid="ignore", divide="ignore"):    # the diagonal i == i
+            delta = np.sqrt(np.maximum((r ** 2).mean(0) - r.mean(0) ** 2, 0)) / r.mean(0)
+        out.append([delta[i][near[i]].mean() for i in range(n)])
+    return np.asarray(out)
+
+
+def test_lindemann_index_matches_the_definition_and_tells_solid_from_liquid(tmp_path):
+    rng = np.random.default_rng(5)
+    lattice = np.stack(np.meshgrid(*[np.arange(4) * 2.5] * 3, indexing="ij"), -1).reshape(-1, 3) + 0.3
+    solid = lattice + rng.normal(0, 0.08, (40, 64, 3))
+    walk = lattice + np.cumsum(rng.normal(0, 0.35, (40, 64, 3)), axis=0)
+    true = np.concatenate([solid, walk])                        # 40 solid frames, then 40 "molten" ones
+    img = np.floor(true / 10.0).astype(int)
+    _write(tmp_path / "dump.melt", _dump([(100 * k, true[k] - 10.0 * img[k], img[k]) for k in range(80)]))
+    _write(tmp_path / "log.lammps", "units metal\ntimestep 0.002\nrun 7900\n   Step Temp\n"
+           + "".join(f"{100 * k} {300 + 10 * k}\n" for k in range(80)) + "Loop time of 1\n")
+    pipe = import_file(tmp_path / "dump.melt")
+    from ewald.modifiers import LindemannIndex
+
+    pipe.add(LindemannIndex(window=40, cutoff=3.0, time_per_frame=0.2))
+    d = pipe.compute(50)
+    table = d.tables["lindemann"]
+    ref = _brute_lindemann(true, 10.0, 3.0, 40)
+    np.testing.assert_allclose(table["Lindemann Index"], ref.mean(1), rtol=1e-6)   # dump has 6 decimals
+    np.testing.assert_allclose(d.particles["Lindemann Index"], ref[1], rtol=1e-6)
+    assert table["Lindemann Index"][0] < 0.1 < table["Lindemann Index"][1]
+    assert list(table["Time"]) == pytest.approx([3.9, 11.9])
+    assert list(table["Temp"]) == pytest.approx([300 + 10 * 19.5, 300 + 10 * 59.5])
+    assert d.attributes["LindemannIndex.value"] == pytest.approx(ref[1].mean(), rel=1e-6)
+    auto = import_file(tmp_path / "dump.melt")
+    auto.add(LindemannIndex(window=40))
+    assert auto.compute(0).attributes["LindemannIndex.cutoff"] == pytest.approx(3.0, abs=0.3)   # 1.2 x 2.5 A

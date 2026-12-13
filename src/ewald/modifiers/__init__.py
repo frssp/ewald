@@ -23,8 +23,8 @@ from .symmetry import SymmetryAnalysis
 from .topology import BondAngleDistribution, BondLengthDistribution, FindRings
 from .trajectory import (FreezeProperty, GenerateTrajectoryLines, MeanSquaredDisplacement, OverlayFrames,
                          TimeAveraging, TimeSeries, UnwrapTrajectories, VelocityAutocorrelation)
-from .transport import (IonicConductivity, NonGaussianParameter, SelfIntermediateScattering, SiteHopping,
-                        VanHoveCorrelation)
+from .transport import (IonicConductivity, LindemannIndex, NonGaussianParameter, SelfIntermediateScattering,
+                        SiteHopping, VanHoveCorrelation)
 from .transform import AffineTransformation, ComputeProperty, Replicate, WrapAtoms
 from .vectors import VectorVis
 from .volume import CreateIsosurface, GridDifference, GridSlice
@@ -43,7 +43,7 @@ __all__ = ["Modifier", "PythonModifier", "CalculateDisplacements", "Coordination
            "SymmetryAnalysis", "PowderDiffraction", "StructureFactor", "ElasticStrain", "GrainSegmentation",
            "IdentifyFCCPlanarFaults", "FreezeProperty", "UnwrapTrajectories", "ExpandSelection", "LoadTrajectory",
            "CombineDatasets", "IonicConductivity", "VanHoveCorrelation", "SelfIntermediateScattering",
-           "NonGaussianParameter", "SiteHopping"]
+           "NonGaussianParameter", "SiteHopping", "LindemannIndex"]
 
 # OVITO spellings (``CommonNeighborAnalysisModifier``, ``WrapPeriodicImagesModifier``, ...) resolve to the
 # ewald class, so OVITO scripts - and code written by LLMs that learned OVITO - run unchanged.
