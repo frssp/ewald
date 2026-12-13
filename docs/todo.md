@@ -69,7 +69,10 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   columns, units) so that the reference, the search and the hints are generated from one place;
   expected steps per eval task; step outputs still missing (coordination fractions per value,
   every peak of the VDOS, not only the highest); the hint checks are patterns of code, so a
-  rewrite spelled another way passes unseen. `StructureFactor` (direct) now goes through the atoms in
+  rewrite spelled another way passes unseen. Measured (ai-eval.md, 2026-12-13): about half of the
+  hinted code stays because the hint comes after the cell ran (say it before the run, or make
+  the model answer it); the frame-loop check also flags a loop that builds one pipeline per
+  parameter; `TimeSeries` is still rarely used for per-frame numbers. `StructureFactor` (direct) now goes through the atoms in
   chunks and sums only the part of each reciprocal plane inside `q_max` (100k atoms, x-ray,
   q_max 10 in the container: 96 s and 3.0 GB, now 67 s and 1.9 GB); the |g| grid, the amplitudes
   and the x-ray weight grids are still whole (about 0.8 GB there).
