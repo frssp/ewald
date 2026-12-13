@@ -126,8 +126,8 @@ def related_part(question: str, limit: int = 4, per_part: int = 4) -> str:
     (paths and file names left out), one line each, as a question carries them ('' when nothing
     matches): up to ``limit`` for the question as a whole, then the best entry of each of its
     parts (split at punctuation and "and"), up to ``per_part`` more, so that a request for three
-    analyses names a step for each and not only for the one whose words weigh most. A verb and
-    the step it adds count once."""
+    analyses names a step for each and not only for the one whose words weigh most (a part adds
+    no verb whose step is listed, and no step whose verb is)."""
     from .reference import (FUNCTIONS, HELPERS_SECTION, INSTALLABLE, VERB_STEPS, _doc, _documented, _entry,
                             _first_sentence, _signature, search_reference)
 
@@ -139,8 +139,9 @@ def related_part(question: str, limit: int = 4, per_part: int = 4) -> str:
     verb_of = {step: verb for verb, step in VERB_STEPS.items()}
     lines, seen = [], set()
 
-    def add(hit) -> bool:
-        """Add the line of ``hit`` unless it (or its verb or step) is there; True when added."""
+    def add(hit, once: bool = False) -> bool:
+        """Add the line of ``hit`` unless it is there (``once``: or its verb or step is); True
+        when added."""
         text = hit["text"]
         if hit["section"] == INSTALLABLE:
             key = text.split(": ", 1)[0]
@@ -158,7 +159,7 @@ def related_part(question: str, limit: int = 4, per_part: int = 4) -> str:
             doc = _first_sentence(_doc(obj))
             where = "" if key in imported else f" (from {home.get(key, obj.__module__)} import {key})"
             line = f"- `{key}{_signature(obj)}`{where}" + (f": {doc}" if doc else "")
-        if seen & {key, VERB_STEPS.get(key), verb_of.get(key)}:
+        if key in seen or (once and seen & {VERB_STEPS.get(key), verb_of.get(key)}):
             return False
         seen.add(key)
         lines.append(line)
@@ -179,7 +180,7 @@ def related_part(question: str, limit: int = 4, per_part: int = 4) -> str:
             for hit in search_reference(part, 3, with_plugins=True):
                 if hit["score"] < 10.0:     # a part has few words: only an entry it names
                     break
-                if add(hit):
+                if add(hit, once=True):
                     break
     if not lines:
         return ""

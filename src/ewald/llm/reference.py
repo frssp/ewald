@@ -10,6 +10,8 @@ from __future__ import annotations
 import inspect
 import re
 
+from ..data import Cell, DataCollection
+
 GUIDE = '''\
 # EWALD (Extensible Workbench for Atomic Lattices & Dynamics): `ewald` Python API (for LLMs and people writing ewald code)
 
@@ -609,23 +611,16 @@ def plugin_reference() -> str:
 HELPERS_SECTION = "Frame helpers"
 
 #: Methods and properties of a frame that models rewrote by hand in 2026-12 transcripts (minimum
-#: image, neighbor search, composition, density): ``(how a cell spells it, where it lives)``.
+#: image, neighbor search, composition, density): ``(how a cell spells it, the method or property)``.
 #: :data:`SYNONYMS` names them by the spelling; ``llm/reinvent.py`` points to them.
 HELPERS = [
-    ("data.cell.minimum_image", ("ewald.data", "Cell", "minimum_image")),
-    ("data.distances", ("ewald.data", "DataCollection", "distances")),
-    ("data.neighbors", ("ewald.data", "DataCollection", "neighbors")),
-    ("data.type_counts", ("ewald.data", "DataCollection", "type_counts")),
-    ("data.density", ("ewald.data", "DataCollection", "density")),
-    ("data.summary", ("ewald.data", "DataCollection", "summary")),
+    ("data.cell.minimum_image", Cell.minimum_image),
+    ("data.distances", DataCollection.distances),
+    ("data.neighbors", DataCollection.neighbors),
+    ("data.type_counts", DataCollection.type_counts),
+    ("data.density", DataCollection.density),
+    ("data.summary", DataCollection.summary),
 ]
-
-
-def _helper(where):
-    import importlib
-
-    module, cls, name = where
-    return inspect.getattr_static(getattr(importlib.import_module(module), cls), name)
 
 
 def helper_reference() -> str:
@@ -633,8 +628,7 @@ def helper_reference() -> str:
     lines = [f"## {HELPERS_SECTION}", "",
              "`data = pipe.compute(i)` (and `data` inside a Python step) has these, so a cell needs no "
              "hand-written periodic-image, neighbor-search or composition code:", ""]
-    for spelling, where in HELPERS:
-        obj = _helper(where)
+    for spelling, obj in HELPERS:
         if isinstance(obj, property):
             lines.append(f"- `{spelling}`: " + " ".join(_plain(inspect.cleandoc(obj.fget.__doc__)).split()))
         else:

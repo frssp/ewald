@@ -71,10 +71,9 @@ def first(query, n=1):
 def test_helpers_are_in_the_reference_with_their_signatures():
     text = reference.api_reference()
     assert f"## {reference.HELPERS_SECTION}" in text
-    for spelling, where in reference.HELPERS:
+    for spelling, obj in reference.HELPERS:
         assert f"- `{spelling}" in text, spelling
-        assert reference._helper(where).__doc__ if not isinstance(reference._helper(where), property) \
-            else reference._helper(where).fget.__doc__
+        assert (obj.fget if isinstance(obj, property) else obj).__doc__
     assert "- `data.neighbors(cutoff: float, of=None, to=None)`" in text      # no "self"
     assert "- `data.type_counts`: " in text
 
@@ -141,10 +140,10 @@ def test_each_part_of_a_question_brings_its_step():
     assert {"LindemannIndex", "TimeSeries"} <= set(got)
 
 
-def test_a_verb_and_its_step_count_once_and_the_list_stays_short():
+def test_parts_add_steps_and_the_list_stays_short():
     got = names(related_part("self-diffusion coefficient를 MSD(Einstein)와 VACF(Green-Kubo) 두 방법으로 구하고, "
                              "non-Gaussian parameter alpha2, g(r) 첫 coordination shell의 원자 수도."))
-    assert not ({"msd", "MeanSquaredDisplacement"} <= set(got)) and not ({"vacf", "VelocityAutocorrelation"} <= set(got))
+    assert {"MeanSquaredDisplacement", "VelocityAutocorrelation"} <= set(got) or {"msd", "vacf"} <= set(got)
     assert {"NonGaussianParameter", "CoordinationAnalysis"} <= set(got) and len(got) <= 8
     assert related_part("안녕하세요") == "" and related_part("그리고 다시 한 번") == ""
     assert len(names(related_part("RDF 그려줘"))) <= 4

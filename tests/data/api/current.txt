@@ -43,11 +43,14 @@ ewald.DataCollection.color_rule
 ewald.DataCollection.copy()
 ewald.DataCollection.count
 ewald.DataCollection.delete(mask)
+ewald.DataCollection.density
+ewald.DataCollection.distances(i, j)
 ewald.DataCollection.freeze()
 ewald.DataCollection.from_ase(atoms)
 ewald.DataCollection.from_pymatgen(structure)
 ewald.DataCollection.grids
 ewald.DataCollection.nbytes
+ewald.DataCollection.neighbors(cutoff, of=None, to=None)
 ewald.DataCollection.particles
 ewald.DataCollection.positions
 ewald.DataCollection.selection
@@ -57,6 +60,7 @@ ewald.DataCollection.tables
 ewald.DataCollection.take(index)
 ewald.DataCollection.to_ase()
 ewald.DataCollection.to_pymatgen()
+ewald.DataCollection.type_counts
 ewald.DataCollection.types
 ewald.DataCollection.units
 ewald.DataCollection.vectors

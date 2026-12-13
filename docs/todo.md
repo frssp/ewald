@@ -57,7 +57,19 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   that are not installed, `report_missing_step` keeps `ai/missing-steps.jsonl`, and `ewald eval`
   counts `ewald_steps`. Searches that found nothing because nothing exists: primitive cell (6
   queries; structure editing is deferred), kinetic temperature per frame from velocities (3),
-  surface site classification (corner/edge/facet), octahedral tilt and polyhedron rotation. `StructureFactor` (direct) now goes through the atoms in
+  surface site classification (corner/edge/facet), octahedral tilt and polyhedron rotation. A second
+  review the same day (D133) read 95 saved runs: steps are found, but the index had no frame
+  helpers (about half of the long notebooks folded vectors to the nearest image by hand) and
+  models search once, at the start. Done: `data.distances`, `data.neighbors`, `data.type_counts`,
+  `data.density` and a "Frame helpers" section the search reads; `search_api` says when nothing
+  matches well; a question's parts each bring their step; `insert_cell`/`edit_cell` results carry
+  a hint when the cell rewrites a helper or a step output (`llm/reinvent.py`, ten kinds); `ewald
+  eval` reports `reinvented`. Open from that review: a one-line-per-step catalog in the system
+  prompt instead of retrieval (needs an A/B); outputs declared per step (attributes, tables,
+  columns, units) so that the reference, the search and the hints are generated from one place;
+  expected steps per eval task; step outputs still missing (coordination fractions per value,
+  every peak of the VDOS, not only the highest); the hint checks are patterns of code, so a
+  rewrite spelled another way passes unseen. `StructureFactor` (direct) now goes through the atoms in
   chunks and sums only the part of each reciprocal plane inside `q_max` (100k atoms, x-ray,
   q_max 10 in the container: 96 s and 3.0 GB, now 67 s and 1.9 GB); the |g| grid, the amplitudes
   and the x-ray weight grids are still whole (about 0.8 GB there).
