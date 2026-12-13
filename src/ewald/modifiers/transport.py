@@ -363,8 +363,9 @@ class LindemannIndex(_TrajectoryModifier):
     temperature (``Temp`` or ``Temperature``) when the frames carry a thermo table
     (``tables['Steps']``); the particle property 'Lindemann Index' of the block holding the
     current frame (NaN for an atom without neighbors, 0 outside the frame range) and the
-    attributes ``LindemannIndex.value`` (that block's mean) and ``LindemannIndex.cutoff``.
-    ``only_selected`` uses the particles selected at ``start``.
+    attributes ``LindemannIndex.value`` (that block's mean) and ``LindemannIndex.cutoff``, and
+    ``LindemannIndex.choices`` (:mod:`ewald.choices`: the cutoff and how it was picked, the
+    blocks, the time per frame). ``only_selected`` uses the particles selected at ``start``.
     """
 
     reads_only = True
@@ -396,9 +397,26 @@ class LindemannIndex(_TrajectoryModifier):
         data.attributes["LindemannIndex.value"] = float(table["Lindemann Index"][block]) if block is not None \
             else float("nan")
         data.attributes["LindemannIndex.cutoff"] = cutoff
+        self._note_choices(data, cutoff, traj)
         self._label_units(data, ["lindemann"])
         if temp is not None:
             data.units[("lindemann", temp[0])] = "K"
+
+    def _note_choices(self, data, cutoff, traj):
+        """Record the cutoff and block length this step picked itself (:mod:`ewald.choices`)."""
+        from .. import choices
+
+        if self.cutoff and self.cutoff > 0:
+            picked = f"cutoff {cutoff:.3g} Å (given)"
+        else:
+            picked = f"cutoff {cutoff:.3g} Å (1.2 x the median nearest-neighbor distance of the first frame, cutoff=0)"
+        n = len(traj["Position"])
+        if self.window and self.window > 0:
+            block = f"blocks of {int(self.window)} frames (window)"
+        else:
+            block = f"one block of all {n} frames (window=0)"
+        choices.note(data.attributes, "LindemannIndex", picked, block,
+                     choices.time_per_frame(self.time_per_frame, self._time_unit(data)))
 
     def _temperatures(self, data, steps, starts):
         """Mean thermo temperature over each block's steps, or None without a thermo table."""

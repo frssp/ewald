@@ -236,4 +236,10 @@ def test_lindemann_index_matches_the_definition_and_tells_solid_from_liquid(tmp_
     assert d.attributes["LindemannIndex.value"] == pytest.approx(ref[1].mean(), rel=1e-6)
     auto = import_file(tmp_path / "dump.melt")
     auto.add(LindemannIndex(window=40))
-    assert auto.compute(0).attributes["LindemannIndex.cutoff"] == pytest.approx(3.0, abs=0.3)   # 1.2 x 2.5 A
+    picked = auto.compute(0).attributes
+    assert picked["LindemannIndex.cutoff"] == pytest.approx(3.0, abs=0.3)   # 1.2 x 2.5 A
+    assert "median nearest-neighbor distance" in picked["LindemannIndex.choices"]
+    assert "blocks of 40 frames" in picked["LindemannIndex.choices"]
+    assert "no time_per_frame" in picked["LindemannIndex.choices"]
+    given = d.attributes["LindemannIndex.choices"]
+    assert "cutoff 3 Å (given)" in given and "time per frame 0.2 ps" in given
