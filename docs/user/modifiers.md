@@ -156,6 +156,9 @@ first minimum, counted from the distances) describe the first shell, per pair wi
 (`.first_shell.Na-Cl`: Cl atoms around a Na atom); the `rdf(pipe)` table carries them too.
 These come from one frame; `TimeAveraging("table:coordination-rdf")` writes the same values of the
 averaged g(r) as `TimeAveraging.first_peak`, ..., `.first_shell` (integrated up to the minimum).
+Averaging the g(r) of a trajectory file is fast: when the steps above leave the atoms as they are
+and the cutoff is within half the cell, all frames are read in large pieces and counted in one
+compiled loop (20000 frames of 200 atoms in about 2 s).
 `ClusterAnalysis(cutoff, ...)` groups
 particles connected by distances below the cutoff, with size, center of mass, gyration tensor
 and unwrapped coordinates as OVITO computes them. `CalculateDisplacements(reference_frame)`

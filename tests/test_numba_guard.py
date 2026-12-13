@@ -96,3 +96,37 @@ def test_lazy_jit_compiles_on_first_call_and_guards_parallel_kernels():
     assert not isinstance(_textparse._parse_rows_serial.dispatcher, guarded)
     rows = b"1 2.5 -3e2\n4 5 6\n"
     np.testing.assert_allclose(_textparse.parse_table(rows, 2, 3, [0, 2]), [[1, -300], [4, 6]])
+
+
+def test_serial_and_parallel_compiles_of_one_function_do_not_share_a_cache_entry(tmp_path):
+    """numba's cache on disk does not know ``parallel``: the atom-table parser, compiled both
+    ways from one function, loaded whichever was cached first for both, so the "serial" parser
+    of small frames ran on every core. Each compile has a name of its own now, and the serial
+    one, loaded in a fresh process after the parallel one was cached, starts no threads."""
+    from ewald.io import _textparse
+
+    names = {_textparse._parse_rows_serial.dispatcher.py_func.__qualname__,
+             _textparse._parse_rows_parallel.dispatcher.py_func.__qualname__}
+    assert names == {"_parse_rows__serial", "_parse_rows__parallel"}
+    assert _textparse._parse_rows_serial.py_func is _textparse._parse_rows_parallel.py_func
+    code = textwrap.dedent("""
+        import sys
+        import numba
+        from ewald.io._textparse import parse_table
+        n = int(sys.argv[1])
+        table = parse_table(b"1 2.5 3\\n" * n, n, 3, [0, 1, 2])
+        assert table.shape == (n, 3) and table[-1, 1] == 2.5
+        try:
+            print("layer", numba.threading_layer())
+        except ValueError:      # no parallel kernel ran in this process
+            print("layer none")
+    """)
+    env = {**os.environ, "NUMBA_CACHE_DIR": str(tmp_path)}
+    for rows, layer in (("30000", None), ("200", "none")):     # parallel first, then serial alone
+        out = subprocess.run([sys.executable, "-c", code, rows], env=env, capture_output=True, encoding="utf-8",
+                             errors="replace", timeout=600)
+        assert out.returncode == 0, out.stderr[-2000:]
+        if layer is not None:
+            assert out.stdout.split()[-1] == layer
+        else:
+            assert out.stdout.split()[-1] != "none"

@@ -777,3 +777,118 @@ def test_selection_steps_above_keep_the_fast_read(tmp_path, monkeypatch):
     pipe.add(MeanSquaredDisplacement())
     pipe.compute(0)
     assert calls == [30]                               # the second MSD shares the first one's read
+
+
+# --------------------------------------------------------------------------- averaged g(r) of a file, all frames at once
+
+def _rdf_dump(path, rng, n, box, frames=12, bounds="pp pp pp", grow=0.0, tilt=0.0):
+    """A LAMMPS dump of ``n`` atoms of two types that jiggle in a cell of ``box`` Angstrom
+    (growing by ``grow`` per frame, as under a barostat), ids in scrambled order."""
+    box = np.broadcast_to(np.asarray(box, float), (3,))
+    frac = rng.random((n, 3))
+    types = rng.integers(1, 3, n)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        for k in range(frames):
+            frac = frac + rng.normal(scale=0.01, size=(n, 3))
+            lx, ly, lz = box * (1.0 + grow * k)
+            xy = tilt * lx
+            pos = (frac % 1.0) @ np.array([[lx, 0, 0], [xy, ly, 0], [0, 0, lz]])
+            fh.write(f"ITEM: TIMESTEP\n{k * 10}\nITEM: NUMBER OF ATOMS\n{n}\n")
+            if tilt:
+                fh.write(f"ITEM: BOX BOUNDS xy xz yz {bounds}\n{min(0.0, xy):.6f} {lx + max(0.0, xy):.6f} {xy:.6f}\n"
+                         f"0 {ly:.6f} 0\n0 {lz:.6f} 0\n")
+            else:
+                fh.write(f"ITEM: BOX BOUNDS {bounds}\n0 {lx:.6f}\n0 {ly:.6f}\n0 {lz:.6f}\n")
+            fh.write("ITEM: ATOMS id type x y z\n")
+            for i in rng.permutation(n):
+                fh.write(f"{i + 1} {types[i]} {pos[i, 0]:.6f} {pos[i, 1]:.6f} {pos[i, 2]:.6f}\n")
+    return path
+
+
+def _averaged_rdf(path, *above, fast=True, monkeypatch=None, **settings):
+    cutoff = settings.pop("cutoff", 3.0)
+    partial = settings.pop("partial", True)
+    pipe = import_file(str(path))
+    for step in above:
+        pipe.add(step)
+    pipe.add(CoordinationAnalysis(cutoff, bins=40, partial=partial))
+    pipe.add(TimeAveraging("table:coordination-rdf", **settings))
+    if not fast:
+        monkeypatch.setattr(TimeAveraging, "_rdf_frames", lambda self, ctx: None)
+    return pipe.compute(0)
+
+
+@pytest.mark.parametrize("case", [
+    dict(n=90, box=7.0),                                  # under three cutoffs wide: every pair of a frame
+    dict(n=90, box=(7.0, 8.0, 9.5), grow=0.004),          # ... in a cell that changes
+    dict(n=90, box=7.0, tilt=0.2),                        # ... triclinic
+    dict(n=90, box=7.0, bounds="pp pp ff"),               # ... with an open direction
+    dict(n=400, box=13.0),                                # three cutoffs and more: a cell list per frame
+    dict(n=400, box=(13.0, 11.0, 16.0), grow=0.004, tilt=0.15),
+    dict(n=400, box=(13.0, 11.0, 4.0), bounds="pp pp ff"),
+    dict(n=400, box=(13.0, 11.0, 16.0), bounds="ff pp ff"),
+])
+def test_averaged_rdf_of_a_file_matches_frame_by_frame(tmp_path, rng, monkeypatch, case):
+    """TimeAveraging of CoordinationAnalysis reads a file's positions in large pieces and counts
+    every frame's pairs in one compiled loop; the table and the first-shell numbers are those
+    of the pipeline run frame by frame."""
+    pytest.importorskip("numba")
+    import ewald.kernels as kernels
+
+    path = _rdf_dump(tmp_path / "a.dump", rng, **case)
+    calls = []
+    real = kernels.rdf_frames
+    monkeypatch.setattr(kernels, "rdf_frames", lambda *a, **k: calls.append(1) or real(*a, **k))
+    monkeypatch.setattr(TimeAveraging, "RDF_BLOCK_BYTES", 8 * case["n"] * 24)   # two reads: 8 frames, then 3
+    fast = _averaged_rdf(path, start=1, step=1)
+    assert len(calls) == 2
+    slow = _averaged_rdf(path, start=1, step=1, fast=False, monkeypatch=monkeypatch)
+    a, b = fast.tables["coordination-rdf[average]"], slow.tables["coordination-rdf[average]"]
+    assert list(a) == list(b) and len(a) == 5                                   # r, g(r), 1-1, 1-2, 2-2
+    assert np.asarray(b["g(r)"]).max() > 0.5
+    for column in b:
+        np.testing.assert_allclose(a[column], b[column], rtol=1e-10, atol=1e-12)
+    keys = [k for k in slow.attributes if k.startswith("TimeAveraging.")]
+    assert [k for k in fast.attributes if k.startswith("TimeAveraging.")] == keys
+    for k in keys:
+        if not isinstance(slow.attributes[k], str):
+            assert fast.attributes[k] == pytest.approx(slow.attributes[k], rel=1e-9)
+
+
+def test_averaged_rdf_goes_frame_by_frame_when_the_fast_path_does_not_apply(tmp_path, rng, monkeypatch):
+    """A cutoff beyond half the cell (pairs with periodic images), a step above that removes
+    atoms and a source without ``read_positions`` are averaged as before."""
+    pytest.importorskip("numba")
+    import ewald.kernels as kernels
+    from ewald.modifiers import DeleteSelected
+
+    path = _rdf_dump(tmp_path / "a.dump", rng, n=60, box=7.0)
+    calls = []
+    real = kernels.rdf_frames
+    monkeypatch.setattr(kernels, "rdf_frames", lambda *a, **k: calls.append(1) or real(*a, **k))
+    beyond = _averaged_rdf(path, cutoff=4.5)                       # 4.5 > 7 / 2
+    removed = _averaged_rdf(path, SelectType([1]), DeleteSelected())
+    assert not calls
+    selected = _averaged_rdf(path, SelectType([1]))                # a selection changes nothing here
+    assert len(calls) == 1
+    monkeypatch.setattr(TimeAveraging, "_rdf_frames", lambda self, ctx: None)
+    for got, args, kw in ((beyond, (), dict(cutoff=4.5)), (removed, (SelectType([1]), DeleteSelected()), {}),
+                          (selected, (SelectType([1]),), {})):
+        want = _averaged_rdf(path, *args, **kw)
+        for column, values in want.tables["coordination-rdf[average]"].items():
+            np.testing.assert_allclose(got.tables["coordination-rdf[average]"][column], values, rtol=1e-10, atol=1e-12)
+    assert list(removed.tables["coordination-rdf[average]"]) == ["r", "g(r)", "g(r) 2-2"]
+
+
+def test_rdf_frames_declines(rng):
+    from ewald.kernels import RDF_ALL_PAIRS_MAX_ATOMS, rdf_frames
+
+    pytest.importorskip("numba")
+    pos, cells = rng.random((3, 30, 3)) * 8.0, np.tile(np.eye(3) * 8.0, (3, 1, 1))
+    assert rdf_frames(pos, cells, True, 3.0, 20) is not None
+    assert rdf_frames(pos, cells, True, 4.5, 20) is None                   # beyond half the cell
+    assert rdf_frames(pos, cells, False, 4.5, 20) is not None              # ... which an open cell does not have
+    assert rdf_frames(pos[:, :1], cells, True, 3.0, 20) is None            # one atom
+    assert rdf_frames(pos, cells * 0.0, True, 3.0, 20) is None             # no cell
+    many = rng.random((1, RDF_ALL_PAIRS_MAX_ATOMS + 1, 3)) * 8.0
+    assert rdf_frames(many, cells[:1], True, 3.0, 20) is None              # too many for all pairs, too small for cells

@@ -44,11 +44,15 @@ class Cell:
 
     def perpendicular_widths(self) -> np.ndarray:
         """Distance between opposite cell faces along each cell direction."""
-        a, b, c = self.matrix
+        a, b, c = self.matrix.tolist()   # plain floats: np.cross and norm of 3-vectors cost 50 us a call
+
+        def face(u, w):
+            x, y, z = u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]
+            return (x * x + y * y + z * z) ** 0.5
+
         v = self.volume
-        return np.array([v / np.linalg.norm(np.cross(b, c)),
-                         v / np.linalg.norm(np.cross(c, a)),
-                         v / np.linalg.norm(np.cross(a, b))])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return v / np.array([face(b, c), face(c, a), face(a, b)])
 
     def to_fractional(self, positions: np.ndarray) -> np.ndarray:
         return (np.asarray(positions) - self.origin) @ np.linalg.inv(self.matrix)

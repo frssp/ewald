@@ -6,6 +6,10 @@ Three implementations share the same binning and return the same pairs:
 ``"cuda"``   the same two-pass kernel in CUDA C via CuPy ``RawKernel`` (GPU default)
 ``"xp"``     vectorized array code that runs unchanged on numpy or CuPy (GPU fallback)
 ``"brute"``  all-pairs in chunks (small systems, or fewer than 3 bins along a periodic axis)
+
+``"auto"`` takes the all-pairs case (a small cell: most ab initio MD runs) through a compiled
+loop over the pairs on the CPU; ``"brute"`` itself stays the plain array code the others are
+tested against.
 """
 from __future__ import annotations
 
@@ -63,6 +67,9 @@ def find_pairs(positions, cell: Cell, cutoff: float, backend: Backend | str | No
         raise ValueError(f"unknown method {method!r}; use one of {METHODS}")
     return _search(get_backend(backend), np.asarray(positions, dtype=float), cell, cutoff, half, method)
 
+
+#: Below this many atoms ``method="auto"`` visits every pair on the CPU instead of building a cell list.
+SMALL_SYSTEM = 256
 
 #: Bytes of one listed pair: i and j (int64), delta (three float64) and dist.
 PAIR_BYTES = 48
@@ -184,8 +191,12 @@ def _search(be: Backend, pos, cell: Cell, cutoff: float, half: bool, method: str
     while np.prod(nbins) > 4 * n + 27 and np.any(nbins > 3):
         nbins = np.where(nbins > 3, np.maximum(3, nbins // 2), nbins)
 
-    if method == "auto":
-        if np.any(pbc & (nbins < 3)) or n < 64:
+    auto = method == "auto"
+    if auto:
+        # a few hundred atoms: every pair in one compiled loop on this thread is quicker than
+        # binning them and waking numba's threads (per frame of a trajectory, thousands of times)
+        small = SMALL_SYSTEM if xp is np and HAVE_NUMBA else 64
+        if np.any(pbc & (nbins < 3)) or n < small:
             method = "brute"
         elif xp is np and HAVE_NUMBA:
             method = "numba"
@@ -196,7 +207,9 @@ def _search(be: Backend, pos, cell: Cell, cutoff: float, half: bool, method: str
     if method != "brute" and np.any(pbc & (nbins < 3)):
         method = "brute"  # fewer than 3 periodic bins would visit a cell twice
 
-    if method == "brute":
+    if method == "brute" and auto and xp is np and HAVE_NUMBA:
+        out = _brute_numba(frac, matrix, pbc, cutoff, half, rows=rows, guard=guard)
+    elif method == "brute":
         out = _brute_force(be, frac, matrix, pbc, cutoff, half=half, rows=rows, guard=guard)
     elif method == "numba":
         if not HAVE_NUMBA:
@@ -352,6 +365,85 @@ if HAVE_NUMBA:
             elif not fill:
                 offsets[k] = pos
     _numba_pairs = guarded(_numba_pairs)   # workqueue layer: never two parallel kernels at once
+
+
+if HAVE_NUMBA:
+
+    # not parallel: this is the search of small cells, called once per frame by the analyses that
+    # average over a trajectory, where starting the threads costs more than the loop
+    @numba.njit(cache=True, nogil=True)
+    def _brute_count(frac, mat, pbc, cutoff, half, first, last):
+        """How many pairs :func:`_brute_fill` writes."""
+        n = frac.shape[0]
+        p0, p1, p2 = pbc[0], pbc[1], pbc[2]
+        found = 0
+        for i in range(first, last):
+            a0, a1, a2 = frac[i, 0], frac[i, 1], frac[i, 2]
+            for j in range(i + 1 if half else 0, n):
+                f0 = frac[j, 0] - a0
+                f1 = frac[j, 1] - a1
+                f2 = frac[j, 2] - a2
+                if p0:
+                    f0 -= np.rint(f0)
+                if p1:
+                    f1 -= np.rint(f1)
+                if p2:
+                    f2 -= np.rint(f2)
+                x = f0 * mat[0, 0] + f1 * mat[1, 0] + f2 * mat[2, 0]
+                y = f0 * mat[0, 1] + f1 * mat[1, 1] + f2 * mat[2, 1]
+                z = f0 * mat[0, 2] + f1 * mat[1, 2] + f2 * mat[2, 2]
+                if np.sqrt(x * x + y * y + z * z) < cutoff and j != i:
+                    found += 1
+        return found
+
+    @numba.njit(cache=True, nogil=True)
+    def _brute_fill(frac, mat, pbc, cutoff, half, first, last, out_i, out_j, out_d, out_r):
+        """Every pair within ``cutoff`` under minimum image, rows ``first <= i < last``, in
+        order of (i, j)."""
+        n = frac.shape[0]
+        p0, p1, p2 = pbc[0], pbc[1], pbc[2]
+        found = 0
+        for i in range(first, last):
+            a0, a1, a2 = frac[i, 0], frac[i, 1], frac[i, 2]
+            for j in range(i + 1 if half else 0, n):
+                f0 = frac[j, 0] - a0
+                f1 = frac[j, 1] - a1
+                f2 = frac[j, 2] - a2
+                if p0:
+                    f0 -= np.rint(f0)
+                if p1:
+                    f1 -= np.rint(f1)
+                if p2:
+                    f2 -= np.rint(f2)
+                x = f0 * mat[0, 0] + f1 * mat[1, 0] + f2 * mat[2, 0]
+                y = f0 * mat[0, 1] + f1 * mat[1, 1] + f2 * mat[2, 1]
+                z = f0 * mat[0, 2] + f1 * mat[1, 2] + f2 * mat[2, 2]
+                r = np.sqrt(x * x + y * y + z * z)
+                if r < cutoff and j != i:
+                    out_i[found] = i
+                    out_j[found] = j
+                    out_d[found, 0] = x
+                    out_d[found, 1] = y
+                    out_d[found, 2] = z
+                    out_r[found] = r
+                    found += 1
+
+
+def _brute_numba(frac, matrix, pbc, cutoff, half, rows=None, guard=None):
+    """:func:`_brute_force` as a compiled loop (the same pairs in the same order)."""
+    frac = np.ascontiguousarray(frac, dtype=np.float64)
+    mat = np.ascontiguousarray(matrix, dtype=np.float64)
+    pbc = np.asarray(pbc, dtype=np.bool_)
+    first, last = (0, len(frac)) if rows is None else rows
+    total = int(_brute_count(frac, mat, pbc, float(cutoff), half, first, last))
+    if guard is not None:
+        guard.check(total)   # the exact size, before the arrays exist
+    out_i = np.empty(total, dtype=np.int64)
+    out_j = np.empty(total, dtype=np.int64)
+    out_d = np.empty((total, 3))
+    out_r = np.empty(total)
+    _brute_fill(frac, mat, pbc, float(cutoff), half, first, last, out_i, out_j, out_d, out_r)
+    return out_i, out_j, out_d, out_r
 
 
 def _sorted_bins(frac, lo, span, nbins):

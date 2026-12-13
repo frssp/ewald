@@ -109,6 +109,7 @@ xvfb-run -a python -m ewald inventory -o docs/features.md --gui   # regenerate t
 python benchmarks/neighbors.py   # neighbor-list timings
 python benchmarks/large_files.py # open/frame-switch/memory on generated multi-million-atom files
 xvfb-run -a python benchmarks/notebook_cells.py   # notebook GUI: rebuild, lazy cells, selection
+python benchmarks/trajectory_steps.py   # all-frames steps (MSD, averaged RDF, ...) on generated trajectories
 python benchmarks/readers.py     # native readers vs ASE/OVITO/MDAnalysis/chemfiles (docs/developer/readers.md)
 python examples/demo.py          # sample trajectories + figures into demo_out/
 mkdocs build --strict            # the manual (pip install -r docs/requirements.txt); CI runs it
