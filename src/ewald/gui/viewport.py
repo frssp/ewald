@@ -73,41 +73,108 @@ class _Placeholder(QOpenGLWidget):
 
 
 _preload_thread = None
+_console_thread = None
+
+
+class _ImportGate:
+    """Holds every other thread's first import of a ``matplotlib`` module until the preload
+    thread has imported ``matplotlib.pyplot``.
+
+    matplotlib's submodules import each other, so two threads importing it at once can take
+    their module locks in opposite orders, and Python then hands one of them a half-initialized
+    module ("partially initialized module 'matplotlib.pyplot'", then "cannot import name
+    'global_theme' from 'pyvista'") that stays broken. As the first entry of ``sys.meta_path``
+    this finder is asked before any matplotlib module not yet in ``sys.modules`` is loaded; it
+    finds nothing, it only waits. A thread that waits here holds no lock the preload thread
+    needs: what matplotlib imports (numpy, PIL, pyparsing, ...) does not import matplotlib.
+    Modules the preload thread is in the middle of are waited for by Python's own module locks."""
+
+    def __init__(self, owner):
+        import threading
+
+        self.owner, self.done = owner, threading.Event()
+
+    def find_spec(self, name, path=None, target=None):
+        import threading
+
+        if ((name == "matplotlib" or name.startswith("matplotlib.")) and not self.done.is_set()
+                and threading.current_thread() is not self.owner):
+            self.done.wait(120.0)
+        return None
+
+    def open(self):
+        import sys
+
+        self.done.set()
+        try:
+            sys.meta_path.remove(self)
+        except ValueError:
+            pass
 
 
 def preload_view_modules():
-    """Import pyvistaqt, pyvista's plotting and the VTK modules the 3D view needs on a thread.
+    """Import matplotlib, pyvistaqt, pyvista's plotting and the VTK modules the 3D view needs on
+    a thread, then (on a second one) what the Python console needs.
 
     On a cold start these imports read a few thousand files; on Windows, with the antivirus
     scanning each one, that took 9 s on the owner's laptop, during which the window could not
     respond (or be resized) when it ran on the GUI thread. On a thread the GUI thread runs
     whenever the import waits for the disk; :meth:`Viewport._build_when_ready` builds the widget
-    once :func:`view_modules_ready`. Started once per process."""
+    once :func:`view_modules_ready`. Started once per process.
+
+    matplotlib comes first on that thread: pyvista imports it, and so do cells and plots on
+    other threads. Those wait at an :class:`_ImportGate` until it is in (it was imported here
+    on the GUI thread before the window was built: 0.3-0.5 s of every start)."""
     global _preload_thread
     if _preload_thread is not None:
         return _preload_thread
+    import sys
     import threading
 
     def run():
         try:
+            try:
+                import matplotlib.pyplot  # noqa: F401
+            except Exception:  # noqa: BLE001 - whoever needs it imports again and reports it
+                pass
+            finally:
+                gate.open()
             import pyvistaqt  # noqa: F401
             from pyvista import plotting  # noqa: F401
             from vtkmodules import vtkRenderingOpenGL2  # noqa: F401
         except Exception:  # noqa: BLE001 - the GUI thread imports again and reports it
             pass
+        finally:
+            gate.open()
+            _preload_console()
 
-    # matplotlib first, here: pyvista imports it, and so do cells and plots on other threads.
-    # Its submodules import each other, so two threads importing it at once can take their module
-    # locks in opposite orders, and Python then hands one of them a half-initialized module
-    # ("partially initialized module 'matplotlib.pyplot'", then "cannot import name
-    # 'global_theme' from 'pyvista'") that stays broken. It takes a fraction of the VTK time.
-    try:
-        import matplotlib.pyplot  # noqa: F401
-    except Exception:  # noqa: BLE001 - whoever needs it imports again and reports it
-        pass
-    _preload_thread = threading.Thread(target=run, name="ewald-view-import", daemon=True)
-    _preload_thread.start()
+    thread = threading.Thread(target=run, name="ewald-view-import", daemon=True)
+    gate = _ImportGate(thread)
+    sys.meta_path.insert(0, gate)
+    _preload_thread = thread
+    thread.start()
     return _preload_thread
+
+
+def _preload_console():
+    """What the Python console imports (qtconsole, ipykernel, jupyter_client: 0.3 s of the 0.5 s
+    the window could not respond while the console was built), on a thread of its own once the
+    3D view's modules are in, so the view is not kept waiting for them."""
+    global _console_thread
+    import threading
+
+    def run():
+        try:
+            import os
+
+            os.environ.setdefault("PYDEVD_DISABLE_FILE_VALIDATION", "1")   # as console._ipython_console
+            from qtconsole.inprocess import QtInProcessKernelManager  # noqa: F401
+            from qtconsole.rich_jupyter_widget import RichJupyterWidget  # noqa: F401
+        except Exception:  # noqa: BLE001 - not installed, or broken: the console imports again and reports it
+            pass
+
+    _console_thread = threading.Thread(target=run, name="ewald-console-import", daemon=True)
+    _console_thread.start()
 
 
 def wait_view_modules(timeout: float = 120.0) -> None:
@@ -118,13 +185,18 @@ def wait_view_modules(timeout: float = 120.0) -> None:
     import lock (never at module level)."""
     import threading
 
-    thread = _preload_thread
-    if thread is not None and thread is not threading.current_thread():
-        thread.join(timeout)
+    for thread in (_preload_thread, _console_thread):   # the second is started by the first
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
 
 
 def view_modules_ready() -> bool:
     return _preload_thread is None or not _preload_thread.is_alive()
+
+
+def modules_ready() -> bool:
+    """Every import :func:`preload_view_modules` started is done (the console's too)."""
+    return view_modules_ready() and (_console_thread is None or not _console_thread.is_alive())
 
 
 def release_gl(widget) -> None:

@@ -52,7 +52,29 @@ class LazyConsole(QtWidgets.QWidget):
         super().paintEvent(event)
         if self._console is None and not self._scheduled:
             self._scheduled = True
-            QtCore.QTimer.singleShot(0, self.widget)
+            self._waited = 0
+            QtCore.QTimer.singleShot(0, self._build_when_ready)
+
+    #: ms the console waits for the import thread and the 3D view before it is built anyway
+    WAIT_MS = 20000
+
+    def _build_when_ready(self):
+        """Build the console once its modules are imported (on the thread
+        ``viewport.preload_view_modules`` started) and the window's 3D view stands: built right
+        after the first paint it joined that thread, and the window could not respond until
+        every import was done."""
+        if self._console is not None:
+            return
+        from .viewport import modules_ready
+
+        view = getattr(self.window(), "viewport", None)
+        waiting = not modules_ready() or (view is not None and getattr(view, "lazy_view", False)
+                                          and not view.view_built and view.isVisible())
+        if waiting and self._waited < self.WAIT_MS:
+            self._waited += 50
+            QtCore.QTimer.singleShot(50, self._build_when_ready)
+            return
+        self.widget()
 
     def __getattr__(self, name):  # shell, kernel_manager, execute, ...: the real console's
         if name.startswith("_"):
