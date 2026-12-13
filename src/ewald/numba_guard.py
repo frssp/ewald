@@ -75,6 +75,23 @@ def prange(*args):  # pragma: no cover - replaced by numba.prange in the kernel'
     return range(*args)
 
 
+def _variant(py_func, parallel: bool):
+    """``py_func`` under a name of its own for the serial or the parallel compile. numba's cache
+    on disk is keyed by the function's name, bytecode and argument types, not by ``parallel``, so
+    one function compiled both ways (the atom-table parser) shared one entry: whichever was
+    compiled first was loaded for both, and a "serial" kernel that was really the parallel one
+    kept every core spinning on tables of a few hundred rows."""
+    import types
+
+    copy = types.FunctionType(py_func.__code__, py_func.__globals__, py_func.__name__,
+                              py_func.__defaults__, py_func.__closure__)
+    copy.__kwdefaults__ = py_func.__kwdefaults__
+    copy.__module__ = py_func.__module__
+    copy.__doc__ = py_func.__doc__
+    copy.__qualname__ = f"{py_func.__qualname__}__{'parallel' if parallel else 'serial'}"
+    return copy
+
+
 class lazy_jit:  # noqa: N801 - used like a decorator
     """``numba.njit(**options)`` made on the first call, so importing a module with kernels does
     not import numba (about 0.13 s, a third of ``import ewald``). A ``parallel=True`` kernel is
@@ -112,7 +129,7 @@ class lazy_jit:  # noqa: N801 - used like a decorator
                     module_globals = self.py_func.__globals__
                     if module_globals.get("prange") is prange:
                         module_globals["prange"] = numba.prange
-                    jitted = numba.njit(**self.options)(self.py_func)
+                    jitted = numba.njit(**self.options)(_variant(self.py_func, bool(self.options.get("parallel"))))
                     self._dispatcher = guarded(jitted) if self.options.get("parallel") else jitted
         return self._dispatcher
 

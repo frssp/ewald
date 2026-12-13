@@ -25,6 +25,9 @@ class CoordinationAnalysis(Modifier):
     """
 
     ALIASES = {"number_of_bins": "bins"}   # OVITO's name
+    #: it only adds results, so trajectory steps below read the file in large pieces
+    #: (``_TrajectoryModifier.reads_only``)
+    reads_only = True
 
     def __init__(self, cutoff: float = 3.2, bins: int = 200, partial: bool = False):
         self.cutoff = cutoff

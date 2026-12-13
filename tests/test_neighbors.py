@@ -61,3 +61,30 @@ def test_cutoff_beyond_half_the_cell_uses_periodic_images(cu_fcc, monkeypatch):
     monkeypatch.setattr(neighbors, "MAX_IMAGE_ATOMS", 1000)
     with pytest.raises(ValueError, match="half the periodic cell"):
         find_pairs(cu_fcc.positions, cu_fcc.cell, 8.0)
+
+
+@pytest.mark.parametrize("pbc", [(True, True, True), (True, True, False), (False, False, False)])
+@pytest.mark.parametrize("half", [False, True])
+def test_small_cell_search_is_compiled_and_equals_brute_force(rng, monkeypatch, pbc, half):
+    """A cell under three cutoffs wide (most ab initio MD) has no cell list, and a few hundred
+    atoms are not worth one; ``auto`` visits their pairs in a compiled loop and lists what the
+    array code (``method="brute"``) lists."""
+    pytest.importorskip("numba")
+    import ewald.neighbors as nb
+
+    matrix = np.array([[9.0, 0.0, 0.0], [1.5, 8.0, 0.0], [0.5, -1.0, 10.0]])
+    cell = Cell(matrix, origin=np.array([1.0, -2.0, 0.5]), pbc=pbc)
+    pos = rng.random((150, 3)) @ matrix * 1.2 + cell.origin          # some atoms outside the cell
+    calls = []
+    real = nb._brute_numba
+    monkeypatch.setattr(nb, "_brute_numba", lambda *a, **k: calls.append(1) or real(*a, **k))
+    got = find_pairs(pos, cell, 3.9, half=half)
+    want = find_pairs(pos, cell, 3.9, half=half, method="brute")
+    assert len(calls) == 1 and len(want[0]) > 500
+    np.testing.assert_array_equal(got[0], want[0])
+    np.testing.assert_array_equal(got[1], want[1])
+    np.testing.assert_allclose(got[2], want[2], atol=1e-12)
+    np.testing.assert_allclose(got[3], want[3], atol=1e-12)
+    rows = nb._search(nb.CPU, pos, cell, 3.9, half, "auto", rows=(40, 70))
+    keep = (want[0] >= 40) & (want[0] < 70)
+    assert _pairset(rows[0], rows[1]) == _pairset(want[0][keep], want[1][keep])

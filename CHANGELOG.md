@@ -281,6 +281,24 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Averaging g(r) over a trajectory is 5 to 25 times faster (D134): `TimeAveraging("table:coordination-rdf")`
+  under `CoordinationAnalysis` reads the file's positions in large pieces and counts the pairs
+  of every frame in one compiled loop on every core, with no pair list (`ewald.kernels.rdf_frames`),
+  when the steps above leave the atoms as they are and the cutoff is within half the cell. In the
+  cloud container (4 cores): XDATCAR of 200 atoms x 20000 frames, cutoff 6 A, 61 s before, 2.2 s
+  now; LAMMPS dump of 4000 atoms x 1000 frames 12.5 s, now 2.6 s. The table and the
+  `TimeAveraging.first_*` numbers are the same to 1e-13. Other cases (a GPU run, a step that
+  removes or moves atoms, a cutoff beyond half the cell, frames of more than 200k atoms) run
+  frame by frame as before.
+- The neighbor search of small cells is compiled (D134): `find_pairs(..., method="auto")` on the
+  CPU visits every pair in a numba loop when the cell is under three cutoffs wide or holds fewer
+  than 256 atoms (most ab initio MD cells), where it used numpy array code before (200 atoms,
+  cutoff 6 A: 3.4 ms, now 0.6 ms a frame). Every step that searches neighbors per frame gains
+  (CoordinationAnalysis, CreateBonds, structure identification). `method="brute"` is still the
+  array code. `Cell.perpendicular_widths` takes 6 us instead of 50.
+- `CoordinationAnalysis` counts as a step that only reads (`reads_only`), so MSD and the other
+  trajectory steps below it keep reading the file in large pieces.
+
 - Preferences › AI › Write analysis cells (`llm.analysis_cells`) is on by default (D130): Ask AI writes
   its reading of a result as a 🟢/⚠️ markdown cell under the cell that made it.
 - `paint`, `hide`, `isolate`, `fade` and `resize` called without the frame's data
@@ -446,6 +464,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- Reading small frames used every core without being faster: numba's cache on disk does not
+  distinguish a function compiled with and without `parallel`, so the atom-table parser's serial
+  version (tables up to 20000 rows) was the parallel one whenever that had been cached first, and
+  its threads kept spinning between the thousands of small reads of a trajectory analysis (an
+  averaged g(r) of a 200-atom XDATCAR: 32 s of CPU time in 9 s). `lazy_jit` now compiles each
+  version under a name of its own (`ewald/numba_guard.py`).
 
 - Found by repeating analyses from papers on fresh LAMMPS runs (LJ argon, Cu EAM, a 1 keV Cu
   cascade; `tests/test_lammps_paper_runs.py`):

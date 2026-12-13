@@ -255,6 +255,24 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   scrolling fast through a long notebook builds about five cells per step (25-45 ms each step
   in the container); a stand-in's height is a guess, so the scroll bar's length changes as
   cells are built.
+- Review of 2026-12-13 (D134; measured with `benchmarks/trajectory_steps.py`, report in the
+  project files): the owner picked A, B, C and F of seven candidates. A and F done: the averaged
+  g(r) of a file goes through `kernels.rdf_frames` (XDATCAR 200 atoms x 20000 frames 61 s, now
+  2.2 s; LAMMPS dump 4000 x 1000 12.5 s, now 2.6 s), small cells are searched in a compiled loop,
+  and the parser's serial kernel no longer loads the parallel one from numba's cache. Open from
+  that review: (B) OUTCAR and vasprun.xml are scanned in full on every open (a 139 MB OUTCAR of
+  40000 steps: 5.2-5.9 s); (C) `UnwrapTrajectories` above MSD makes it read frame by frame
+  (XDATCAR 200 x 20000: 7.0 s against 1.4 s); (D) GUI start: `MainWindow()` 1.9 s, of which
+  `import matplotlib.pyplot` on the GUI thread 0.46 s, the Render page 0.35-0.44 s, the Display
+  panel's first refresh 0.26 s; (E) `SelfIntermediateScattering` 9-12 s (numpy FFT on one core) and
+  `NonGaussianParameter` 13-16 s (array code); (G) Ask AI: 6.2 requests and 24 s a task in the
+  saved Sonnet runs, effort high by default (an A/B with medium costs tokens). Also left:
+  averaged bond angles (CreateBonds + BondAngleDistribution + TimeAveraging) still run frame by
+  frame, 44 s for 200 atoms x 20000 frames and 32 s for 4000 x 1000, of which `bond_angles`
+  (array code) is half; averaging `table:structure-factor` or a property has no fast path either;
+  reusing a neighbor list between frames (a skin, as MD codes do) was considered and left: in a
+  small cell a third of all pairs are within the cutoff already, and saved frames are usually
+  many steps apart.
 - Pipeline output cache: plugin modifiers are reused only when they say so (`cacheable = True`:
   ewald-plumed's LoadColvar and FreeEnergySurface since 2026-12, ewald-phonopy has no steps).
   `Plumed` stays uncached by the pipeline (it keeps its own result): its input may `INCLUDE` or

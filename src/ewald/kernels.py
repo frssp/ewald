@@ -67,6 +67,214 @@ def rdf_from_pairs(dist, n: int, volume: float, cutoff: float, nbins: int, backe
     return table
 
 
+#: Most atoms per frame :func:`rdf_frames` takes: above it few frames fit into one read, and the
+#: frame-by-frame search, which spreads one frame over the cores, is the better tool.
+RDF_FRAMES_MAX_ATOMS = 200_000
+#: Up to this many atoms a frame's pairs are all visited when the cell is under three cutoffs wide.
+RDF_ALL_PAIRS_MAX_ATOMS = 2048
+_RDF_CHUNKS = 64   # frames are summed in this many groups whatever the number of cores
+
+
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _rdf_frames(frac, mats, weights, pbc, cutoff, nbins, codes, nt, acc):  # pragma: no cover - compiled
+    """Adds ``weights[f]`` per pair of frame ``f`` to ``acc[chunk, key, bin]``: key 0 is every
+    pair, key ``1 + min(ta, tb) * nt + max(ta, tb)`` the pair's types (``nt`` > 0)."""
+    F, N = frac.shape[0], frac.shape[1]
+    C = acc.shape[0]
+    p0, p1, p2 = pbc[0], pbc[1], pbc[2]
+    scale = nbins / cutoff
+    for c in prange(C):
+        for f in range(c * F // C, (c + 1) * F // C):
+            m = mats[f]
+            w = weights[f]
+            for i in range(N - 1):
+                a0, a1, a2 = frac[f, i, 0], frac[f, i, 1], frac[f, i, 2]
+                ti = codes[i]
+                for j in range(i + 1, N):
+                    f0 = frac[f, j, 0] - a0
+                    f1 = frac[f, j, 1] - a1
+                    f2 = frac[f, j, 2] - a2
+                    if p0:
+                        f0 -= np.rint(f0)
+                    if p1:
+                        f1 -= np.rint(f1)
+                    if p2:
+                        f2 -= np.rint(f2)
+                    x = f0 * m[0, 0] + f1 * m[1, 0] + f2 * m[2, 0]
+                    y = f0 * m[0, 1] + f1 * m[1, 1] + f2 * m[2, 1]
+                    z = f0 * m[0, 2] + f1 * m[1, 2] + f2 * m[2, 2]
+                    r = np.sqrt(x * x + y * y + z * z)
+                    if r < cutoff:
+                        b = min(int(r * scale), nbins - 1)
+                        acc[c, 0, b] += w
+                        if nt > 0:
+                            tj = codes[j]
+                            acc[c, 1 + min(ti, tj) * nt + max(ti, tj), b] += w
+
+
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _rdf_frames_cells(frac, mats, weights, widths, pbc, cutoff, nbins, codes, nt, acc):  # pragma: no cover - compiled
+    """:func:`_rdf_frames` with a cell list per frame (cells at least ``cutoff`` wide, at least
+    three along every periodic direction: the caller checks), for cells of many cutoffs."""
+    F, N = frac.shape[0], frac.shape[1]
+    C = acc.shape[0]
+    scale = nbins / cutoff
+    for c in prange(C):
+        cid = np.empty(N, np.int64)
+        scid = np.empty(N, np.int64)
+        scode = np.empty(N, np.int64)
+        w3 = np.empty((N, 3))
+        s3 = np.empty((N, 3))
+        nb = np.empty(3, np.int64)
+        lo = np.empty(3)
+        span = np.empty(3)
+        for f in range(c * F // C, (c + 1) * F // C):
+            m = mats[f]
+            w = weights[f]
+            for k in range(3):
+                if pbc[k]:
+                    lo[k], span[k] = 0.0, 1.0
+                    for i in range(N):
+                        w3[i, k] = frac[f, i, k] - np.floor(frac[f, i, k])
+                else:
+                    a, b = frac[f, 0, k], frac[f, 0, k]
+                    for i in range(N):
+                        w3[i, k] = frac[f, i, k]
+                        a, b = min(a, w3[i, k]), max(b, w3[i, k])
+                    lo[k], span[k] = a, max(b - a, 1e-12)
+                nb[k] = max(1, int(np.floor(span[k] * widths[f, k] / cutoff)))
+            while nb[0] * nb[1] * nb[2] > 4 * N + 27 and (nb[0] > 3 or nb[1] > 3 or nb[2] > 3):
+                for k in range(3):
+                    if nb[k] > 3:
+                        nb[k] = max(3, nb[k] // 2)
+            ncell = nb[0] * nb[1] * nb[2]
+            start = np.zeros(ncell + 1, np.int64)
+            for i in range(N):
+                b0 = min(max(int((w3[i, 0] - lo[0]) / span[0] * nb[0]), 0), nb[0] - 1)
+                b1 = min(max(int((w3[i, 1] - lo[1]) / span[1] * nb[1]), 0), nb[1] - 1)
+                b2 = min(max(int((w3[i, 2] - lo[2]) / span[2] * nb[2]), 0), nb[2] - 1)
+                cid[i] = (b0 * nb[1] + b1) * nb[2] + b2
+                start[cid[i] + 1] += 1
+            for k in range(ncell):
+                start[k + 1] += start[k]
+            fill = start[:ncell].copy()
+            for i in range(N):       # atoms in cell order: a cell's atoms lie next to each other
+                q = fill[cid[i]]
+                fill[cid[i]] += 1
+                s3[q, 0], s3[q, 1], s3[q, 2] = w3[i, 0], w3[i, 1], w3[i, 2]
+                scid[q] = cid[i]
+                scode[q] = codes[i]
+            for p in range(N):
+                a0, a1, a2 = s3[p, 0], s3[p, 1], s3[p, 2]
+                ti = scode[p]
+                c2 = scid[p] % nb[2]
+                c1 = (scid[p] // nb[2]) % nb[1]
+                c0 = scid[p] // (nb[1] * nb[2])
+                for o0 in range(0, 2):
+                    n0 = c0 + o0
+                    h0 = 0.0   # the neighbor cell's periodic shift, in cell vectors
+                    if n0 >= nb[0]:
+                        if not pbc[0]:
+                            continue
+                        n0 -= nb[0]
+                        h0 = 1.0
+                    for o1 in range(-1, 2):
+                        if o0 == 0 and o1 < 0:
+                            continue   # a pair of cells once: the other cell's turn finds it
+                        n1 = c1 + o1
+                        h1 = 0.0
+                        if n1 < 0 or n1 >= nb[1]:
+                            if not pbc[1]:
+                                continue
+                            h1 = -1.0 if n1 < 0 else 1.0
+                            n1 = (n1 + nb[1]) % nb[1]
+                        for o2 in range(-1, 2):
+                            if o0 == 0 and o1 == 0 and o2 < 0:
+                                continue
+                            n2 = c2 + o2
+                            h2 = 0.0
+                            if n2 < 0 or n2 >= nb[2]:
+                                if not pbc[2]:
+                                    continue
+                                h2 = -1.0 if n2 < 0 else 1.0
+                                n2 = (n2 + nb[2]) % nb[2]
+                            cell = (n0 * nb[1] + n1) * nb[2] + n2
+                            first = start[cell]
+                            if o0 == 0 and o1 == 0 and o2 == 0:
+                                first = p + 1   # its own cell: the atoms after it
+                            b0, b1, b2 = a0 - h0, a1 - h1, a2 - h2
+                            for q in range(first, start[cell + 1]):
+                                f0 = s3[q, 0] - b0
+                                f1 = s3[q, 1] - b1
+                                f2 = s3[q, 2] - b2
+                                x = f0 * m[0, 0] + f1 * m[1, 0] + f2 * m[2, 0]
+                                y = f0 * m[0, 1] + f1 * m[1, 1] + f2 * m[2, 1]
+                                z = f0 * m[0, 2] + f1 * m[1, 2] + f2 * m[2, 2]
+                                r = np.sqrt(x * x + y * y + z * z)
+                                if r < cutoff:
+                                    b = min(int(r * scale), nbins - 1)
+                                    acc[c, 0, b] += w
+                                    if nt > 0:
+                                        tj = scode[q]
+                                        acc[c, 1 + min(ti, tj) * nt + max(ti, tj), b] += w
+
+
+def rdf_frames(positions, cells, pbc, cutoff: float, bins: int = 200, types=None) -> dict | None:
+    """The g(r) table of :func:`rdf_from_pairs` averaged over the frames of a stacked trajectory
+    (``positions`` (frames, atoms, 3), ``cells`` (frames, 3, 3), the same atoms in every frame),
+    with ``g(r) A-B`` columns when ``types`` is given: every frame's own g(r), normalized with
+    that frame's volume, then the mean, as ``TimeAveraging`` of ``CoordinationAnalysis`` gives.
+    All frames go through one compiled loop over the pairs on every core, with no pair list.
+
+    None when that loop is the wrong tool and the caller should go frame by frame: no numba, more
+    than :data:`RDF_FRAMES_MAX_ATOMS` atoms, fewer than two, a cell without volume, or a cutoff
+    beyond half a periodic cell width in some frame (pairs with periodic images, see
+    :func:`ewald.neighbors.find_pairs`). A cell at least three cutoffs wide along its periodic
+    directions in every frame is searched with a cell list, a smaller one by visiting all pairs
+    (up to :data:`RDF_ALL_PAIRS_MAX_ATOMS` atoms)."""
+    positions = np.asarray(positions, dtype=np.float64)
+    cells = np.ascontiguousarray(cells, dtype=np.float64)
+    pbc = np.broadcast_to(np.asarray(pbc, dtype=np.bool_), (3,)).copy()
+    F, N = positions.shape[0], positions.shape[1]
+    if not HAVE_NUMBA or F == 0 or not 2 <= N <= RDF_FRAMES_MAX_ATOMS or not cutoff > 0:
+        return None
+    volumes = np.abs(np.linalg.det(cells))
+    if not np.all(volumes > 1e-12):
+        return None
+    a, b, c = cells[:, 0], cells[:, 1], cells[:, 2]
+    widths = volumes[:, None] / np.stack([np.linalg.norm(np.cross(b, c), axis=1),
+                                          np.linalg.norm(np.cross(c, a), axis=1),
+                                          np.linalg.norm(np.cross(a, b), axis=1)], axis=1)
+    if np.any(widths[:, pbc] < 2 * cutoff):
+        return None
+    names, codes, nt = (), np.zeros(N, dtype=np.int64), 0
+    if types is not None:
+        names, codes = np.unique(np.asarray(types), return_inverse=True)
+        codes, nt = np.ascontiguousarray(codes, dtype=np.int64), len(names)
+        if nt > 64:   # labels that differ on nearly every atom: the frame-by-frame path says so
+            return None
+    frac = np.ascontiguousarray(np.einsum("fni,fij->fnj", positions, np.linalg.inv(cells)))
+    acc = np.zeros((min(_RDF_CHUNKS, F), 1 + nt * nt, bins))
+    if np.all(widths[:, pbc] >= 3 * cutoff) and N >= 64:
+        _rdf_frames_cells(frac, cells, volumes, np.ascontiguousarray(widths), pbc, float(cutoff), int(bins),
+                          codes, nt, acc)
+    elif N <= RDF_ALL_PAIRS_MAX_ATOMS:
+        _rdf_frames(frac, cells, volumes, pbc, float(cutoff), int(bins), codes, nt, acc)
+    else:
+        return None
+    hist = acc.sum(axis=0) / F            # mean over the frames of (pairs in the bin) x volume
+    edges = np.linspace(0.0, cutoff, bins + 1)
+    shell = 4.0 / 3.0 * np.pi * (edges[1:] ** 3 - edges[:-1] ** 3)
+    table = {"r": 0.5 * (edges[1:] + edges[:-1]), "g(r)": hist[0] / (N * (N - 1) / 2.0 * shell)}
+    if nt:
+        counts = np.bincount(codes, minlength=nt)
+        for x in range(nt):
+            for y in range(x, nt):
+                pairs = counts[x] * (counts[x] - 1) / 2.0 if x == y else counts[x] * counts[y]
+                table[f"g(r) {names[x]}-{names[y]}"] = hist[1 + x * nt + y] / (max(pairs, 1) * shell)
+    return table
+
+
 def first_shell(r, g, smooth: float = 0.1, reach: float = 0.25) -> tuple[int, int, float] | None:
     """Bins of the first peak and the first minimum of a g(r) curve and the peak's height,
     ``(peak, minimum, height)``, or None

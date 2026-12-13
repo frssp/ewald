@@ -552,6 +552,10 @@ class TimeAveraging(_TrajectoryModifier):
                     attrs[name].append(float(d.attributes[name]))
                 yield d
 
+        if targets == [("table", "coordination-rdf")]:
+            table = self._rdf_frames(ctx)
+            if table is not None:
+                return {targets[0]: table}
         if props:
             traj = collect_trajectory(frames(), props)
             for name in props:
@@ -563,6 +567,67 @@ class TimeAveraging(_TrajectoryModifier):
         out.update({("attribute", n): float(np.mean(v)) for n, v in attrs.items()})
         out.update({("property", n): v for n, v in prop_frames})
         return {t: out[t] for t in targets}
+
+
+    #: bytes of positions :meth:`_rdf_frames` reads at a time
+    RDF_BLOCK_BYTES = 64 * 2**20
+
+    def _rdf_frames(self, ctx):
+        """The averaged g(r) of the :class:`CoordinationAnalysis` above without running the
+        pipeline frame by frame: the positions come straight from the file in large reads and
+        every frame's pairs are counted in one compiled loop (:func:`ewald.kernels.rdf_frames`).
+        For the small cells of ab initio MD that is what the time went into (20000 frames of 200
+        atoms: a minute, now seconds). None when it does not apply and :meth:`_compute` goes on
+        as before: a GPU run, a step above that moves, removes or relabels atoms, a reader
+        without ``read_positions``, a large cell, a cutoff beyond half the cell."""
+        from ..kernels import RDF_FRAMES_MAX_ATOMS, rdf_frames
+        from .analysis import CoordinationAnalysis
+
+        source = ctx.pipeline.source
+        mods = [m for m in ctx.pipeline.modifiers[:ctx.modifier_index] if m.enabled]
+        made = [m for m in mods if isinstance(m, CoordinationAnalysis)]
+        if not made or type(made[-1]) is not CoordinationAnalysis or ctx.xp is not np \
+                or not hasattr(source, "read_positions") \
+                or not all(isinstance(m, CoordinationAnalysis) or _keeps_positions(m) for m in mods):
+            return None
+        step, frames = made[-1], self._frames(ctx)
+        step._check_positive("cutoff", "bins")
+        if len(frames) < 2:
+            return None
+        first = _real(ctx.input_frame(frames[0]))
+        if "coordination-rdf" not in first.tables or not first.cell.is_valid \
+                or not 2 <= first.count <= RDF_FRAMES_MAX_ATOMS \
+                or np.any(first.cell.perpendicular_widths()[first.cell.pbc] < 2 * step.cutoff):
+            return None   # before anything is read: rdf_frames would refuse these
+        per_read = max(1, int(self.RDF_BLOCK_BYTES // max(first.count * 24, 1)))
+        if per_read < 8 and len(frames) > per_read:
+            return None   # frames too large to spread over the cores: one frame at a time does that
+        tables, weights, types = [], [], None
+        for k in range(0, len(frames), per_read):
+            ctx.check_cancel()
+            part = frames[k:k + per_read]
+            if k == 0:   # checked against the pipeline's first frame, atoms in its order
+                traj = self._read_positions(ctx, part, first, ("Position",), None, None)
+                if traj is None or len(traj["Index"]) != first.count:
+                    return None
+                take, types = traj["Index"], traj["types"]
+                positions, cells = traj["Position"], traj["cells"]
+            else:
+                block = source.read_positions(list(part), ctx.check_cancel)
+                if block is None or block["Position"].shape[1] != first.count:
+                    return None
+                positions, cells = block["Position"][:, take], block["cells"]
+            table = rdf_frames(positions, cells, first.cell.pbc, step.cutoff, step.bins,
+                               types if step.partial else None)
+            if table is None:
+                return None
+            tables.append(table)
+            weights.append(len(part))
+        out = dict(tables[0])
+        for column in out:
+            if column != "r":
+                out[column] = np.average([t[column] for t in tables], axis=0, weights=weights)
+        return out
 
 
 class TimeSeries(_TrajectoryModifier):

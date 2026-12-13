@@ -1775,6 +1775,23 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   ranking problem). Left in docs/todo.md.
 - **Landed:** public PR #212.
 
+### D134. Performance review of 2026-12-13: averaged g(r), OUTCAR open and the batch read first (2026-12-13)
+
+- **Decision:** the owner asked for a review that proposes performance improvements ("성능 개선
+  아이디어"). It measured readers, single-frame and all-frames steps, the notebook, GUI start
+  and the saved Ask AI runs, and offered seven candidates ranked by measured cost: (A) frame
+  averages in small cells (an averaged g(r) of 200 atoms x 20000 frames took 61 s, 78% of it a
+  numpy all-pairs search), (B) OUTCAR and vasprun.xml scanned in full on every open, (C) the
+  batch read lost when a step such as UnwrapTrajectories is above MSD, (D) GUI start, (E) two
+  transport kernels, (F) numba threads spinning on small inputs, (G) Ask AI round trips. The
+  owner picked "A+B+C (+F)" on the decision card.
+- **Considered:** D, E and G (left in docs/todo.md with their numbers). The owner also asked
+  whether neighbors should be reused between frames as LAMMPS does ("nearlist neighbor를
+  lammps는 매번 찾는 것 같지 않던데 우리도?"): not taken for now, since in a small cell a third of
+  all pairs are within the cutoff already, saved frames are usually many MD steps apart, and
+  the averaged g(r) no longer builds a pair list at all.
+- **Landed:** public PR #PRNUM (A and F).
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
