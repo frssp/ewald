@@ -161,6 +161,8 @@ class SpatialBinning(Modifier):
     ``(n1, n2, n3)``, cell-centered bins).
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     ALIASES = {"bin_count": "bins"}
 
     def __init__(self, property: str = "", reduction_operation: str = "mean", direction: str = "Z",
@@ -277,6 +279,8 @@ class ReduceProperty(Modifier):
     Writes ``ReduceProperty.<operate_on>.<Op>.<property>`` (e.g.
     ``ReduceProperty.particles.Mean.Position.X`` for each component of a vector property).
     """
+
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     def __init__(self, property: str = "Position.Z", reduction_operation: str = "mean",
                  only_selected: bool = False, operate_on: str = "particles"):

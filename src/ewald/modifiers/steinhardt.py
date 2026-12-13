@@ -25,6 +25,8 @@ class SteinhardtOrderParameters(Modifier):
     fcc q4 = 0.191, q6 = 0.575; hcp 0.097, 0.485; bcc (8 neighbors) 0.509, 0.629.
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     def __init__(self, degrees=(4, 6), num_neighbors: int = 12, cutoff: float | None = None,
                  average: bool = False, wl: bool = False, wl_normalize: bool = True):
         self.degrees = degrees

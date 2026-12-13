@@ -296,8 +296,16 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   cutoff 6 A: 3.4 ms, now 0.6 ms a frame). Every step that searches neighbors per frame gains
   (CoordinationAnalysis, CreateBonds, structure identification). `method="brute"` is still the
   array code. `Cell.perpendicular_widths` takes 6 us instead of 50.
-- `CoordinationAnalysis` counts as a step that only reads (`reads_only`), so MSD and the other
-  trajectory steps below it keep reading the file in large pieces.
+- Trajectory steps keep reading the file in large pieces below more steps (D134):
+  `UnwrapTrajectories` above MSD, VACF, IonicConductivity and the other all-frames steps no longer
+  sends every frame through the pipeline; the file is read in pieces and unwrapped as the step
+  does it, images counted from frame 0 in each frame's cell (XDATCAR of 200 atoms x 20000
+  frames, Unwrap then `MeanSquaredDisplacement(unwrapped=True)`: 7.0 s, now 1.9 s). The analysis
+  steps that only add results count as `reads_only` now: CoordinationAnalysis, CreateBonds,
+  CommonNeighborAnalysis, PolyhedralTemplateMatching, VoronoiAnalysis, CentroSymmetry,
+  SteinhardtOrderParameters, AcklandJones, ChillPlus, IdentifyDiamond, ClusterAnalysis,
+  ColorCoding, the bond angle and length distributions, SpatialBinning, ReduceProperty,
+  StructureFactor, PowderDiffraction, FindRings and CalculateDisplacements.
 
 - Preferences › AI › Write analysis cells (`llm.analysis_cells`) is on by default (D130): Ask AI writes
   its reading of a result as a 🟢/⚠️ markdown cell under the cell that made it.

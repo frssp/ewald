@@ -27,6 +27,8 @@ class CreateBonds(Modifier):
     Works in cells smaller than twice the cutoff (primitive cells).
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     def __init__(self, cutoff: float = 3.2, mode: str = "uniform", pairs=None, lower_cutoff: float = 0.0,
                  factor: float = 1.15):
         self.cutoff = cutoff

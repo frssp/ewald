@@ -243,7 +243,8 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   above (`selects_only`: SelectType, ExpressionSelection, Invert/Clear/ExpandSelection, Slice with
   `select=True`) keep that read and the read shared between analyses (200 atoms x 5000
   XDATCAR frames, SelectType then `msd(only_selected=True)`: 31.7 s, now 0.5 s). Left: steps that move
-  particles between two analyses (a transformation) make the second one read again;
+  particles between two analyses (a transformation other than UnwrapTrajectories, see the review of
+  2026-12-13 below) make the second one read again;
   (3) the notebook built every cell widget again when one cell was added, removed, moved or
   undone, done: widgets that still show their cell are kept (`CellWidget.fits`; tutorial notebook
   with four plot cells in the container: a new cell 746 ms, now 10 ms; undo at 47 cells 1.0 s,
@@ -259,10 +260,13 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   project files): the owner picked A, B, C and F of seven candidates. A and F done: the averaged
   g(r) of a file goes through `kernels.rdf_frames` (XDATCAR 200 atoms x 20000 frames 61 s, now
   2.2 s; LAMMPS dump 4000 x 1000 12.5 s, now 2.6 s), small cells are searched in a compiled loop,
-  and the parser's serial kernel no longer loads the parallel one from numba's cache. Open from
+  and the parser's serial kernel no longer loads the parallel one from numba's cache. C done: below
+  `UnwrapTrajectories` and below the analysis steps that only add results (`reads_only`:
+  CreateBonds, the structure identifiers, ...) the trajectory steps keep their batch read
+  (Unwrap then MSD, XDATCAR 200 x 20000: 7.0 s, now 1.9 s; with a file's own 'Periodic Image'
+  counts or more than 1 GiB of positions it is frame by frame as before). Open from
   that review: (B) OUTCAR and vasprun.xml are scanned in full on every open (a 139 MB OUTCAR of
-  40000 steps: 5.2-5.9 s); (C) `UnwrapTrajectories` above MSD makes it read frame by frame
-  (XDATCAR 200 x 20000: 7.0 s against 1.4 s); (D) GUI start: `MainWindow()` 1.9 s, of which
+  40000 steps: 5.2-5.9 s); (D) GUI start: `MainWindow()` 1.9 s, of which
   `import matplotlib.pyplot` on the GUI thread 0.46 s, the Render page 0.35-0.44 s, the Display
   panel's first refresh 0.26 s; (E) `SelfIntermediateScattering` 9-12 s (numpy FFT on one core) and
   `NonGaussianParameter` 13-16 s (array code); (G) Ask AI: 6.2 requests and 24 s a task in the

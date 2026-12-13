@@ -892,3 +892,95 @@ def test_rdf_frames_declines(rng):
     assert rdf_frames(pos, cells * 0.0, True, 3.0, 20) is None             # no cell
     many = rng.random((1, RDF_ALL_PAIRS_MAX_ATOMS + 1, 3)) * 8.0
     assert rdf_frames(many, cells[:1], True, 3.0, 20) is None              # too many for all pairs, too small for cells
+
+
+@pytest.mark.parametrize("settings", [{}, dict(start=7, step=3), dict(stop=20, only_selected=True)])
+@pytest.mark.parametrize("case", [dict(box=7.0), dict(box=(7.0, 8.0, 9.5), grow=0.004, tilt=0.2),
+                                  dict(box=7.0, bounds="pp ff pp")])
+def test_msd_below_unwrap_reads_the_file_in_pieces(tmp_path, rng, monkeypatch, case, settings):
+    """UnwrapTrajectories above a trajectory step no longer sends every frame through the
+    pipeline: the file is read in large pieces and unwrapped as the step does it (images counted
+    from frame 0 in each frame's cell, also for a range that starts later or skips frames)."""
+    from ewald.modifiers import UnwrapTrajectories
+    from ewald.modifiers import trajectory as module
+
+    path = _rdf_dump(tmp_path / "a.dump", rng, n=80, frames=40, **case)
+    blocks = []
+    real = module._unwrapped_block
+
+    def spy(*args, **kwargs):
+        blocks.append(real(*args, **kwargs))
+        return blocks[-1]
+
+    def msd(fast):
+        monkeypatch.setattr(module, "_unwrapped_block", spy if fast else (lambda *a, **k: None))
+        pipe = import_file(str(path))
+        pipe.add(SelectType([1]))
+        pipe.add(UnwrapTrajectories())
+        pipe.add(MeanSquaredDisplacement(unwrapped=True, **settings))
+        return pipe.compute(0).tables["msd"]
+
+    fast, slow = msd(True), msd(False)
+    assert len(blocks) == 1 and blocks[0] is not None
+    wrapped = import_file(str(path)).source.read_positions(list(range(40)))["Position"]
+    frames = range(40)[slice(settings.get("start", 0), settings.get("stop"), settings.get("step", 1))]
+    assert np.abs(blocks[0]["Position"] - wrapped[list(frames)]).max() > 3.0      # atoms did cross the cell
+    assert list(fast) == list(slow)
+    for column in slow:
+        np.testing.assert_allclose(fast[column], slow[column], rtol=1e-9, atol=1e-9)
+
+
+def test_unwrapped_block_declines(tmp_path, rng, monkeypatch):
+    from ewald.modifiers import trajectory as module
+
+    path = _rdf_dump(tmp_path / "a.dump", rng, n=30, frames=6, box=7.0)
+    pipe = import_file(str(path))
+    first = pipe.compute(0)
+    assert module._unwrapped_block(pipe.source, range(6), first) is not None
+    monkeypatch.setattr(module, "UNWRAP_BLOCK_BYTES", 5 * 30 * 24)                # too large to hold
+    assert module._unwrapped_block(pipe.source, range(6), first) is None
+    assert module._unwrapped_block(pipe.source, range(5), first) is not None
+    first.particles["Periodic Image"] = np.zeros((30, 3), dtype=np.int32)         # the file's own image counts
+    assert module._unwrapped_block(pipe.source, range(5), first) is None
+
+
+def test_steps_marked_reads_only_leave_the_particles_alone(cu_fcc, rng):
+    """``reads_only`` promises that a step leaves count, order, positions, types, selection and
+    cell as they are (trajectory steps below it then read the file in large pieces, without it):
+    every built-in step that says so is run on a frame and held to it."""
+    import inspect
+
+    import ewald.modifiers as M
+    from ewald.modifiers.trajectory import _TrajectoryModifier
+
+    data = cu_fcc
+    frames = []
+    for k in range(3):
+        d = data.copy()
+        d.positions = data.positions + rng.normal(scale=0.05, size=data.positions.shape)
+        d.particles["Selection"] = (np.arange(d.count) % 3 == 0).astype(np.int64)
+        d.particles["Particle Identifier"] = np.arange(1, d.count + 1)
+        frames.append(d)
+    needs = {"ColorCoding": dict(property="Position.X"), "SpatialBinning": dict(property="Position.X"),
+             "StructureFactor": dict(q_max=4.0, bins=20)}
+    bonded = ("BondAngleDistribution", "BondLengthDistribution", "FindRings")
+    checked = []
+    for name in M.__all__:
+        cls = getattr(M, name)
+        if not (inspect.isclass(cls) and getattr(cls, "reads_only", False)) or issubclass(cls, _TrajectoryModifier) \
+                or name in ("Modifier",):
+            continue
+        pipe = Pipeline(StaticSource([f.copy() for f in frames]))
+        if name in bonded:
+            pipe.add(M.CreateBonds(2.9))
+        pipe.add(cls(**needs.get(name, {})))
+        out = pipe.compute(1)
+        np.testing.assert_array_equal(out.positions, frames[1].positions, err_msg=name)
+        np.testing.assert_array_equal(out.types, frames[1].types, err_msg=name)
+        np.testing.assert_array_equal(out["Selection"], frames[1]["Selection"], err_msg=name)
+        np.testing.assert_array_equal(out["Particle Identifier"], frames[1]["Particle Identifier"], err_msg=name)
+        np.testing.assert_array_equal(out.cell.matrix, frames[1].cell.matrix, err_msg=name)
+        checked.append(name)
+    assert {"CoordinationAnalysis", "CreateBonds", "CommonNeighborAnalysis", "PolyhedralTemplateMatching",
+            "VoronoiAnalysis", "ClusterAnalysis", "BondAngleDistribution"} <= set(checked)
+    assert len(checked) >= 20

@@ -29,6 +29,8 @@ class VoronoiAnalysis(Modifier):
     for a periodic system).
     """
 
+    reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
+
     def __init__(self, compute_indices: bool = False, use_radii: bool = False, edge_threshold: float = 0.0,
                  face_threshold: float = 0.0, relative_face_threshold: float = 0.0,
                  compute_bonds: bool = False, only_selected: bool = False, num_threads: int = 0):

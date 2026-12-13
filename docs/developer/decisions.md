@@ -1790,7 +1790,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   lammps는 매번 찾는 것 같지 않던데 우리도?"): not taken for now, since in a small cell a third of
   all pairs are within the cutoff already, saved frames are usually many MD steps apart, and
   the averaged g(r) no longer builds a pair list at all.
-- **Landed:** public PR #214 (A and F).
+- **Landed:** public PR #214 (A and F), public PR #215 (C).
 
 ## Adding an entry
 
