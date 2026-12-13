@@ -14,6 +14,10 @@ another machine (``host:/path``) are kept too, under their SFTP size and modific
 least :data:`MIN_BYTES` are kept (small ones scan in milliseconds), compressed ones without the
 prefix check, and only complete scans (no partial last frame). ``EWALD_INDEX_CACHE=0`` turns it off.
 
+An OUTCAR keeps more than offsets (``kind="outcar"``, :meth:`ewald.io.vasp_output.OutcarReader._index`):
+everything its line search found up to the last whole line, the energies and stress of each ionic
+step as the bits of their float64, so the next open searches nothing, or only what VASP wrote since.
+
 The files hold integer arrays only and are read with ``allow_pickle=False``.
 """
 from __future__ import annotations
