@@ -24,7 +24,8 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   `Frequency`, `Wavenumber` in cm⁻¹ with ps, `VDOS` and per type, unit area; attribute
   `VelocityAutocorrelation.vdos_peak`; new last parameter `vdos_window`), and the new
   `LindemannIndex` step gives Berry's pair Lindemann index per atom and per block of frames,
-  with the block's thermo temperature (D131). Both were written by hand by Ask AI when it was
+  with the block's thermo temperature (D131); `LindemannIndex.choices` says the neighbor cutoff
+  and how it was picked, the blocks and the time per frame. Both were written by hand by Ask AI when it was
   asked to repeat phonon and melting analyses from papers.
 
 - `GridSlice` also writes its section as a 2D table (`data.tables["slice"]`: `u`, `v` in Å and the
