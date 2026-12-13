@@ -1740,7 +1740,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   heating run). Claude proposed adding both; the owner picked "둘 다 추가" on the decision card
   and gave no further reason.
 - **Alternatives:** only the vibrational DOS; neither for now (left in docs/todo.md).
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #210.
 
 ## Adding an entry
 
