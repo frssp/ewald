@@ -565,4 +565,5 @@ applies at once.
 
 The Help menu opens this manual, the plugin guide and the API reference. By default it opens
 the `docs/` folder of the repository on GitHub; set Preferences › General › Documentation URL
-to point it at a hosted copy of the site instead.
+to point it at a hosted copy of the site instead. Help › Check for updates compares this EWALD
+with GitHub (main or the latest release) and updates it ([Updating](install.md#updating)).

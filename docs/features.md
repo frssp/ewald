@@ -325,6 +325,7 @@ Details: [Command line](user/cli.md).
 | `ewald render INPUT OUTPUT` | render a frame to an image (.png/.jpg/.tif/.svg/.pdf/.eps) | `--frame` `--size` `--direction` `--bonds` `--color-by` `--cmap` `--type-map` `--ao` `--renderer` `--allow-code` `--quality` `--text` `--type-legend` `--scale-bar` `--theme` `--overlay` `--dpi` |
 | `ewald movie [INPUT] [OUTPUT]` | render frames to .mp4/.gif/.avi/.mov or a PNG sequence | `--install` `--fps` `--start` `--stop` `--every` `--size` `--direction` `--bonds` `--color-by` `--cmap` `--type-map` `--time-per-frame` `--renderer` `--allow-code` `--quality` `--text` `--type-legend` `--scale-bar` `--theme` `--overlay` |
 | `ewald gui [INPUT...]` | open the desktop viewer | `--type-map` `--device` |
+| `ewald update` | update ewald from GitHub (main or the latest release) | `--check` `--channel` `--yes` |
 | `ewald register-links` | open ewald:// links from web pages with this install | `--remove` |
 | `ewald examples` | list the shipped example files (POSCAR, CIF, extxyz, LAMMPS, ...) | `--copy` `--papers` `--fetch` |
 | `ewald info INPUT` | print frames and properties | `--type-map` |
@@ -441,6 +442,8 @@ Edit › Preferences, one page per group; stored as JSON with only changed value
 | `general.freeze_report` | Report freezes after | `5.0` |
 | `general.confirm_links` | Ask before opening links | `True` |
 | `general.docs_url` | Documentation URL | `''` |
+| `general.update_channel` | Update from | `'auto'` |
+| `general.check_updates` | Check for updates daily | `False` |
 
 ### Codes
 
@@ -855,6 +858,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 - Python API reference
 - Keyboard shortcuts
 - Freeze log
+- Check for updates…
 - About EWALD
 
 **Viewport (right click)**, entries shown only when they apply (picked atoms, phonon modes, NEB band, volumetric grid, trajectory):

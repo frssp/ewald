@@ -266,6 +266,33 @@ is the built-in ray tracer, which needs no OpenGL; asking for `renderer="opengl"
 install an offscreen OpenGL such as OSMesa (`apt install libosmesa6`) or EGL, or run under a
 virtual display with `xvfb-run -a python script.py`. `EWALD_OPENGL=0` or `1` overrides the check.
 
+## Updating
+
+Help › Check for updates asks GitHub for the newest EWALD, shows how far this install is behind
+(the commits since, or the release notes) and, with "Update and restart", updates it and opens
+EWALD again with the saved notebooks. `ewald update --check` says the same in a terminal and
+`ewald update` updates. Preferences › General › Update from chooses what counts as newest:
+`main` (the newest commit) or `release` (the latest GitHub release); `auto` takes main for a git
+checkout or an install from main, and releases for wheels and the standalone app. Check for
+updates daily asks once a day in the background; it is off, so EWALD never goes online by itself.
+
+What the update does depends on how EWALD was installed:
+
+| Install | Update |
+|---|---|
+| git checkout, `pip install -e .` | `git fetch` of main, then a fast-forward; `pip install -e .` again only when the C++ part (`src/ewald/_csrc/`), `setup.py` or `pyproject.toml` changed. A checkout on another branch, with its own commits or with local changes to files the update touches, is left for you to update by hand |
+| `pip install git+https://...` or a wheel | the release wheel for this Python, or a wheel built from GitHub's source archive (a C++ compiler is needed for that, as for the first install) |
+| Windows installer (`setup.exe`) | the latest release's installer, started once EWALD has closed |
+| portable zip, macOS and Linux apps | the release page, to download the new version |
+
+Downloads and builds run while EWALD stays open, with their output in the dialog; a failure
+there leaves EWALD unchanged. Windows does not let pip or git replace files that a running
+program holds (`ewald.exe`, the loaded C++ extension), so replacing the files waits until EWALD
+has closed: a small helper does it (on Windows in a console window that closes by itself), then
+starts EWALD again, which says in the status bar that it was updated, or shows the log
+(`update.log` in the settings folder's `update` folder) when something failed. An environment made by uv
+(no pip) builds and installs with uv.
+
 ## After updating
 
 `git pull` followed by `pip install -e .` rebuilds the native extension. The extension is not

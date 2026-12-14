@@ -297,6 +297,8 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
             # (seconds when numba's cache is cold) and would hold back the window's first paint
             self._jit_scheduled = True
             QtCore.QTimer.singleShot(1500, warm_up_jit)
+            QtCore.QTimer.singleShot(0, self.report_update)              # one stat unless an update just ran
+            QtCore.QTimer.singleShot(20000, self.check_updates_quietly)   # opt-in (general.check_updates)
 
     def _check_opengl_once(self):
         # the GL context exists once the window shows and the 3D view is built

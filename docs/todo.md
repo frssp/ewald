@@ -930,6 +930,14 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 
 ## Verify outside the cloud container
 
+- Help › Check for updates (D136): tested in the container on Linux (a git checkout
+  fast-forwarded from GitHub, a wheel built from the source archive, the helper restarting
+  EWALD). Check on Windows: an editable checkout started with `ewald gui` (the helper waits for
+  the `ewald.exe` launcher too) when the update touches `_csrc` and runs `pip install -e .`; a
+  uv environment; the installed app downloading the next release's `setup.exe` (first possible
+  with the release after 0.2.0); that the restarted EWALD opens without a console window. On
+  macOS: the release page opens for EWALD.app.
+
 - Keyboard focus ring and Preferences button order (D122, D123): seen under xvfb only. Check on
   Windows that Preferences shows OK, Cancel, Apply, on macOS that OK comes last, and that Tab
   through the activity bar shows the ring at 200 % scaling.
