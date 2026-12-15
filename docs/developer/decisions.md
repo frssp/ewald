@@ -1859,4 +1859,4 @@ with a line saying what replaced it and when.
   that pages call instead of a custom scheme (needs EWALD running, meets browsers' private
   network access rules, and lets any page reach the port); taking the links over from an
   installed EWALD at every start (two installs would fight over them).
-- **Landed:** public PR #N.
+- **Landed:** public PR #219.
