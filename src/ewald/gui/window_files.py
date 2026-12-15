@@ -406,9 +406,32 @@ class FilesMixin:
             return None
         self._last_location = text
         if plugins.path_scheme(text) in self.location_schemes():
+            wf = self._workflow_at(text)
+            if wf is Cancelled:
+                return None
+            if wf is not None:               # a WorkGraph: every step, as the Workflows side bar opens it
+                return self.open_workflow(wf)
             return self.open_file(text)      # not a file: no type questions, no NEB lookup
         self.open_any(text)
         return self.pipeline
+
+    def _workflow_at(self, text: str):
+        """The workflow an installed workflow source describes at ``text`` (``simagent:1234``),
+        so a link or Open location gives the whole run rather than the one result the reader
+        loads (a work-function WorkGraph opened as its bulk step). ``None`` when no source has the
+        scheme, ``text`` names a step or file inside a run (``simagent:1234/scf``), or the source
+        does not describe it as steps (a single calculation); :class:`Cancelled` when the user
+        cancelled the read."""
+        from .. import workflow as wf_module
+
+        ident = text.split(":", 1)[1] if ":" in text else ""
+        if not ident or "/" in ident or wf_module.source_for(text) is None:
+            return None              # nothing to ask a server about
+        try:
+            return wait_for(lambda: wf_module.workflow_at(text), "Reading the workflow…", self, say=self.message)
+        except Cancelled:
+            self.message(f"Cancelled opening {text}")
+            return Cancelled
 
     def open_from_os(self, path):
         """A file or ``ewald://`` link the OS hands over (argv, Finder, a browser, a later

@@ -1267,6 +1267,67 @@ def test_ewald_link_asks_then_opens_a_reader_location(app, cu_fcc, monkeypatch):
     finally:
         plugins._registry.readers.pop("fake-scheme", None)
 
+def test_ewald_link_to_a_workflow_opens_every_step(app, cu_fcc, monkeypatch):
+    """A link (or Open location) naming a run that a workflow source describes opens it as the
+    Workflows side bar does, a notebook with every step, not as the one result its reader loads
+    (a work-function WorkGraph opened as its bulk step); a step inside a run, or a location the
+    source does not describe as steps, still opens as a file."""
+    from ewald import plugins, settings
+    from ewald.gui import links
+    from ewald.gui.app import MainWindow
+    from ewald.workflow import Workflow, WorkflowStep
+
+    seen, opened = [], []
+
+    class Runs:
+        def list(self, query=None, cursor=None):
+            return None
+
+        def describe(self, ref):
+            if ref == "fakewf:9":
+                raise LookupError("not a workflow")
+            if ref == "fakewf:8":
+                return Workflow("calc", id="8", path="fakewf:8")
+            return Workflow("workfunction", id="7", path="fakewf:7", steps=[
+                WorkflowStep("bulk", path="fakewf:7/bulk"), WorkflowStep("slab_100", path="fakewf:7/slab_100")])
+
+    plugins.register_reader("fakewf-reader", lambda path, **k: seen.append(path) or [cu_fcc],
+                            schemes=("fakewf",), priority=None)
+    plugins.register_workflow_source("fakewf-src", Runs, schemes=("fakewf",))
+    try:
+        w = MainWindow(settings=settings.Settings())
+        monkeypatch.setattr(links, "confirm", lambda win, link: True)
+        monkeypatch.setattr(w, "open_workflow", lambda wf: opened.append(wf) or wf)
+        w.open_from_os("ewald://open?location=fakewf%3A7&title=PK%207")
+        assert [s.name for s in opened[0].steps] == ["bulk", "slab_100"] and seen == []
+        w.open_location_dialog("fakewf:7")                       # Ctrl+L: the same
+        assert len(opened) == 2 and seen == []
+        for location in ("fakewf:7/slab_100", "fakewf:8", "fakewf:9"):   # a step, no steps, refused
+            w.open_location_dialog(location)
+        assert seen == ["fakewf:7/slab_100", "fakewf:8", "fakewf:9"] and len(opened) == 2
+        w.close()
+    finally:
+        plugins._registry.readers.pop("fakewf-reader", None)
+        plugins._registry.workflows.pop("fakewf-src", None)
+
+
+def test_window_registers_links_at_start_only_when_allowed(app, monkeypatch):
+    from ewald import deeplink, settings
+    from ewald.gui import workers
+    from ewald.gui.app import MainWindow
+
+    calls = []
+    monkeypatch.setattr(deeplink, "ensure_registered", lambda: calls.append(1) or "Registered")
+    monkeypatch.setattr(workers, "start", lambda fn, then, **k: then(fn(), None))
+    w = MainWindow(settings=settings.Settings())
+    w.settings["general.register_links"] = False
+    w.register_links_quietly()
+    assert calls == []
+    w.settings["general.register_links"] = True
+    w.register_links_quietly()
+    assert calls == [1]
+    w.close()
+
 def test_gui_main_forwards_only_link_starts(monkeypatch):
     from ewald import gui
     from ewald.gui import links

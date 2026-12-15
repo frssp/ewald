@@ -63,6 +63,11 @@ def _isolated_settings(tmp_path, monkeypatch):
     from ewald.result_store import shared
 
     shared.clear()   # results kept across pipelines (Run all) do not carry from one test to the next
+    from ewald import deeplink
+
+    # a test's window must not register ewald:// links for the developer's account
+    # (tests/test_deeplink.py keeps the real function to test it)
+    monkeypatch.setattr(deeplink, "ensure_registered", lambda: None)
 
 
 def _qt_app():

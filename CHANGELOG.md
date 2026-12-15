@@ -10,6 +10,12 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `load()` knows runs (D137): `load("simagent:1234")` on a run a workflow source describes keeps
+  the run in the new `Pipeline.workflow`, and `load(path, step="slab_100")` loads a step by name.
+- A pip install registers `ewald://` links by itself when the GUI starts (D137), for the user and
+  without admin rights, when no installed EWALD handles them or the registered program is gone;
+  an installer's registration is left alone. Preferences › General › Register ewald:// links at
+  start (`general.register_links`) turns it off; `ewald register-links` still works.
 - Help › Check for updates and `ewald update [--check]` update EWALD from GitHub (D136): they
   show how far this install is behind main or the latest release, then update a git checkout
   (fast-forward, `pip install -e .` only when the C++ part or the metadata changed), a pip
@@ -497,6 +503,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- An `ewald://` link or Open location naming a whole run (`simagent:<WorkGraph>`) opens it as the
+  Workflows side bar does, a notebook with every step, instead of the one result the reader
+  loads; a work-function WorkGraph opened as its bulk step only (D137).
 
 - Reading small frames used every core without being faster: numba's cache on disk does not
   distinguish a function compiled with and without `parallel`, so the atom-table parser's serial

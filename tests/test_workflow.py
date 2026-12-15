@@ -333,3 +333,31 @@ def test_ai_tools_find_and_open_a_workflow():
     assert "pipe = load('demo:7/bands/scf')" in ts.to_script()
     bad = ts.call("open_workflow", {"path": "demo:7", "step": "band"})
     assert bad.is_error and "steps: bands, bands/scf, relax" in bad.content
+
+
+def test_workflow_at_finds_runs_and_nothing_else():
+    plugins.workflow_source("demo")(Demo)
+    assert [s.name for s in workflow.workflow_at("demo:7").steps] == ["relax", "bands"]
+    assert workflow.workflow_at("demo:7/relax") is None        # a step inside a run
+    assert workflow.workflow_at("demo:9") is None              # the source does not know it
+    assert workflow.workflow_at("other:7") is None and workflow.workflow_at("POSCAR") is None
+    assert workflow.workflow_at(None) is None
+
+
+def test_load_a_run_keeps_the_run_and_loads_a_step_by_name():
+    import ewald
+
+    loaded = []
+    plugins.workflow_source("demo")(Demo)
+    plugins.register_reader("demo-reader", lambda path, **k: loaded.append(path) or si(path),
+                            schemes=("demo",), priority=None)
+    pipe = ewald.load("demo:7")
+    assert loaded == ["demo:7"] and pipe.workflow.id == "7"
+    assert [s.name for _, s in pipe.workflow.walk()] == ["relax", "bands", "scf"]
+    scf = ewald.load("demo:7", step="bands/scf")
+    assert loaded[-1] == "demo:7/bands/scf" and scf.workflow.id == "7"
+    with pytest.raises(LookupError, match="steps: bands, bands/scf, relax"):
+        ewald.load("demo:7", step="slab")
+    assert ewald.load("demo:7/relax").workflow is None          # a step path: just that result
+    with pytest.raises(ValueError, match="step="):
+        ewald.load("demo:9", step="relax")

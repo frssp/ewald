@@ -39,7 +39,7 @@ LAYOUT = {
         ("Startup", ["general.startup_workspace", "general.restore_layout"]),
         ("Appearance", ["general.ui_theme", "general.font_size", "general.toolbar_style", "general.activity_hidden"]),
         ("Running jobs", ["general.live_reload", "general.live_reload_interval"]),
-        ("Links from web pages", ["general.confirm_links"]),
+        ("Links from web pages", ["general.confirm_links", "general.register_links"]),
         ("Help", ["general.docs_url", "general.freeze_report"]),
         ("Updates", ["general.update_channel", "general.check_updates"])]),
     "Codes": ("Simulation codes EWALD reads: their files, formats and settings. Plugins add more codes.", []),

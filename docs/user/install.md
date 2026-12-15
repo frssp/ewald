@@ -78,15 +78,20 @@ EWALD" button, an `ewald://` link ([Links from web pages](gui.md#links-from-web-
 the operating system must know that `ewald://` links go to EWALD:
 
 - **Windows installers and EWALD.app (macOS)** register it during setup; nothing to do.
-- **pip install (Windows, Linux)**: run once, in the Python where EWALD is installed,
+- **pip install (Windows, Linux)**: start the EWALD GUI once. When no installed EWALD handles
+  `ewald://` links, or the one registered is gone (a deleted or moved virtual environment), it
+  registers itself for your user, without admin rights, and says so in the status bar. An
+  EWALD that already handles the links, such as the installer's, keeps them. Preferences ›
+  General › Register ewald:// links at start turns this off. To register by hand instead, or to
+  move the links to this install, run in the Python where EWALD is installed
 
   ```bash
   python -m ewald register-links
   ```
 
   It prints which program opens the links (`... ewald-gui.exe "%1"` on Windows, a desktop entry
-  on Linux). Run it again after moving to another Python or virtual environment; `--remove`
-  undoes it. With both an installer and a pip install, the one registered last gets the links.
+  on Linux); `--remove` undoes it. pip itself cannot register anything: a wheel runs no code
+  when it is installed.
 
 Check on Windows with `reg query HKCU\Software\Classes\ewald /s` (the key is missing when
 nothing is registered). When a button does nothing, the link is not registered; when EWALD opens

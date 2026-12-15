@@ -970,9 +970,13 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
 - Remote files reconnecting (#147): open a trajectory on an SSH host, sleep the laptop (or switch
   Wi-Fi), wake it and play on; the next frames should load without opening the file again.
 - `ewald://` links (Links from web pages, `ewald/deeplink.py`): a click in Chrome and Edge on the
-  owner's Windows PC with the installer's registration and with `ewald register-links` from a pip
-  install, on macOS with EWALD.app, and on a Linux desktop; with EWALD closed (starts and opens)
-  and running (opens in the same window; the local-socket hand-over is tested under xvfb only).
+  owner's Windows PC with the installer's registration and with a pip install that registered
+  itself at its first GUI start (D137: nothing written when the installer's EWALD is there; a
+  deleted venv's registration replaced), on macOS with EWALD.app, and on a Linux desktop; with
+  EWALD closed (starts and opens) and running (opens in the same window; the local-socket
+  hand-over is tested under xvfb only). A sim-agent work-function WorkGraph's Open in EWALD
+  should open a notebook with the bulk and slab steps (D137; depends on ewald-simagent's
+  `describe` listing them).
 - OpenCode provider (D92) on the owner's Windows with the company's OpenCode: `opencode.cmd` from
   npm found on PATH and started without a console window, Test connection lists the company
   models, an answer streams into the AI chat, Stop ends it, and closing EWALD leaves no `opencode`

@@ -805,6 +805,21 @@ class MenusMixin:
 
         workers.start(lambda: updates.check(channel=self.settings.get("general.update_channel")), done)
 
+    def register_links_quietly(self):
+        """``general.register_links``: make ``ewald://`` links from web pages open EWALD without
+        ``ewald register-links``, when nothing installed handles them (:func:`ewald.deeplink.ensure_registered`)."""
+        from .. import deeplink
+        from . import workers
+
+        if not self.settings.get("general.register_links"):
+            return
+
+        def done(result, error):
+            if result and not error and workers.alive(self):
+                self.message("ewald:// links from web pages now open this EWALD")
+
+        workers.start(deeplink.ensure_registered, done)   # xdg-mime may take a moment
+
     def open_freeze_log(self):
         """Help › Freeze log: what EWALD was doing when the window stopped responding."""
         from .freeze_watch import log_path

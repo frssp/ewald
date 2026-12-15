@@ -25,11 +25,31 @@ from .workflow_table import workflow_table
 
 
 
-def load(path, format=None, frames=None, **kwargs) -> Pipeline:
+def load(path, format=None, frames=None, step=None, **kwargs) -> Pipeline:
     """:func:`import_file` under the short name notebooks use (``pipe = load("XDATCAR")``), with
     the same arguments (``frames="::10"`` imports every tenth frame). In a notebook a relative path is also looked up next to the notebook file and in the data
     an ``.ewd`` notebook carries, so a shared notebook finds its files. A file that holds a table
-    and no structure (a LAMMPS log, a CV file) raises an error that names :func:`load_table`."""
+    and no structure (a LAMMPS log, a CV file) raises an error that names :func:`load_table`.
+
+    A whole run that an installed workflow source describes (``load("simagent:1234")``, a
+    WorkGraph) gives its main result with the run in ``pipe.workflow`` (its ``steps``, outputs
+    and state); ``step="slab_100"`` (or ``"bands/scf"``) loads that step instead, and a name
+    that is not a step raises with the ones that are."""
+    from . import workflow as _workflow
+
+    wf = _workflow.workflow_at(path)
+    if step is not None:
+        if wf is None:
+            raise ValueError(f"step={step!r} needs a run that an installed workflow source describes "
+                             f"(such as simagent:1234); {path!r} is not one")
+        path = _workflow.target(wf, step)
+    pipe = _load_one(path, format, frames, **kwargs)
+    if wf is not None:
+        pipe.workflow = wf
+    return pipe
+
+
+def _load_one(path, format=None, frames=None, **kwargs) -> Pipeline:
     from .io import IncompleteFileError
     from .notebook import resolve_data_path
 

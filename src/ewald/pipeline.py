@@ -1228,6 +1228,9 @@ class Pipeline:
         # step (its notebook cell) starts there instead of at the source frame.
         self._outputs: OrderedDict[tuple, DataCollection] = OrderedDict()
         self.cache_outputs = True
+        #: the run this pipeline's source belongs to (:class:`ewald.workflow.Workflow`), when
+        #: :func:`ewald.load` opened a whole run or a step of one (``load(path, step=...)``)
+        self.workflow = None
 
     def __getstate__(self):
         state = dict(self.__dict__)
@@ -1245,6 +1248,7 @@ class Pipeline:
         self._cache_lock, self._compute_lock = threading.RLock(), threading.RLock()
         self.__dict__.setdefault("_outputs", OrderedDict())
         self.__dict__.setdefault("cache_outputs", True)
+        self.__dict__.setdefault("workflow", None)
 
     @property
     def modifiers(self) -> ModifierList:

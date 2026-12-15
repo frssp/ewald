@@ -103,3 +103,97 @@ def test_cli_register_links(tmp_path, monkeypatch, capsys):
     main(["register-links", "--remove"])
     assert not (tmp_path / "applications" / deeplink.DESKTOP_FILE).exists()
     assert "Registered" in capsys.readouterr().out
+
+
+# ensure_registered: the GUI's start-up registration (tests/conftest.py replaces it in every
+# other test so no window registers links for the developer's account; this is the real one)
+from ewald.deeplink import ensure_registered as real_ensure_registered
+
+
+@pytest.fixture
+def linux_home(tmp_path, monkeypatch):
+    monkeypatch.setattr(deeplink.sys, "platform", "linux")
+    monkeypatch.setattr(deeplink.sys, "frozen", False, raising=False)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_DATA_DIRS", str(tmp_path / "system"))
+    monkeypatch.setattr(deeplink, "_run_quietly", lambda args: True)
+    return tmp_path
+
+
+def _entry(folder, exec_line, name=deeplink.DESKTOP_FILE):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text(f"[Desktop Entry]\nType=Application\nExec={exec_line}\n",
+                               encoding="utf-8", newline="\n")
+
+
+def test_ensure_registered_registers_when_nothing_handles_links(linux_home, monkeypatch):
+    monkeypatch.setattr(deeplink, "_output", lambda args: None)          # no xdg-mime
+    message = real_ensure_registered()
+    entry = linux_home / "home" / "applications" / deeplink.DESKTOP_FILE
+    assert message and "Registered" in message and entry.is_file()
+    assert real_ensure_registered() is None        # the second start finds its own entry alive
+
+
+def test_ensure_registered_leaves_a_working_handler_alone(linux_home, monkeypatch):
+    program = linux_home / "installer" / "ewald-gui"
+    program.parent.mkdir()
+    program.write_text("", encoding="utf-8")
+    _entry(linux_home / "system" / "applications", f'"{program}" %u', name="ewald-app.desktop")
+    monkeypatch.setattr(deeplink, "_output", lambda args: "ewald-app.desktop\n")
+    monkeypatch.setattr(deeplink, "register", lambda: pytest.fail("took over a working handler"))
+    assert deeplink.handler_program(deeplink.registered_handler()) == str(program)
+    assert real_ensure_registered() is None
+
+
+def test_ensure_registered_replaces_a_handler_whose_program_is_gone(linux_home, monkeypatch):
+    _entry(linux_home / "home" / "applications", '"/old venv/bin/ewald-gui" %u')   # a deleted venv
+    monkeypatch.setattr(deeplink, "_output", lambda args: deeplink.DESKTOP_FILE)
+    assert "Registered" in real_ensure_registered()
+    text = (linux_home / "home" / "applications" / deeplink.DESKTOP_FILE).read_text(encoding="utf-8")
+    assert "/old venv/" not in text
+
+
+def test_ensure_registered_on_windows_reads_the_registered_command(monkeypatch):
+    monkeypatch.setattr(deeplink.sys, "platform", "win32")
+    monkeypatch.setattr(deeplink.sys, "frozen", False, raising=False)
+    done = []
+    monkeypatch.setattr(deeplink, "register", lambda: done.append(1) or "Registered")
+    monkeypatch.setattr(deeplink, "_windows_handler", lambda: r'"C:\gone\python\pythonw.exe" -m ewald gui "%1"')
+    monkeypatch.setattr(deeplink, "_alive", lambda program: program == r"C:\Program Files\EWALD\ewald-gui.exe")
+    assert real_ensure_registered() == "Registered" and done == [1]      # the installer was removed
+    monkeypatch.setattr(deeplink, "_windows_handler", lambda: r'"C:\Program Files\EWALD\ewald-gui.exe" "%1"')
+    assert real_ensure_registered() is None and done == [1]             # a working install keeps the links
+    monkeypatch.setattr(deeplink, "_windows_handler", lambda: None)
+    assert real_ensure_registered() == "Registered" and done == [1, 1]
+
+
+@pytest.mark.parametrize("platform, command, program", [
+    ("win32", r'"C:\Program Files\EWALD\ewald-gui.exe" "%1"', r"C:\Program Files\EWALD\ewald-gui.exe"),
+    ("win32", r'C:\Python312\Scripts\ewald-gui.exe "%1"', r"C:\Python312\Scripts\ewald-gui.exe"),
+    ("linux", '"/opt/my apps/ewald-gui" %u', "/opt/my apps/ewald-gui"),
+    ("linux", "ewald-gui %u", "ewald-gui"),
+    ("linux", "", None),
+    ("linux", '"unterminated %u', None),
+])
+def test_handler_program(monkeypatch, platform, command, program):
+    monkeypatch.setattr(deeplink.sys, "platform", platform)
+    assert deeplink.handler_program(command) == program
+
+
+@pytest.mark.parametrize("platform, frozen", [("darwin", False), ("win32", True)])
+def test_ensure_registered_skips_macos_and_frozen_apps(monkeypatch, platform, frozen):
+    monkeypatch.setattr(deeplink.sys, "platform", platform)
+    monkeypatch.setattr(deeplink.sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(deeplink, "register", lambda: pytest.fail("registered"))
+    monkeypatch.setattr(deeplink, "registered_handler", lambda: None)
+    assert real_ensure_registered() is None
+
+
+def test_ensure_registered_never_raises(linux_home, monkeypatch):
+    monkeypatch.setattr(deeplink, "registered_handler", lambda: None)
+
+    def broken():
+        raise PermissionError("read-only home")
+
+    monkeypatch.setattr(deeplink, "register", broken)
+    assert real_ensure_registered() is None
