@@ -299,6 +299,7 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
             QtCore.QTimer.singleShot(1500, warm_up_jit)
             QtCore.QTimer.singleShot(0, self.report_update)              # one stat unless an update just ran
             QtCore.QTimer.singleShot(20000, self.check_updates_quietly)   # opt-in (general.check_updates)
+            QtCore.QTimer.singleShot(3000, self.register_links_quietly)   # general.register_links
 
     def _check_opengl_once(self):
         # the GL context exists once the window shows and the 3D view is built

@@ -122,6 +122,12 @@ elements in any ratio, so `TiN` finds the Hill formula `N4Ti4` and a TiN slab), 
 so "open yesterday's finished TiN calculation" does not depend on the model guessing.
 `open_workflow` then loads the workflow, a step (`bands`, `bands/scf`) or an output of it
 (`CHGCAR`) as the pipeline, and refuses a name that is not there with the ones that are.
+In a cell, `load()` knows runs too: `pipe = load("simagent:1234")` on a WorkGraph gives its main
+result with the run in `pipe.workflow` (steps, outputs, state), and
+`load("simagent:1234", step="slab_100")` (or `"bands/scf"`) loads one step by name, refusing a
+name that is not there with the ones that are. An "Open in EWALD" link or Open location (Ctrl+L)
+on a run opens it as the side bar does, one notebook with every step.
+
 Other workflow sources (AiiDA, sim-agent) come from plugins
 ([Workflow sources](../plugins/workflows.md)).
 

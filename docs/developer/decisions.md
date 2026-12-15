@@ -1835,3 +1835,28 @@ pull request first and write the number in before merging, since "this PR" means
 it has merged (`tests/test_docs.py` checks). Take the next free number (the highest D-number plus one), even when the
 entry goes into an earlier section; `tests/test_docs.py` fails on a number used twice. A decision that is later reversed keeps its entry,
 with a line saying what replaced it and when.
+
+### D137. A pip install registers ewald:// links by itself; links to a run open every step (2026-12-15)
+
+- **Decision:** the owner asked whether `ewald://` links could work without the separate
+  `ewald register-links` step a pip install needs ("ewald link 등록을 별도로 안할 방법은 없나?
+  지금 pip로 설치하면 등록을 수동으로 해야하잖아") and said to go ahead with registering at GUI
+  start ("진행해"). The GUI registers the links for the user (HKCU on Windows, a desktop entry on
+  Linux; no admin rights) only when nothing installed handles them or the registered program is
+  gone; a working registration, such as the installer's, is left alone, and
+  `general.register_links` turns it off.
+- **Also:** the owner reported that Open in EWALD on a sim-agent work-function WorkGraph showed
+  only the bulk calculation ("work function wg에가서 open in EWALD했는데 그냥 벌크 계산만
+  뜨는데?"). Links and Open location loaded `simagent:<id>` as one file; a location a workflow
+  source describes as steps now opens as the Workflows side bar opens it.
+- **And load():** the owner then asked that `load()` treat a workflow-able target as a workflow
+  too ("load()도 대상이 workgraph같이 workflow-able 하면 workflow로 열어야지") and picked
+  "Pipeline that knows its run" on the decision card: `load("simagent:<run>")` still returns a
+  Pipeline of the run's main result, now with the run in `pipe.workflow`, and
+  `load(path, step=...)` loads a step by name. Rejected there: returning a Workflow object
+  (breaks `pipe = load(run)` followed by `pipe.add(...)`) and leaving `load()` as it was.
+- **Considered:** a pip post-install hook (wheels run no code at install); a local HTTP port
+  that pages call instead of a custom scheme (needs EWALD running, meets browsers' private
+  network access rules, and lets any page reach the port); taking the links over from an
+  installed EWALD at every start (two installs would fight over them).
+- **Landed:** public PR #219.

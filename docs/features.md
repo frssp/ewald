@@ -441,6 +441,7 @@ Edit › Preferences, one page per group; stored as JSON with only changed value
 | `general.live_reload_interval` | Live reload interval | `2.0` |
 | `general.freeze_report` | Report freezes after | `5.0` |
 | `general.confirm_links` | Ask before opening links | `True` |
+| `general.register_links` | Register ewald:// links at start | `True` |
 | `general.docs_url` | Documentation URL | `''` |
 | `general.update_channel` | Update from | `'auto'` |
 | `general.check_updates` | Check for updates daily | `False` |

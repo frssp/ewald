@@ -19,11 +19,18 @@ Pages that link here: put the location in ``location``, URL-encoded, and an opti
 the custom URL scheme convention of RFC 7595 (https://www.rfc-editor.org/rfc/rfc7595).
 
 :func:`register` / :func:`unregister` (``ewald register-links``) register the scheme for a pip
-install; the Windows installer and the macOS app register it themselves.
+install; the Windows installer and the macOS app register it themselves. The GUI also calls
+:func:`ensure_registered` when it starts (``general.register_links``), so a pip install needs no
+manual step: it registers only when no installed program handles the links, the way desktop apps
+claim their scheme at run time (Electron's ``app.setAsDefaultProtocolClient``,
+https://www.electronjs.org/docs/latest/api/app#appsetasdefaultprotocolclientprotocol-path-args).
+pip cannot do it at install time: a wheel runs no code when it is installed
+(https://packaging.python.org/en/latest/specifications/binary-distribution-format/).
 """
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -171,6 +178,105 @@ def _run_quietly(args) -> bool:
 def _windows_key() -> str:
     return rf"Software\Classes\{SCHEME}"
 
+
+
+def _output(args) -> str | None:
+    """stdout of a short command, or ``None`` when it is missing or fails."""
+    if shutil.which(args[0]) is None:
+        return None
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                              timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _windows_handler() -> str | None:
+    """The command Windows runs for ``ewald:`` links (per user or for the machine), if any."""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, SCHEME + r"\shell\open\command") as key:
+            value, _ = winreg.QueryValueEx(key, "")
+    except OSError:
+        return None
+    return str(value) if value else None
+
+
+def _desktop_dirs() -> list[Path]:
+    """Where desktop entries live, the user's first (XDG Base Directory specification,
+    https://specifications.freedesktop.org/basedir-spec/latest/)."""
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or os.pathsep.join(["/usr/local/share", "/usr/share"])
+    return [_desktop_dir()] + [Path(d) / "applications" for d in data_dirs.split(os.pathsep) if d]
+
+
+def _linux_handler() -> str | None:
+    """The Exec line of the desktop entry that opens ``ewald:`` links, if any. Without
+    ``xdg-mime`` only EWALD's own entry is looked at."""
+    name = (_output(["xdg-mime", "query", "default", f"x-scheme-handler/{SCHEME}"]) or "").strip()
+    if not name and (_desktop_dir() / DESKTOP_FILE).is_file():
+        name = DESKTOP_FILE
+    if not name or os.path.basename(name) != name:
+        return None
+    for folder in _desktop_dirs():
+        entry = folder / name
+        if entry.is_file():
+            try:
+                text = entry.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return None
+            return next((line[len("Exec="):].strip() for line in text.splitlines()
+                         if line.startswith("Exec=")), None)
+    return None
+
+
+def registered_handler() -> str | None:
+    """The command this user's system runs for ``ewald:`` links, or ``None`` (none, or macOS)."""
+    if sys.platform == "win32":
+        return _windows_handler()
+    if sys.platform == "darwin":
+        return None
+    return _linux_handler()
+
+
+def handler_program(command: str | None) -> str | None:
+    """The program a registered link command starts (its first word), or ``None``."""
+    command = (command or "").strip()
+    if command.startswith('"'):
+        end = command.find('"', 1)
+        return command[1:end] if end > 0 else None
+    if sys.platform == "win32":     # an unquoted Windows path keeps its backslashes
+        return command.split()[0] if command.split() else None
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    return words[0] if words else None
+
+
+def _alive(program: str | None) -> bool:
+    if not program:
+        return False
+    if os.path.isabs(program):
+        return os.path.isfile(program)
+    return shutil.which(program) is not None
+
+
+def ensure_registered() -> str | None:
+    """Register ``ewald:`` links for this install when nothing usable handles them: no
+    registration, or one whose program is gone (a deleted or moved virtual environment). A
+    working registration, the installer's or another Python's, is left alone. Returns what was
+    done, or ``None`` when nothing was; never raises. Skipped on macOS (EWALD.app registers
+    itself) and in frozen apps (their installer does)."""
+    if sys.platform == "darwin" or getattr(sys, "frozen", False):
+        return None
+    try:
+        if _alive(handler_program(registered_handler())):
+            return None
+        return register()
+    except Exception:  # noqa: BLE001 - a start-up convenience must never stop the GUI
+        return None
 
 def register() -> str:
     """Register ``ewald:`` links for this user to open with this install; returns what was done."""

@@ -93,6 +93,9 @@ OPTIONS = (
     Option("general.confirm_links", True, "Ask before opening links",
            "Links from a web page (ewald://open?location=...) show what they open and wait for OK. "
            "Off: they open at once. Either way a link opens only a location of an installed reader."),
+    Option("general.register_links", True, "Register ewald:// links at start",
+           "When no installed EWALD opens ewald:// links (or the one registered is gone), this one "
+           "registers itself for your user at start (no admin rights). An installer's EWALD is left alone."),
     Option("general.docs_url", "", "Documentation URL",
            "Where Help opens the manual. Empty = the docs folder on GitHub; or a hosted or built site."),
     Option("general.update_channel", "auto", "Update from",

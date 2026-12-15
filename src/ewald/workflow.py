@@ -262,6 +262,25 @@ def describe(path: str, source: str | None = None) -> Workflow:
     return plugin.describe(path)
 
 
+
+def workflow_at(path) -> Workflow | None:
+    """The run an installed source describes at ``path`` (``simagent:1234``), when it has steps;
+    ``None`` for anything else: no source has the scheme, ``path`` names a step or file inside a
+    run (``simagent:1234/scf``), or the source does not describe it as steps (a single
+    calculation, or a failure to ask). Links, Open location and :func:`ewald.load` use it so a
+    WorkGraph opens as a run rather than as the one result its reader loads."""
+    if not isinstance(path, str) or ":" not in path:
+        return None
+    ident = path.split(":", 1)[1]
+    if not ident or "/" in ident or source_for(path) is None:
+        return None
+    try:
+        wf = describe(path)
+    except Exception:  # noqa: BLE001 - not a run to this source: the caller opens it as a file
+        return None
+    return wf if wf.steps else None
+
+
 def reference(wf: Workflow) -> str:
     """The string :func:`describe` reads ``wf`` back from: a folder workflow's folder (its
     ``path`` is the last step's result), else the source's path or id."""

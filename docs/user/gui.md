@@ -469,14 +469,22 @@ EWALD; EWALD then shows what the link wants to open and opens it on OK, exactly 
 had been typed into Open location. When EWALD is already running, the link opens in that window
 instead of a new one.
 
+A link to a whole run (a sim-agent WorkGraph, `simagent:<id>`) opens the way the Workflows side
+bar opens it: a notebook with a variable per step and the run's main result in the 3D view, so a
+work-function run brings its bulk and slab steps, not only the first one. A link to a step or a
+file inside a run (`simagent:<id>/scf`), or to a single calculation, opens that one result. Open
+location (Ctrl+L) does the same.
+
 A link opens only a location that an installed reader plugin serves (`aiida:…`, `simagent:…`):
 never a local file, an SSH path or a notebook, and nothing in it is run. Without the plugin the
 link is refused with a message. "Don't ask again for links" in the box, or Preferences › General
 › Ask before opening links, opens links without the box.
 
-The Windows installer and EWALD.app register `ewald://` links ([Install](install.md#open-in-ewald-buttons-on-web-pages)). A pip install registers them with
-`ewald register-links` (Windows: for this user in the registry; Linux: a hidden desktop entry for
-`x-scheme-handler/ewald`); `ewald register-links --remove` undoes it. Without EWALD the browser
+The Windows installer and EWALD.app register `ewald://` links ([Install](install.md#open-in-ewald-buttons-on-web-pages)). A pip install registers them
+when the GUI starts and no installed EWALD handles them (Windows: for this user in the registry;
+Linux: a hidden desktop entry for `x-scheme-handler/ewald`), unless Preferences › General ›
+Register ewald:// links at start is off; `ewald register-links` does it by hand and
+`ewald register-links --remove` undoes it. Without EWALD the browser
 does nothing on such a link, so pages that link here should also offer the location as text to
 copy into Open location.
 
