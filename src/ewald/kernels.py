@@ -219,6 +219,85 @@ def _rdf_frames_cells(frac, mats, weights, widths, pbc, cutoff, nbins, codes, nt
                                         acc[c, 1 + min(ti, tj) * nt + max(ti, tj), b] += w
 
 
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _angle_frames(frac, mats, pbc, cutoff, lower, nbins, cosine, acc):  # pragma: no cover - compiled
+    """Adds 1 to ``acc[chunk, bin]`` for every pair of bonds at an atom, in every frame: bonds
+    are the pairs of atoms from ``lower`` up to (not including) ``cutoff`` apart, the bin is the
+    angle between two of them (degrees over 0-180, or its cosine over -1..1 with ``cosine``)."""
+    F, N = frac.shape[0], frac.shape[1]
+    C = acc.shape[0]
+    p0, p1, p2 = pbc[0], pbc[1], pbc[2]
+    for c in prange(C):
+        vec = np.empty((N, 3))     # the bonds of one atom
+        length = np.empty(N)
+        for f in range(c * F // C, (c + 1) * F // C):
+            m = mats[f]
+            for i in range(N):
+                a0, a1, a2 = frac[f, i, 0], frac[f, i, 1], frac[f, i, 2]
+                count = 0
+                for j in range(N):
+                    if j == i:
+                        continue
+                    f0 = frac[f, j, 0] - a0
+                    f1 = frac[f, j, 1] - a1
+                    f2 = frac[f, j, 2] - a2
+                    if p0:
+                        f0 -= np.rint(f0)
+                    if p1:
+                        f1 -= np.rint(f1)
+                    if p2:
+                        f2 -= np.rint(f2)
+                    x = f0 * m[0, 0] + f1 * m[1, 0] + f2 * m[2, 0]
+                    y = f0 * m[0, 1] + f1 * m[1, 1] + f2 * m[2, 1]
+                    z = f0 * m[0, 2] + f1 * m[1, 2] + f2 * m[2, 2]
+                    r = np.sqrt(x * x + y * y + z * z)
+                    if r < cutoff and r >= lower and r > 0.0:
+                        vec[count, 0], vec[count, 1], vec[count, 2] = x, y, z
+                        length[count] = r
+                        count += 1
+                for u in range(count - 1):
+                    for v in range(u + 1, count):
+                        cos = (vec[u, 0] * vec[v, 0] + vec[u, 1] * vec[v, 1] + vec[u, 2] * vec[v, 2]) \
+                            / (length[u] * length[v])
+                        cos = min(max(cos, -1.0), 1.0)
+                        if cosine:
+                            b = int((cos + 1.0) * (nbins / 2.0))
+                        else:
+                            b = int(np.arccos(cos) * (180.0 / np.pi) * (nbins / 180.0))
+                        acc[c, min(max(b, 0), nbins - 1)] += 1.0
+
+
+def bond_angle_frames(positions, cells, pbc, cutoff: float, bins: int = 180, cosine: bool = False,
+                      lower_cutoff: float = 0.0):
+    """Bond-angle histograms summed over the frames of a stacked trajectory (``positions``
+    (frames, atoms, 3), ``cells`` (frames, 3, 3)): what ``CreateBonds(cutoff)`` and
+    ``BondAngleDistribution(bins)`` count frame by frame, in one compiled loop over all frames on
+    every core, without bond lists. Returns the counts per bin (floats; divide by the number of
+    frames for the mean), or None when the loop is the wrong tool and the caller goes frame by
+    frame: no numba, more than :data:`RDF_ALL_PAIRS_MAX_ATOMS` atoms (every pair of atoms is
+    visited), a cell without volume, or a cutoff beyond half a periodic cell width in some frame
+    (an atom bonded to several images of another)."""
+    positions = np.asarray(positions, dtype=np.float64)
+    cells = np.ascontiguousarray(cells, dtype=np.float64)
+    pbc = np.broadcast_to(np.asarray(pbc, dtype=np.bool_), (3,)).copy()
+    F, N = positions.shape[0], positions.shape[1]
+    if not HAVE_NUMBA or F == 0 or not 2 <= N <= RDF_ALL_PAIRS_MAX_ATOMS or not cutoff > 0 or bins < 1:
+        return None
+    volumes = np.abs(np.linalg.det(cells))
+    if not np.all(volumes > 1e-12):
+        return None
+    a, b, c = cells[:, 0], cells[:, 1], cells[:, 2]
+    widths = volumes[:, None] / np.stack([np.linalg.norm(np.cross(b, c), axis=1),
+                                          np.linalg.norm(np.cross(c, a), axis=1),
+                                          np.linalg.norm(np.cross(a, b), axis=1)], axis=1)
+    if np.any(widths[:, pbc] < 2 * cutoff):
+        return None
+    frac = np.ascontiguousarray(np.einsum("fni,fij->fnj", positions, np.linalg.inv(cells)))
+    acc = np.zeros((min(_RDF_CHUNKS, F), int(bins)))
+    _angle_frames(frac, cells, pbc, float(cutoff), float(lower_cutoff), int(bins), bool(cosine), acc)
+    return acc.sum(axis=0)
+
+
 def rdf_frames(positions, cells, pbc, cutoff: float, bins: int = 200, types=None) -> dict | None:
     """The g(r) table of :func:`rdf_from_pairs` averaged over the frames of a stacked trajectory
     (``positions`` (frames, atoms, 3), ``cells`` (frames, 3, 3), the same atoms in every frame),
@@ -935,6 +1014,33 @@ def conductivity_from_slope(diffusivity, volume: float, temperature: float) -> f
     return float(diffusivity) * _SIGMA_SI / (volume * _KB * temperature) / 100.0
 
 
+_MOMENT_CHUNKS = 64   # time origins are summed in this many groups whatever the number of cores
+
+
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _moments(x, origins, acc):  # pragma: no cover - compiled
+    """Adds, for every origin ``o`` and lag ``m``, the sums over atoms of ``|x[o+m] - x[o]|^2``
+    and of its square to ``acc[chunk, 0, m]`` and ``acc[chunk, 1, m]``."""
+    T, n, dim = x.shape
+    chunks = acc.shape[0]
+    count = len(origins)
+    for c in prange(chunks):
+        for k in range(c * count // chunks, (c + 1) * count // chunks):
+            o = origins[k]
+            for t in range(o, T):
+                s2 = 0.0
+                s4 = 0.0
+                for i in range(n):
+                    d2 = 0.0
+                    for a in range(dim):
+                        d = x[t, i, a] - x[o, i, a]
+                        d2 += d * d
+                    s2 += d2
+                    s4 += d2 * d2
+                acc[c, 0, t - o] += s2
+                acc[c, 1, t - o] += s4
+
+
 def displacement_moments(unwrapped, max_origins: int | None = 200, backend=None):
     """``<|dr|^2>`` and ``<|dr|^4>`` for every lag of an unwrapped trajectory ``(T, N, 3)``,
     averaged over atoms and up to ``max_origins`` evenly spaced time origins (all if None).
@@ -946,6 +1052,14 @@ def displacement_moments(unwrapped, max_origins: int | None = 200, backend=None)
     r2, r4, count = xp.zeros(T), xp.zeros(T), np.zeros(T)
     if T == 0 or n == 0:
         return np.zeros(T), np.zeros(T)
+    if xp is np and HAVE_NUMBA:   # one compiled pass per origin, origins spread over the cores
+        origins = _origins(T - 1, max_origins).astype(np.int64)
+        acc = np.zeros((min(_MOMENT_CHUNKS, len(origins)), 2, T))
+        _moments(np.ascontiguousarray(x.reshape(T, n, -1)), origins, acc)
+        for o in origins:
+            count[:T - o] += n
+        count = np.maximum(count, 1)
+        return acc[:, 0].sum(axis=0) / count, acc[:, 1].sum(axis=0) / count
     for o in _origins(T - 1, max_origins):
         d2 = ((x[o:] - x[o][None]) ** 2).sum(-1)           # (T-o, N)
         r2[:T - o] += d2.sum(1)
@@ -1066,6 +1180,63 @@ def fibonacci_directions(count: int):
     return np.stack([s * np.cos(phi), s * np.sin(phi), z], axis=1)
 
 
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _scattering_phases(x, first, last, qd, z):  # pragma: no cover - compiled
+    """``z[a, d, t] = exp(i qd[d] . x[first + a, t])`` for atoms ``first..last``; zero past the
+    last frame (the padding of the transform). ``x`` is ``(N, T, 3)``: an atom's path is contiguous."""
+    T = x.shape[1]
+    D = qd.shape[0]
+    for a in prange(last - first):
+        i = first + a
+        for t in range(T):
+            px, py, pz = x[i, t, 0], x[i, t, 1], x[i, t, 2]
+            for d in range(D):
+                p = px * qd[d, 0] + py * qd[d, 1] + pz * qd[d, 2]
+                z[a, d, t] = complex(np.cos(p), np.sin(p))
+        for d in range(D):
+            for t in range(T, z.shape[2]):
+                z[a, d, t] = 0.0
+
+
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _scattering_power(F, acc):  # pragma: no cover - compiled
+    """Adds ``|F[a, d, k]|^2`` to ``acc[a % chunks, k]``."""
+    count, D, n = F.shape
+    chunks = acc.shape[0]
+    for c in prange(chunks):
+        for a in range(c, count, chunks):
+            for d in range(D):
+                for k in range(n):
+                    acc[c, k] += F[a, d, k].real * F[a, d, k].real + F[a, d, k].imag * F[a, d, k].imag
+
+
+def _scattering_compiled(x, qs, directions, chunk_bytes):
+    """:func:`self_intermediate_scattering` on the CPU: the phases in a compiled loop over the
+    cores, the transforms by scipy on every core, and one inverse transform per q, of the power
+    spectrum summed over atoms and directions (the sum and the transform commute), instead of
+    one per atom and direction."""
+    import scipy.fft as sf
+
+    T, n = x.shape[0], x.shape[1]
+    dirs = fibonacci_directions(directions)
+    D = len(dirs)
+    nfft = sf.next_fast_len(2 * T, real=False)
+    chunk = max(1, min(n, int(chunk_bytes // (nfft * D * 16))))
+    paths = np.ascontiguousarray(x.transpose(1, 0, 2))
+    z = np.empty((chunk, D, nfft), dtype=np.complex128)
+    lags = np.arange(T, 0, -1, dtype=np.float64)
+    out = np.zeros((len(qs), T))
+    for row, qv in enumerate(qs):
+        acc = np.zeros((min(_MOMENT_CHUNKS, chunk), nfft))
+        for s in range(0, n, chunk):
+            stop = min(s + chunk, n)
+            part = z[:stop - s]
+            _scattering_phases(paths, s, stop, qv * dirs, part)
+            _scattering_power(sf.fft(part, axis=2, workers=-1, overwrite_x=True), acc)
+        out[row] = sf.ifft(acc.sum(axis=0))[:T].real / lags / (n * D)
+    return out
+
+
 def self_intermediate_scattering(unwrapped, q, directions: int = 16, backend=None, chunk_bytes=2**27):
     """Self intermediate scattering function ``F_s(q, t) = < exp(i q.(r(t0+t) - r(t0))) >`` for
     every lag of an unwrapped trajectory ``(T, N, 3)``, averaged over atoms, every time origin
@@ -1078,6 +1249,8 @@ def self_intermediate_scattering(unwrapped, q, directions: int = 16, backend=Non
     T, n = x.shape[0], x.shape[1]
     if T == 0 or n == 0:
         return np.zeros((len(qs), T))
+    if xp is np and HAVE_NUMBA and x.shape[2] == 3:
+        return _scattering_compiled(x, qs, max(1, int(directions)), chunk_bytes)
     dirs = xp.asarray(fibonacci_directions(max(1, int(directions))))
     proj = xp.matmul(x, dirs.T)                           # (T, N, D)
     nfft = 2 * T

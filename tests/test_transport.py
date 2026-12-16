@@ -324,3 +324,25 @@ def test_transport_modifiers_construct_with_defaults_and_cache(rng):
     pipe.compute(5)
     assert all(m.__dict__["_result"] is r for m, r in zip(pipe.modifiers, first))
     assert np.allclose(unwrap(true % BOX, np.diag([BOX] * 3)) - true, (true[0] % BOX - true[0])[None])
+
+
+@pytest.mark.parametrize("shape", [(60, 9), (7, 40), (2, 3), (1, 5)])
+def test_compiled_moments_and_scattering_are_those_of_the_array_code(rng, monkeypatch, shape):
+    """On the CPU the displacement moments and F_s(q, t) come from compiled loops (and threaded
+    transforms); the array code, which GPUs and installs without numba run, gives the same."""
+    pytest.importorskip("numba")
+    import ewald.kernels as kernels
+
+    x = np.cumsum(rng.normal(scale=0.3, size=shape + (3,)), axis=0)
+    fast = [displacement_moments(x, origins) for origins in (None, 200, 5)]
+    fs = [self_intermediate_scattering(x, q, 16, chunk_bytes=chunk)
+          for q in ([1.3], [0.4, 2.0, 5.0]) for chunk in (2**27, 3000)]     # 3000: a few atoms per transform
+    monkeypatch.setattr(kernels, "HAVE_NUMBA", False)
+    for got, origins in zip(fast, (None, 200, 5)):
+        want = displacement_moments(x, origins)
+        np.testing.assert_allclose(got[0], want[0], rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(got[1], want[1], rtol=1e-12, atol=1e-12)
+    for got, q in zip(fs, ([1.3], [1.3], [0.4, 2.0, 5.0], [0.4, 2.0, 5.0])):
+        want = self_intermediate_scattering(x, q, 16)
+        assert got.shape == want.shape == (len(q), shape[0])
+        np.testing.assert_allclose(got, want, rtol=0, atol=1e-11)

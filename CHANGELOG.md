@@ -310,6 +310,19 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   cutoff 6 A: 3.4 ms, now 0.6 ms a frame). Every step that searches neighbors per frame gains
   (CoordinationAnalysis, CreateBonds, structure identification). `method="brute"` is still the
   array code. `Cell.perpendicular_widths` takes 6 us instead of 50.
+- Three slow analyses over a whole trajectory are faster (D138; 4 cores, LAMMPS dump of 4000
+  atoms x 1000 frames / XDATCAR of 200 atoms x 20000 frames): `SelfIntermediateScattering`
+  8.2 / 9.9 s, now 1.5 / 1.7 s; `NonGaussianParameter` 15.8 / 14.4 s, now 1.3 s; the averaged
+  bond-angle histogram (`CreateBonds`, `BondAngleDistribution`, `TimeAveraging("table:bond-angle-distr")`)
+  32 / 48 s, now 12 / 3.7 s. On the CPU the scattering function computes its phases in a compiled
+  loop, transforms on every core and inverts the summed power spectrum once per q; the
+  displacement moments are a compiled loop over the time origins; `bond_angles` is compiled
+  (the same angles in the same order; a single frame of 160000 angles 23 ms, now 2 ms); and with
+  a uniform bond cutoff of at most half the cell, up to 2048 atoms and no partition, the
+  averaged histogram comes from one compiled loop over all frames, read from the file in large
+  pieces (checked against the pipeline's own first frame; anything else goes frame by frame as
+  before). GPU runs and installs without numba use the array code as before; results agree to
+  rounding.
 - The window starts a little sooner (D135; `benchmarks/startup.py` in the Linux container, medians
   of six runs: `MainWindow()` returns after 2.03 s instead of 2.33 s, the 3D view is built at
   2.36 s instead of 2.50 s, the console at 2.64 s instead of 2.88 s, and `import ewald.gui.app`

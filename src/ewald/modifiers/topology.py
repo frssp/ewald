@@ -9,6 +9,7 @@ from collections import deque
 
 import numpy as np
 
+from ..numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernels
 from ..pipeline import Modifier
 
 _PARTITIONS = ("off", "particle_type", "particle_selection", "bond_type", "bond_selection")
@@ -57,12 +58,90 @@ def _pair_names(names):
     return [f"{names[a]}-{names[b]}" for a in range(len(names)) for b in range(a, len(names))]
 
 
+@lazy_jit(cache=True, nogil=True)
+def _half_bonds(i, j, n, vertex, other, bond, sign, starts, slot):  # pragma: no cover - compiled
+    """The bonds seen from both ends, sorted by vertex (a bond's ``i`` end before any ``j`` end,
+    as a stable sort of ``[i, j]`` gives), and where each vertex's angles start in the list of
+    angles: vertices grouped by their number of bonds, fewest first. Returns the number of angles."""
+    m = len(i)
+    for k in range(m):
+        starts[i[k] + 1] += 1
+        starts[j[k] + 1] += 1
+    for v in range(n):
+        starts[v + 1] += starts[v]
+    fill = starts[:n].copy()
+    for k in range(m):
+        p = fill[i[k]]
+        fill[i[k]] += 1
+        vertex[p], other[p], bond[p], sign[p] = i[k], j[k], k, 1.0
+    for k in range(m):
+        p = fill[j[k]]
+        fill[j[k]] += 1
+        vertex[p], other[p], bond[p], sign[p] = j[k], i[k], k, -1.0
+    most = 0
+    for v in range(n):
+        most = max(most, starts[v + 1] - starts[v])
+    per_degree = np.zeros(most + 2, dtype=np.int64)
+    for v in range(n):
+        per_degree[starts[v + 1] - starts[v] + 1] += 1
+    first = np.zeros(most + 2, dtype=np.int64)   # first angle of the vertices with d bonds
+    for d in range(1, most + 2):
+        first[d] = first[d - 1] + per_degree[d] * ((d - 1) * (d - 2) // 2)
+    seen = np.zeros(most + 1, dtype=np.int64)
+    for v in range(n):
+        d = starts[v + 1] - starts[v]
+        slot[v] = first[d] + seen[d] * (d * (d - 1) // 2)
+        seen[d] += 1
+    return first[most + 1]
+
+
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _angle_cosines(vec, bond, sign, starts, slot, a, b, cos):  # pragma: no cover - compiled
+    """Every pair of half-bonds at each vertex (``a < b``) and the cosine between them (NaN for
+    a bond of length zero), written at the vertex's ``slot``."""
+    n = len(slot)
+    for v in prange(n):
+        s, e = starts[v], starts[v + 1]
+        p = slot[v]
+        for x in range(s, e):
+            ax, ay, az = vec[bond[x], 0] * sign[x], vec[bond[x], 1] * sign[x], vec[bond[x], 2] * sign[x]
+            na = np.sqrt(ax * ax + ay * ay + az * az)
+            for y in range(x + 1, e):
+                bx, by, bz = vec[bond[y], 0] * sign[y], vec[bond[y], 1] * sign[y], vec[bond[y], 2] * sign[y]
+                nb = np.sqrt(bx * bx + by * by + bz * bz)
+                den = na * nb
+                a[p], b[p] = x, y
+                cos[p] = (ax * bx + ay * by + az * bz) / den if den > 0.0 else np.nan
+                p += 1
+
+
+def _bond_angles_compiled(i, j, vec, n):
+    """:func:`bond_angles` in compiled loops: the same arrays in the same order."""
+    m = len(i)
+    vertex, other, bond = (np.empty(2 * m, dtype=np.int64) for _ in range(3))
+    sign = np.empty(2 * m)
+    starts, slot = np.zeros(n + 1, dtype=np.int64), np.empty(n, dtype=np.int64)
+    count = int(_half_bonds(i, j, n, vertex, other, bond, sign, starts, slot))
+    a, b, cos = np.empty(count, dtype=np.int64), np.empty(count, dtype=np.int64), np.empty(count)
+    _angle_cosines(vec, bond, sign, starts, slot, a, b, cos)
+    ok = np.isfinite(cos)
+    if not ok.all():
+        a, b, cos = a[ok], b[ok], cos[ok]
+    np.clip(cos, -1.0, 1.0, out=cos)
+    return vertex, other, bond, a, b, cos
+
+
 def bond_angles(data, bonds):
     """Every angle between two bonds at a shared particle. Returns ``(vertex, other, bond, a, b,
     cos)``: the bond ends are listed from both sides (``vertex[k]``, ``other[k]``, ``bond[k]``),
     and each angle is the pair of half-bonds ``a``, ``b`` with cosine ``cos``."""
     vec = bonds.vectors(data)
     i, j = bonds.topology.T
+    if HAVE_NUMBA and bonds.count and np.asarray(vec).shape[1] == 3:
+        vec = np.ascontiguousarray(vec, dtype=np.float64)
+        i, j = np.ascontiguousarray(i, dtype=np.int64), np.ascontiguousarray(j, dtype=np.int64)
+        if len(i) and 0 <= min(i.min(), j.min()) and max(i.max(), j.max()) < data.count:
+            return _bond_angles_compiled(i, j, vec, data.count)
     # Each bond seen from both ends: the half-bond from vertex i points along +vec, from j along -vec.
     vertex = np.concatenate([i, j])
     other = np.concatenate([j, i])
@@ -120,8 +199,7 @@ class BondAngleDistribution(Modifier):
             x = -1.0 + (np.arange(nbins) + 0.5) * (2.0 / nbins)
             xname = "Cosine"
         else:
-            angle = np.degrees(np.arccos(cos))
-            idx = (angle * (nbins / 180.0)).astype(np.int64)
+            idx = (degrees * (nbins / 180.0)).astype(np.int64)
             x = (np.arange(nbins) + 0.5) * (180.0 / nbins)
             xname = "Angle"
         idx = np.clip(idx, 0, nbins - 1)

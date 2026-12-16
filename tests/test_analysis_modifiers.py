@@ -285,3 +285,27 @@ def test_steinhardt_perfect_lattices(structure, k, q4, q6):
     np.testing.assert_allclose(d["Steinhardt Q4"], q4, atol=1e-5)
     np.testing.assert_allclose(d["Steinhardt Q6"], q6, atol=1e-5)
     assert d.attributes["SteinhardtOrderParameters.Q6"] == pytest.approx(q6, abs=1e-5)
+
+
+@pytest.mark.parametrize("cutoff", [1.1, 2.6, 3.4])
+def test_compiled_bond_angles_are_those_of_the_array_code(monkeypatch, cutoff):
+    """``bond_angles`` in compiled loops gives the same arrays in the same order as the array
+    code it replaces (which an install without numba still runs): vertices by number of bonds,
+    a bond of length zero dropped, cells smaller than twice the cutoff."""
+    pytest.importorskip("numba")
+    from ewald import Cell, DataCollection
+    from ewald.modifiers import CreateBonds, topology
+
+    rng = np.random.default_rng(5)
+    pos = rng.random((70, 3)) * 6.0
+    pos[1] = pos[0]                                   # a bond of length zero: its angles are dropped
+    data = DataCollection(pos, np.array(["A", "B"] * 35), Cell(np.eye(3) * 6.0, pbc=np.ones(3, bool)))
+    step = CreateBonds(cutoff)
+    step.modify(data, type("Ctx", (), {"backend": None})())
+    new = topology.bond_angles(data, data.bonds)
+    monkeypatch.setattr(topology, "HAVE_NUMBA", False)
+    old = topology.bond_angles(data, data.bonds)
+    assert len(old[5]) > 10
+    for a, b in zip(new, old):
+        assert a.dtype == b.dtype
+        np.testing.assert_array_equal(a, b)
