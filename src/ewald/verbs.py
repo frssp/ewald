@@ -190,11 +190,11 @@ class Table(dict):
     def columns(self) -> list[str]:
         return list(self)
 
-    def plot(self, y: str | None = None):
-        """Draw the table with matplotlib (:func:`ewald.views.show`)."""
+    def plot(self, y: str | None = None, x: str | None = None):
+        """Draw the table with matplotlib (:func:`ewald.views.show`); ``x`` names the x column."""
         from .views import show
 
-        show(self.pipe, table=self.name, y=y, frame=self.frame)
+        show(self.pipe, table=self.name, y=y, frame=self.frame, x=x)
 
     def _repr_png_(self):  # the curve, in Jupyter and the GUI notebook
         from .display import table_png
@@ -290,6 +290,9 @@ def _timing_note(info, style=None) -> str:
     if info.time_per_frame:
         how = next((n for n in info.notes if "between stored frames" in n), "")
         return "from the run's input files" + (f" ({how})" if how else "")
+    if getattr(info, "frame_times", None):
+        return ("(none: the dump's ITEM: TIME shows frames unevenly spaced in time, a variable time step; "
+                "run_info(pipe).frame_times has each frame's time)")
     if style == "lj":
         return "from the run's input files (LAMMPS lj units: reduced time)"
     return "(the run's input files give none)"

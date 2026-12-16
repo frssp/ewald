@@ -57,7 +57,10 @@ class FrameReader:
         """Positions of many frames at once, for a step that reads a whole trajectory: a dict
         with ``Position`` ``(T, N, 3)``, ``cells`` ``(T, 3, 3)`` and ``Timestep`` ``(T,)`` for
         frames ``indices`` (ascending), the particles in the order :meth:`read` gives them and
-        the same in every frame. ``check`` is called between pieces (it raises to cancel). None
+        the same in every frame; when :meth:`read` gives the frames a 'Periodic Image' property
+        (image counts of wrapped positions) the dict must carry it too, as ``Periodic Image``
+        ``(T, N, 3)``, or the caller goes frame by frame to get it.
+        ``check`` is called between pieces (it raises to cancel). None
         when the reader cannot (the default) or the frames do not allow it; the caller then
         reads frame by frame with :meth:`read`."""
         return None

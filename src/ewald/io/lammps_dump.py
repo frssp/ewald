@@ -99,6 +99,7 @@ class LammpsDumpReader(FrameReader):
             keep = len(self._offsets) - (self._end is None)
         if keep == 0:  # rewritten: the same offsets may hold other frames now
             self._timesteps = {}
+            self.__dict__.pop("_times", None)
         offsets, complete = _scan_frames(self.path, start, steps=self._timesteps)
         end = None
         if offsets and not complete:  # the frame being written right now
@@ -152,6 +153,39 @@ class LammpsDumpReader(FrameReader):
                     return None
         return cache[offset]
 
+    #: most frames of a dump on an SSH host whose ``ITEM: TIME`` :meth:`frame_times` reads (one
+    #: small read per frame over SFTP)
+    REMOTE_TIMES_MAX = 2000
+
+    def frame_times(self) -> np.ndarray | None:
+        """``ITEM: TIME`` of every frame (``dump_modify time yes``), in the run's time unit, from
+        the first lines of each frame (the atoms are not read); None when a frame has none, or
+        the file is on an SSH host and has more than :attr:`REMOTE_TIMES_MAX` frames. With
+        ``fix dt/reset`` the time step changes during the run, and these times are then the
+        only record of when each frame was written."""
+        cache = self.__dict__.setdefault("_times", {})
+        offsets = self._offsets
+        if remote.is_remote(self.path) and len(offsets) > self.REMOTE_TIMES_MAX:
+            return None
+        missing = [o for o in offsets if o not in cache]
+        if missing:
+            with open_binary(self.path) as fh:
+                for offset in missing:
+                    fh.seek(offset)
+                    for _ in range(6):   # UNITS, TIME and TIMESTEP come before the box
+                        line = fh.readline()
+                        if not line or line.startswith(b"ITEM: NUMBER"):
+                            return None
+                        if line.startswith(b"ITEM: TIME") and not line.startswith(b"ITEM: TIMESTEP"):
+                            try:
+                                cache[offset] = float(fh.readline().split()[0])
+                            except (ValueError, IndexError):
+                                return None
+                            break
+                    else:
+                        return None
+        return np.array([cache[o] for o in offsets], dtype=float)
+
     def read(self, index: int) -> DataCollection:
         index = range(len(self._offsets))[index]
         if self._last is None or self._last[0] != index:
@@ -169,9 +203,12 @@ class LammpsDumpReader(FrameReader):
         :attr:`BLOCK_BYTES`, and the position (and id) columns of every atom line of a piece go
         to the compiled parser in one call, instead of one :meth:`read` per frame. Atoms are
         sorted by id frame by frame as :meth:`read` does, so an MPI run's scrambled order is
-        fine. None when the atom count or the columns change between frames, the file has no
-        position columns, ``sort_by_id=False`` and the order changes, or a line cannot be read;
-        :meth:`read` handles those."""
+        fine. With image flags ``ix iy iz`` next to wrapped ``x y z`` (or ``xs ys zs``) the
+        result also has ``"Periodic Image"`` ``(T, n, 3)``, for exact unwrapping (zeros for
+        unwrapped ``xu yu zu``). None when the
+        atom count or the columns change between frames, the file has no position columns,
+        ``sort_by_id=False`` and the order changes, or a line cannot be read; :meth:`read`
+        handles those."""
         indices = np.asarray(indices, dtype=np.int64)
         if len(indices) == 0 or np.any(np.diff(indices) <= 0) or indices[0] < 0 \
                 or indices[-1] >= len(self._offsets):
@@ -180,7 +217,7 @@ class LammpsDumpReader(FrameReader):
         last = self._end if self._end is not None else -1
         ends = np.array([self._offsets[i + 1] if i + 1 < len(self._offsets) else last
                          for i in indices.tolist()], dtype=np.int64)
-        pos, cells, steps = [], [], []
+        pos, cells, steps, images = [], [], [], []
         layout = None   # (n, columns) of the first frame: every frame must match it
         first_ids = None
         with open_binary(self.path) as fh:
@@ -194,25 +231,31 @@ class LammpsDumpReader(FrameReader):
                 piece = self._positions_piece(fh, offsets[k:stop], ends[stop - 1], layout)
                 if piece is None:
                     return None
-                layout, p, c, t, ids = piece
+                layout, p, c, t, ids, img = piece
                 if ids is not None:
                     if self.sort_by_id:
-                        p, ids = self._order_by_id(p, ids)
+                        p, ids, img = self._order_by_id(p, ids, img)
                     if first_ids is None:
                         first_ids = ids[0]
                     if np.any(ids != first_ids):
                         return None   # other atoms, or (unsorted) another order than the first frame
                 pos.append(p)
+                images.append(img)
                 cells.append(c)
                 steps.append(t)
                 k = stop
-        return {"Position": np.concatenate(pos), "cells": np.concatenate(cells),
-                "Timestep": np.concatenate(steps)}
+        out = {"Position": np.concatenate(pos), "cells": np.concatenate(cells),
+               "Timestep": np.concatenate(steps)}
+        if images[0] is not None:
+            out["Periodic Image"] = np.concatenate(images)
+        return out
 
     def _positions_piece(self, fh, offsets, end, layout):
-        """Positions ``(T, n, 3)``, cell matrices, steps and ids ``(T, n)`` (None without an id
-        column) of the frames starting at ``offsets``, the last one ending at ``end`` (-1: the
-        end of the file); None when a frame does not match ``layout`` or cannot be parsed."""
+        """Positions ``(T, n, 3)``, cell matrices, steps, ids ``(T, n)`` (None without an id
+        column) and image flags ``(T, n, 3)`` (None without ``ix iy iz``; zeros with unwrapped
+        coordinates, as :meth:`read` gives them) of the frames starting at
+        ``offsets``, the last one ending at ``end`` (-1: the end of the file); None when a frame
+        does not match ``layout`` or cannot be parsed."""
         from ._textparse import HAVE_NUMBA, _loadtxt, _run
 
         start = int(offsets[0])
@@ -257,7 +300,9 @@ class LammpsDumpReader(FrameReader):
         xyz = [where.get((found[0], comp)) for comp in range(3)]
         if None in xyz:
             return None
-        use = xyz + ([cols.index("id")] if "id" in cols else [])
+        flags = [where.get(("Periodic Image", comp)) for comp in range(3)]
+        wrapped = found[0] in ("Position", "Position.reduced") and None not in flags
+        use = xyz + ([cols.index("id")] if "id" in cols else []) + (flags if wrapped else [])
         text = [k for k, c in enumerate(cols) if c == "element"]
         rows = (first[:, None] + np.arange(n)).ravel()
         starts, stops = line_s[rows], line_e[rows]
@@ -277,23 +322,31 @@ class LammpsDumpReader(FrameReader):
         coords = np.ascontiguousarray(values[:, :, :3])
         if found[0] in ("Position.reduced", "Position.reduced_unwrapped"):
             coords = np.einsum("tni,tij->tnj", coords, cells) + origins[:, None, :]
-        ids = values[:, :, 3].astype(np.int64) if len(use) > 3 else None
-        return layout, coords, cells, steps, ids
+        ids = values[:, :, 3].astype(np.int64) if "id" in cols else None
+        img = np.rint(values[:, :, -3:]).astype(np.int64) if wrapped else None
+        if found[0] in ("Position.unwrapped", "Position.reduced_unwrapped"):
+            img = np.zeros((frames, n, 3), dtype=np.int8)
+        return layout, coords, cells, steps, ids, img
 
     @staticmethod
-    def _order_by_id(pos, ids):
-        """``pos`` and ``ids`` with every frame's atoms sorted by id, as :meth:`read` sorts them."""
+    def _order_by_id(pos, ids, img=None):
+        """``pos``, ``ids`` and image flags ``img`` (or None) with every frame's atoms sorted by
+        id, as :meth:`read` sorts them."""
         if np.all(ids == ids[:1]):   # the same order in every frame of the piece: one permutation
             order = _id_order(ids[0])
             if order is not None:
                 pos, ids = pos[:, order], ids[:, order]
+                img = None if img is None else img[:, order]
         else:
             pos, ids = pos.copy(), ids.copy()
+            img = None if img is None else img.copy()
             for t in range(len(ids)):
                 order = _id_order(ids[t])
                 if order is not None:
                     pos[t], ids[t] = pos[t, order], ids[t, order]
-        return pos, ids
+                    if img is not None:
+                        img[t] = img[t, order]
+        return pos, ids, img
 
     def _parse(self, fh, end=None) -> DataCollection:
         attrs, n, cell, cols = _parse_header(fh)
@@ -604,6 +657,11 @@ def _resolve_positions(data: DataCollection, cell: Cell, columns) -> None:
     best = data.particles.pop(found[0])
     if found[0] in ("Position.reduced", "Position.reduced_unwrapped"):
         best = cell.to_cartesian(best)
+    if found[0] in ("Position.unwrapped", "Position.reduced_unwrapped"):
+        # unwrapped coordinates (xu yu zu): image counts of 0 say so, to UnwrapTrajectories and the
+        # MSD alike, which then take them as they are, however far atoms moved between frames
+        # (ix iy iz next to them are already in the coordinates and must not shift them again)
+        data.particles["Periodic Image"] = np.zeros((len(best), 3), dtype=np.int32)
     data.particles["Position"] = best
     for k in found[1:]:
         data.particles.pop(k)

@@ -97,14 +97,26 @@ def test_log_after_reset_timestep_gives_frames_the_later_run_only(tmp_path, crlf
     assert list(t["Step"]) == [0, 1000, 2000, 2010, 2020] and t["E_pair"][2] == pytest.approx(-51.2)
 
 
+def _dump_plain(frames, box=10.0, columns="x y z", time=None) -> str:
+    """LAMMPS dump text without image flags: ``frames`` are (step, positions) of the same atoms."""
+    out = []
+    for k, (step, pos) in enumerate(frames):
+        if time is not None:
+            out += ["ITEM: TIME", f"{time[k]!r}"]
+        out += ["ITEM: TIMESTEP", str(step), "ITEM: NUMBER OF ATOMS", str(len(pos)),
+                "ITEM: BOX BOUNDS pp pp pp", *[f"0 {box}"] * 3, f"ITEM: ATOMS id type {columns}"]
+        out += [f"{i + 1} 1 {x:.6f} {y:.6f} {z:.6f}" for i, (x, y, z) in enumerate(pos)]
+    return "\n".join(out) + "\n"
+
+
 def test_unwrapped_true_on_wrapped_positions_is_unwrapped_with_a_warning(tmp_path):
-    """``unwrapped=True`` on a dump of wrapped x y z (with ix iy iz) took every boundary crossing
+    """``unwrapped=True`` on a dump of wrapped x y z (no ix iy iz) took every boundary crossing
     as a jump of a box length: D of an LJ liquid came out 1.6 times too large."""
     rng = np.random.default_rng(3)
     steps = np.cumsum(rng.normal(0, 0.6, (60, 20, 3)), axis=0)
     true = 5.0 + steps
     img = np.floor(true / 10.0).astype(int)
-    _write(tmp_path / "dump.walk", _dump([(10 * k, true[k] - 10.0 * img[k], img[k]) for k in range(60)]))
+    _write(tmp_path / "dump.walk", _dump_plain([(10 * k, true[k] - 10.0 * img[k]) for k in range(60)]))
     plain = import_file(tmp_path / "dump.walk")
     plain.add(MeanSquaredDisplacement(time_per_frame=1.0))
     ref = plain.compute().attributes["MeanSquaredDisplacement.diffusion_coefficient"]
@@ -119,8 +131,8 @@ def test_unwrapped_true_on_wrapped_positions_is_unwrapped_with_a_warning(tmp_pat
         warnings.simplefilter("ignore")
         d = pipe.compute()
     assert d.attributes["MeanSquaredDisplacement.diffusion_coefficient"] == pytest.approx(ref)
-    # truly unwrapped positions (xu yu zu) stay as they are, without a warning
-    _write(tmp_path / "dump.xu", _dump([(10 * k, true[k], np.zeros((20, 3), int)) for k in range(60)]))
+    # truly unwrapped positions stay as they are, without a warning
+    _write(tmp_path / "dump.xu", _dump_plain([(10 * k, true[k]) for k in range(60)]))
     pipe = import_file(tmp_path / "dump.xu")
     pipe.add(MeanSquaredDisplacement(time_per_frame=1.0, unwrapped=True))
     with warnings.catch_warnings():
@@ -243,3 +255,145 @@ def test_lindemann_index_matches_the_definition_and_tells_solid_from_liquid(tmp_
     assert "no time_per_frame" in picked["LindemannIndex.choices"]
     given = d.attributes["LindemannIndex.choices"]
     assert "cutoff 3 Å (given)" in given and "time per frame 0.2 ps" in given
+
+
+def _sparse_walk(n_frames=40, atoms=30, box=10.0, sigma=2.5, seed=5):
+    """A random walk stored so sparsely that atoms often move more than half the box between
+    frames: the true positions and the wrapped ones with their image counts."""
+    rng = np.random.default_rng(seed)
+    true = 5.0 + np.cumsum(rng.normal(0, sigma, (n_frames, atoms, 3)), axis=0)
+    img = np.floor(true / box).astype(int)
+    return true, true - box * img, img
+
+
+@pytest.mark.parametrize("crlf", [False, True])
+def test_image_flags_unwrap_a_sparse_dump_exactly(tmp_path, crlf):
+    """MSD and friends unwrapped by minimum image between stored frames and left the dump's ix iy
+    iz unused: in a dump written every few thousand steps an atom that moved more than half the
+    box between two frames was put back at the wrong image, and D came out too small."""
+    from ewald.kernels import msd_fft
+    from ewald.modifiers import AffineTransformation, UnwrapTrajectories, WrapAtoms
+
+    true, wrapped, img = _sparse_walk()
+    exact = msd_fft(true)
+    _write(tmp_path / "dump.sparse", _dump([(1000 * k, wrapped[k], img[k]) for k in range(len(true))]), crlf)
+    _write(tmp_path / "dump.noflags", _dump_plain([(1000 * k, wrapped[k]) for k in range(len(true))]), crlf)
+
+    def msd(path, *above, **kw):
+        pipe = import_file(tmp_path / path)
+        for step in above:
+            pipe.add(step)
+        pipe.add(MeanSquaredDisplacement(**kw))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")   # no "positions are wrapped" warning: the flags settle it
+            return np.asarray(pipe.compute().tables["msd"]["MSD"])
+
+    # the flags are read with the positions in one pass over the file (read_positions), aligned by id
+    block = import_file(tmp_path / "dump.sparse").source.read_positions([0, 3, 7])
+    assert np.array_equal(block["Periodic Image"], img[[0, 3, 7]])
+    assert np.allclose(msd("dump.sparse"), exact, atol=1e-4)
+    assert np.allclose(msd("dump.sparse", unwrapped=True), exact, atol=1e-4)
+    assert np.allclose(msd("dump.sparse", UnwrapTrajectories()), exact, atol=1e-4)
+    # frame by frame (a step above that moves atoms) and after WrapAtoms (counts follow the move)
+    assert np.allclose(msd("dump.sparse", AffineTransformation(np.eye(3))), exact, atol=1e-4)
+    assert np.allclose(msd("dump.sparse", WrapAtoms()), exact, atol=1e-4)
+    # without flags minimum image is all there is, and it misses the long jumps
+    assert not np.allclose(msd("dump.noflags"), exact, rtol=0.05)
+
+
+def test_image_flags_survive_an_mpi_order(tmp_path):
+    """The batch reader sorts each frame's atoms by id: the image counts must move with them."""
+    true, wrapped, img = _sparse_walk(n_frames=6, atoms=8)
+    rng = np.random.default_rng(1)
+    out = []
+    for k in range(len(true)):
+        order = rng.permutation(8)
+        out += ["ITEM: TIMESTEP", str(100 * k), "ITEM: NUMBER OF ATOMS", "8", "ITEM: BOX BOUNDS pp pp pp",
+                *["0 10.0"] * 3, "ITEM: ATOMS id type x y z ix iy iz"]
+        out += [f"{i + 1} 1 {wrapped[k, i, 0]:.6f} {wrapped[k, i, 1]:.6f} {wrapped[k, i, 2]:.6f} "
+                f"{img[k, i, 0]} {img[k, i, 1]} {img[k, i, 2]}" for i in order]
+    _write(tmp_path / "dump.mpi", "\n".join(out) + "\n")
+    block = import_file(tmp_path / "dump.mpi").source.read_positions(list(range(6)))
+    assert np.array_equal(block["Periodic Image"], img)
+    assert np.allclose(block["Position"], wrapped, atol=1e-5)
+
+
+def test_unwrapped_coordinates_are_taken_as_they_are(tmp_path):
+    """xu yu zu of a sparse dump are unwrapped already: minimum image between frames folded their
+    long jumps back (also with ix iy iz next to them, which must not shift them a second time)."""
+    from ewald.kernels import msd_fft
+    from ewald.modifiers import UnwrapTrajectories
+
+    true, _, img = _sparse_walk()
+    out = []
+    for k in range(len(true)):
+        out += ["ITEM: TIMESTEP", str(1000 * k), "ITEM: NUMBER OF ATOMS", str(true.shape[1]),
+                "ITEM: BOX BOUNDS pp pp pp", *["0 10.0"] * 3, "ITEM: ATOMS id type xu yu zu ix iy iz"]
+        out += [f"{i + 1} 1 {x:.6f} {y:.6f} {z:.6f} {a} {b} {c}" for i, ((x, y, z), (a, b, c))
+                in enumerate(zip(true[k], img[k]))]
+    _write(tmp_path / "dump.xu", "\n".join(out) + "\n")
+    pipe = import_file(tmp_path / "dump.xu")
+    assert not pipe.compute(3).particles["Periodic Image"].any()
+    for above in ((), (UnwrapTrajectories(),)):
+        pipe = import_file(tmp_path / "dump.xu")
+        for step in above:
+            pipe.add(step)
+        pipe.add(MeanSquaredDisplacement())
+        assert np.allclose(pipe.compute().tables["msd"]["MSD"], msd_fft(true), atol=1e-4)
+    assert np.allclose(import_file(tmp_path / "dump.xu").compute(5).positions, true[5], atol=1e-5)
+
+
+VARIABLE_LOG = """LAMMPS (22 Jul 2025 - Update 4)
+units metal
+timestep 0.001
+fix nve all nve
+fix dt all dt/reset 1 NULL 0.001 0.05 units box
+dump d all custom 100 dump.cascade id type x y z
+dump_modify d time yes
+thermo_style custom step time dt temp
+thermo 100
+run 400
+   Step          Time            Dt            Temp
+         0   0               0.001          300
+       100   0.02            0.0002         900
+       200   0.05            0.0003         700
+       300   0.13            0.0008         500
+       400   0.23            0.001          400
+Loop time of 0.1 on 1 procs for 400 steps with 6 atoms
+"""
+
+
+@pytest.mark.parametrize("crlf", [False, True])
+def test_variable_timestep_gives_each_frame_its_time(tmp_path, crlf):
+    """With fix dt/reset and a dump every 100 steps, run_info took the time per frame from the
+    first two frames' ITEM: TIME and applied it to every frame (a cascade's first frames are the
+    slowest); now the frames' own times are given and lag analyses count frames."""
+    from ewald import msd
+    from ewald.runinfo import check_run
+
+    pos = np.random.default_rng(2).uniform(0, 10, (5, 6, 3))
+    times = [0.0, 0.02, 0.05, 0.13, 0.23]          # ps: the step grows as the cascade cools
+    _write(tmp_path / "log.lammps", VARIABLE_LOG, crlf)
+    _write(tmp_path / "dump.cascade", _dump_plain([(100 * k, pos[k]) for k in range(5)], time=times), crlf)
+    pipe = import_file(tmp_path / "dump.cascade")
+    info = run_info(pipe)
+    assert info.time_per_frame is None and info.frame_times == pytest.approx(times)
+    assert any("dt/reset" in n for n in info.notes)
+    assert any(f.title == "Frames not evenly spaced in time" and f.level == "warning" for f in check_run(pipe).findings)
+    assert "unevenly spaced" in " ".join(msd(pipe).choices)
+    # dump_modify every/time: frames written by time, the step counts between them differ
+    _write(tmp_path / "dump.cascade", _dump_plain([(s, pos[k]) for k, s in enumerate((0, 100, 170, 230, 280))],
+                                                  time=[0.0, 0.1, 0.2001, 0.2999, 0.4]), crlf)
+    info = run_info(import_file(tmp_path / "dump.cascade"))
+    assert info.frame_times is None and info.time_per_frame == pytest.approx(0.1)
+    # no ITEM: TIME: the log's Time column at the frames' steps gives the times
+    _write(tmp_path / "dump.cascade", _dump_plain([(100 * k, pos[k]) for k in range(5)]), crlf)
+    info = run_info(import_file(tmp_path / "dump.cascade"))
+    assert info.time_per_frame is None and info.frame_times == pytest.approx(times)
+    # nor a Time column: steps times the timestep command would be wrong, so there is no time
+    _write(tmp_path / "log.lammps", VARIABLE_LOG.replace("step time dt temp", "step dt temp")
+           .replace("Time            Dt", "Dt").replace("   0               0.001", "   0.001")
+           .replace("   0.02            0.0002", "   0.0002").replace("   0.05            0.0003", "   0.0003")
+           .replace("   0.13            0.0008", "   0.0008").replace("   0.23            0.001 ", "   0.001 "), crlf)
+    info = run_info(import_file(tmp_path / "dump.cascade"))
+    assert info.time_per_frame is None and any("no ITEM: TIME" in n for n in info.notes)

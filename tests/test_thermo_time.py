@@ -115,3 +115,19 @@ def test_show_marks(hot_run, no_show):
         show(t, y="Temperature", mark="soon")
     stacked = show(t, y=["Temperature", "Total Energy"], layout="stack", mark=1.0)
     assert all(any(ln.get_linestyle() == "--" for ln in ax.get_lines()) for ax in stacked.figure.axes)
+
+
+def test_show_x_picks_the_x_column(hot_run, no_show):
+    """``show(table, x="t")`` was a TypeError (Ask AI tried it): x= names the x axis column."""
+    t = load_table(hot_run / "OSZICAR")
+    plot = show(t, x="Temperature", y="Total Energy")
+    ax = plot.figure.axes[0]
+    assert ax.get_xlabel().startswith("Temperature")
+    assert list(ax.get_lines()[0].get_xdata()) == pytest.approx(list(t["Temperature"]))
+    own = show({"a": [1.0, 2.0, 3.0], "b": [3.0, 1.0, 2.0], "c": [0.0, 1.0, 0.0]}, x="b")
+    ax = own.figure.axes[0]
+    assert ax.get_xlabel() == "b" and len(ax.get_lines()) == 2      # a and c over b
+    with pytest.raises(KeyError, match="Did you mean 'Time'"):
+        show(t, x="Tim")
+    stacked = show(t, x="Temperature", y=["Total Energy", "Time"], layout="stack")
+    assert stacked.figure.axes[-1].get_xlabel().startswith("Temperature")

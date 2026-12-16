@@ -43,7 +43,8 @@ from types import SimpleNamespace
 from typing import Callable
 
 from ..notebook import Cell, Notebook
-from .notebook_prompt import code_blocks, errors_part, notebook_part, notebook_system, related_part
+from .notebook_prompt import (code_blocks, errors_part, notebook_part, notebook_system, related_part,
+                              with_language_note)
 from .tools import Toolset
 
 #: Where the example plugins of a source checkout are (``Task.plugins``).
@@ -1049,9 +1050,11 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
             if on_event:
                 on_event(kind, payload)
 
-        question, system = task.prompt + ANSWER_HINT, system_prompt(ts.coding, reference=with_reference)
+        # the hint is English: the language note goes by the user's words alone, and comes last
+        question = with_language_note(task.prompt + ANSWER_HINT, task.prompt)
+        system = system_prompt(ts.coding, reference=with_reference)
         if context == "gui":
-            question, system = (_gui_question(ts, question, task.prompt if related else ""),
+            question, system = (_gui_question(ts, question, task.prompt if related else "", task.prompt),
                                 notebook_system(system, run_cells=ts.allow_code, analysis_cells=analysis_cells))
         agent = Agent(ts, client=meter, max_turns=max_turns, on_event=event, system=system,
                       fallbacks=not dry_run and options.get("fallbacks", True),
@@ -1059,7 +1062,8 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
         turns = []
         for turn, prompt in enumerate([task.prompt] + list(task.followups)):
             if turn:                          # a follow-up question in the same conversation
-                question = _gui_question(ts, prompt, prompt if related else "") if context == "gui" else prompt
+                question = _gui_question(ts, prompt, prompt if related else "") if context == "gui" \
+                    else with_language_note(prompt)
             seen = len(result.tools)
             answer = agent.ask(question)
             if context == "gui" and not any(t in ("insert_cell", "edit_cell") for t in result.tools[seen:]):
@@ -1146,10 +1150,12 @@ def place_answer_code(ts: Toolset, code: str):
     return ts.call("edit_cell", {"index": k, "source": code, "run": ts.allow_code})
 
 
-def _gui_question(ts: Toolset, question: str, related: str = "") -> str:
+def _gui_question(ts: Toolset, question: str, related: str = "", noted: str | None = None) -> str:
     """``question`` as the AI chat side bar sends the first one: after the notebook's code, the
     errors of its failed cells and the steps matching ``related`` (the user's words) when given
-    (the 3D view's coloring, which the GUI also sends, is left out)."""
+    (the 3D view's coloring, which the GUI also sends, is left out), and followed by the
+    language note (:func:`~ewald.llm.notebook_prompt.with_language_note`), unless ``noted``:
+    the user's words, whose note ``question`` already ends with."""
     from .notebook_tools import failed_cells, notebook_context
 
     nb = ts.notebook
@@ -1160,7 +1166,8 @@ def _gui_question(ts: Toolset, question: str, related: str = "") -> str:
         if errors:
             parts.append(errors_part(errors))
     hint = related_part(related) if related else ""
-    return "\n\n".join(parts + ([hint] if hint else []) + [question])
+    asked = question if noted is not None else with_language_note(question)
+    return "\n\n".join(parts + ([hint] if hint else []) + [asked])
 
 
 def _load_plugins(names) -> list:

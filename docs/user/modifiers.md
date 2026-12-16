@@ -315,6 +315,11 @@ These run in the C++ extension and are tested against OVITO 3.16 results.
 - `CommonNeighborAnalysis(mode)`: adaptive, interval or fixed-cutoff CNA (FCC, HCP, BCC, ICO).
 - `PolyhedralTemplateMatching(...)`: FCC, HCP, BCC, ICO, SC, cubic and hexagonal diamond,
   graphene, with RMSD, orientation, elastic deformation gradient and chemical ordering.
+
+Neither is a melting criterion. In a heating run the share of FCC atoms already falls on thermal
+noise far below the melting point (a Cu EAM crystal loses FCC atoms from 800 K and melts near
+1600 K); read melting from the volume jump in the log (`show(load_table("log.lammps"), x="Temp",
+y="Volume")`) or from `LindemannIndex` (see [Ion transport](#ion-transport)).
 - `IdentifyDiamond()`: cubic and hexagonal diamond and their first and second neighbors.
 - `AcklandJones()`: bond-angle analysis.
 - `ChillPlus(cutoff)`: hexagonal, cubic and interfacial ice and clathrate hydrate.
@@ -372,6 +377,12 @@ recomputes them.
   of the lags, so runs of different length fit different times; compare runs with
   `fit_time=(t0, t1)` in the units of `time_per_frame`. The attributes
   `MeanSquaredDisplacement.fit_start` and `.fit_end` give the window that was fitted.
+  How positions are unwrapped: a LAMMPS dump's image flags `ix iy iz` next to `x y z` shift
+  every atom by its own counts, which is exact however far apart the stored frames are;
+  `xu yu zu` are taken as they are. Without either, crossings are found by minimum image
+  between consecutive frames, which needs atoms to move less than half the box between
+  stored frames: for a sparse dump, write `ix iy iz` (`dump ... id type x y z ix iy iz`).
+  The same holds for the other steps of this section and of Ion transport.
 - `VelocityAutocorrelation(time_per_frame, ...)`: VACF from velocities or differentiated
   positions, with the Green-Kubo diffusion coefficient, and the vibrational density of states
   (`tables["vdos"]`: the VACF's cosine transform, Frequency in THz and Wavenumber in cm⁻¹ with

@@ -28,8 +28,9 @@ KINDS = ("table", "histogram")
 
 
 def view_data(source, table: str | None = None, y: str | None = None, histogram: str | None = None,
-              frame: int = 0, bins: int = 50) -> tuple[str, dict]:
-    """What a view plots, as ``(title, {column: values})``: the first column is x. For a
+              frame: int = 0, bins: int = 50, x: str | None = None) -> tuple[str, dict]:
+    """What a view plots, as ``(title, {column: values})``: the first column is x (the table's
+    first column, or the column ``x`` names). For a
     histogram the columns are the bin centers and the counts. ``source`` is a Pipeline, a
     DataCollection or a :class:`~ewald.verbs.Table` (an analysis result); a table comes back as a
     ``Table`` with its ``labels`` and ``attributes`` (the levels and regions drawn over it)."""
@@ -47,7 +48,7 @@ def view_data(source, table: str | None = None, y: str | None = None, histogram:
             values = np.asarray(source[column], float).ravel()
             counts, edges = np.histogram(values[np.isfinite(values)], bins=_bins(values, bins))
             return column, {column: 0.5 * (edges[1:] + edges[:-1]), "count": counts}
-        keep = [names[0]] + ([_known_column(names, y, source.name)] if y is not None else names[1:])
+        keep = _keep(names, x, y, source.name)
         return source.name, Table(source.name, {n: source[n] for n in keep}, labels=source.labels,
                                   attributes=source.attributes, units=source.units)
     data = source.compute(frame) if hasattr(source, "compute") else source
@@ -67,7 +68,7 @@ def view_data(source, table: str | None = None, y: str | None = None, histogram:
             raise KeyError(f"no table {table!r}; this frame has: {', '.join(data.tables) or 'none'}{bands}")
     columns = data.tables[table]   # a missing one: the same KeyError as data.tables[...] anywhere
     names = list(columns)
-    keep = [names[0]] + ([_known_column(names, y, table)] if y is not None else names[1:])
+    keep = _keep(names, x, y, table)
     from .units import attribute_units, table_units
 
     attributes = getattr(columns, "attributes", None)
@@ -135,13 +136,23 @@ def error_columns(names) -> dict:
     return out
 
 
-def _known_column(names: list, y, table: str) -> str:
+def _keep(names: list, x, y, table: str) -> list:
+    """The columns a plot of ``table`` draws, x first: ``x`` (default the first column), then
+    ``y`` or every other column."""
+    if isinstance(x, (list, tuple)):
+        raise TypeError(f"x={x!r}: a plot has one x column")
+    xcol = names[0] if x is None else _known_column(names, x, table, "x")
+    rest = [_known_column(names, y, table)] if y is not None else [n for n in names if n != xcol]
+    return [xcol] + [n for n in rest if n != xcol]
+
+
+def _known_column(names: list, y, table: str, axis: str = "y") -> str:
     """``y`` when it is a column of ``table``; else the KeyError that names the table, its
     columns and the one probably meant (a bare ``KeyError: 'g'`` says none of that)."""
     if y in names:
         return y
     if isinstance(y, (list, tuple)):   # unhashable as a key; several columns are a comparison
-        raise TypeError(f"y={y!r}: view_data() draws one column; show(..., y=[...]) compares several")
+        raise TypeError(f"{axis}={y!r}: view_data() draws one column; show(..., y=[...]) compares several")
     raise _no_column(table, y, names)
 
 
@@ -393,7 +404,8 @@ def _draw(ax, title: str, columns: dict, histogram: str | None, show_title: bool
 
 def figure(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None,
            frame: int | list = 0, bins: int = 50, size: str | tuple | None = None, title: bool | str = False,
-           xlim: tuple | None = None, ylim: tuple | None = None, layout: str | None = None):
+           xlim: tuple | None = None, ylim: tuple | None = None, layout: str | None = None,
+           x: str | None = None):
     """The matplotlib Figure of a view (what :func:`show` draws), without pyplot, in the
     publication style of :mod:`ewald.plotstyle` (``size``: a column width name or inches;
     ``xlim``/``ylim``: the range shown, e.g. ``xlim=(-3, 3)`` for a DOS energy window).
@@ -405,12 +417,12 @@ def figure(source, table: str | None = None, y: str | list | None = None, histog
     text = title if isinstance(title, str) else None   # a title of its own; True: the table's name
     with plotstyle.context(*fig._ewald_style):
         if is_comparison({"frame": frame, "y": y, "layout": layout}):
-            _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim, bool(title) and not text)
+            _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim, bool(title) and not text, x)
             if text:
                 fig.suptitle(text)
             return fig
         ax = fig.add_subplot()
-        _draw(ax, *view_data(source, table, y, histogram, frame, bins), histogram,
+        _draw(ax, *view_data(source, table, y, histogram, frame, bins, x), histogram,
               show_title=bool(title) and not text, own=source is not None and not _is_structure(source))
         _limit(ax, xlim, ylim)
         if text:
@@ -428,7 +440,7 @@ def _limit(ax, xlim, ylim):
 def show(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None,
          frame: int | list = 0, bins: int = 50, xlim: tuple | None = None, ylim: tuple | None = None,
          layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None,
-         mark=None):
+         mark=None, x: str | None = None):
     """Show ``source`` (a Pipeline or a DataCollection) at ``frame``.
 
     ``show(pipe)`` alone (a Pipeline or DataCollection; a table still plots) is a picture of the structure, drawn with the pipeline's view settings (a
@@ -465,7 +477,11 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
 
     ``mark`` draws dashed vertical lines at x values a cell found: a number, a list, or
     ``{label: x}`` (``mark={"equilibrated": check.equilibrated_from_time}``); the GUI's live plot of
-    a pipeline table has no marks, so such a plot stays a fixed figure there."""
+    a pipeline table has no marks, so such a plot stays a fixed figure there.
+
+    ``x`` names the column on the x axis (default the table's first column), e.g.
+    ``show(thermo, x="Time", y="Temp")``; with a pipeline table it also stays a fixed figure in
+    the GUI."""
     from .verbs import Table
 
     if isinstance(table, Table):    # show(pipe, table=rdf) with the Table a verb returned: plot that result
@@ -473,7 +489,7 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
     own = source is not None and not _is_structure(source)
     source = as_table(source)
     comparison = is_comparison({"frame": frame, "y": y, "layout": layout})
-    if table is None and y is None and histogram is None and not comparison and _is_structure(source):
+    if table is None and y is None and x is None and histogram is None and not comparison and _is_structure(source):
         return _show_structure(source, frame, save)
     import matplotlib.pyplot as plt
 
@@ -483,9 +499,9 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
             "bins": bins, "frame": list(frame) if isinstance(frame, (list, tuple)) else None, "layout": layout,
             "xlim": None if xlim is None else [float(v) for v in xlim],
             "ylim": None if ylim is None else [float(v) for v in ylim],
-            "panel": None if panel is None else bool(panel)}
+            "panel": None if panel is None else bool(panel), "x": x}
     if comparison:
-        name, xname, series = compare_data(source, table, y, histogram, frame, bins)
+        name, xname, series = compare_data(source, table, y, histogram, frame, bins, x)
         drawing = Drawing("compare", name, (xname, series), layout=layout or "overlay",
                           frames=isinstance(frame, (list, tuple)) and len(frame) > 1, title=title, mark=mark)
         with plotstyle.context():
@@ -496,7 +512,7 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
             for ax in drawing.draw(fig):
                 _limit(ax, xlim, ylim)
     else:
-        name, columns = view_data(source, table, y, histogram, frame, bins)
+        name, columns = view_data(source, table, y, histogram, frame, bins, x)
         drawing = Drawing("plot", name, columns, histogram=histogram, title=title, mark=mark) if own else None
         with plotstyle.context():
             fig = plt.figure(figsize=plotstyle.figsize(), layout="constrained")
@@ -509,7 +525,8 @@ def show(source, table: str | None = None, y: str | list | None = None, histogra
             _limit(ax, xlim, ylim)
     # what was asked, for the GUI: a show() of the notebook's pipeline is a live plot there, and
     # so are a comparison and a cell's own numbers, drawn again from ``drawing`` (fixed numbers)
-    if drawing is None and _marks(mark):   # the live plot of a pipeline table has no marks: keep the picture
+    if drawing is None and (_marks(mark) or x is not None):   # the live plot of a pipeline table has
+        # neither marks nor another x column: keep the picture
         fig._ewald_view = (None, None)
     else:
         fig._ewald_view = (source, {k: v for k, v in args.items() if v is not None})
@@ -623,7 +640,7 @@ def _frame(source, f) -> int:
 
 
 def compare_data(source, table: str | None = None, y=None, histogram: str | None = None, frame=0,
-                 bins: int = 50) -> tuple[str, str, list]:
+                 bins: int = 50, x: str | None = None) -> tuple[str, str, list]:
     """What a comparison plot draws: ``(title, x column, series)`` with one ``(label, x, values,
     column, units)`` (``units``: the table's, :attr:`ewald.verbs.Table.units`) per frame of ``frame`` (a list; negative counts from the end) or per column of ``y``
     (a list of column names or their legend labels, e.g. ``["Cu-Cu", "Cu-Zr"]``). Histograms of
@@ -665,7 +682,7 @@ def compare_data(source, table: str | None = None, y=None, histogram: str | None
 
     series = []
     for f in frames:
-        title, cols = view_data(source, table, None, None, f, bins)
+        title, cols = view_data(source, table, None, None, f, bins, x)
         names = list(cols)
         ys = names[1:]
         pick = ys if columns is None else [_column(ys, c, title) for c in columns]
@@ -734,8 +751,8 @@ def _draw_compare(fig, xname: str, series: list, layout: str, frames: bool) -> l
     return axes
 
 
-def _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim, title=False):
-    name, xname, series = compare_data(source, table, y, histogram, frame, bins)
+def _compare_figure(fig, source, table, y, histogram, frame, bins, layout, xlim, ylim, title=False, x=None):
+    name, xname, series = compare_data(source, table, y, histogram, frame, bins, x)
     frames = isinstance(frame, (list, tuple)) and len(frame) > 1
     axes = _draw_compare(fig, xname, series, layout or "overlay", frames)
     for ax in axes:
@@ -799,7 +816,7 @@ def _show_structure(source, frame: int, save) -> "Snapshot":
     return shot
 
 
-DRAW_ARGS = ("table", "y", "histogram", "frame", "bins")   # the arguments of view_data()
+DRAW_ARGS = ("table", "y", "histogram", "frame", "bins", "x")   # the arguments of view_data()
 
 
 def in_panel(data, args: dict, num_frames: int | None = None) -> bool:

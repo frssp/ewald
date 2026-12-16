@@ -217,6 +217,8 @@ def selection_prompt(question: str, description: dict) -> str:
     """The user turn for a question about a selection: the question plus the description."""
     import json
 
+    from .notebook_prompt import language_note
+
     n = description["selection"]["count"]
     return (f"The user picked {n} particle{'s' if n != 1 else ''} in the viewport"
             + (f" (frame {description['frame']})" if description.get("frame") is not None else "")
@@ -225,7 +227,8 @@ def selection_prompt(question: str, description: dict) -> str:
             + " selected particles highlighted in yellow. Answer from these numbers and the image; call"
             + " tools (describe_selection with another radius or cutoff, add_modifier, render_image) when"
             + " something needs checking, and say which modifier would confirm your reading.\n\n"
-            + f"Question: {question.strip()}\n\n<selection>\n{json.dumps(description, indent=1)}\n</selection>")
+            + f"Question: {question.strip()}\n\n<selection>\n{json.dumps(description, indent=1)}\n</selection>"
+            + (f"\n\n{note}" if (note := language_note(question)) else ""))
 
 
 __all__ = ["describe_selection", "selection_scene", "selection_prompt", "structure_names", "HIGHLIGHT"]
