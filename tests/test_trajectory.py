@@ -984,3 +984,102 @@ def test_steps_marked_reads_only_leave_the_particles_alone(cu_fcc, rng):
     assert {"CoordinationAnalysis", "CreateBonds", "CommonNeighborAnalysis", "PolyhedralTemplateMatching",
             "VoronoiAnalysis", "ClusterAnalysis", "BondAngleDistribution"} <= set(checked)
     assert len(checked) >= 20
+
+
+def _averaged_angles(path, *above, fast=True, monkeypatch=None, cutoff=3.0, lower=0.0, bins=36, cosine=False,
+                     partition="off", **settings):
+    from ewald.modifiers import BondAngleDistribution, CreateBonds
+
+    pipe = import_file(str(path))
+    for step in above:
+        pipe.add(step)
+    pipe.add(CreateBonds(cutoff, lower_cutoff=lower))
+    pipe.add(BondAngleDistribution(bins=bins, cosine_mode=cosine, partition=partition))
+    pipe.add(TimeAveraging("table:bond-angle-distr", **settings))
+    if not fast:
+        monkeypatch.setattr(TimeAveraging, "_angle_frames", lambda self, ctx: None)
+    return pipe.compute(0)
+
+
+@pytest.mark.parametrize("case", [
+    dict(n=90, box=7.0),
+    dict(n=90, box=(7.0, 8.0, 9.5), grow=0.004),          # a cell that changes
+    dict(n=90, box=7.0, tilt=0.2),                        # triclinic
+    dict(n=90, box=7.0, bounds="pp pp ff"),               # an open direction
+    dict(n=90, box=7.0, cosine=True),
+    dict(n=90, box=7.0, lower=1.5, bins=180),
+])
+def test_averaged_bond_angles_of_a_file_match_frame_by_frame(tmp_path, rng, monkeypatch, case):
+    """TimeAveraging of CreateBonds + BondAngleDistribution reads a file's positions in large
+    pieces and counts every frame's angles in one compiled loop; the histogram is the one of the
+    pipeline run frame by frame."""
+    pytest.importorskip("numba")
+    import ewald.kernels as kernels
+
+    options = {k: case.pop(k) for k in ("cosine", "lower", "bins") if k in case}
+    path = _rdf_dump(tmp_path / "a.dump", rng, **case)
+    calls = []
+    real = kernels.bond_angle_frames
+    monkeypatch.setattr(kernels, "bond_angle_frames", lambda *a, **k: calls.append(len(a[0])) or real(*a, **k))
+    monkeypatch.setattr(TimeAveraging, "RDF_BLOCK_BYTES", 8 * case["n"] * 24)   # two reads: 8 frames, then 3
+    fast = _averaged_angles(path, start=1, step=1, **options)
+    assert calls == [1, 8, 3]                                  # the first frame as a check, then the reads
+    slow = _averaged_angles(path, start=1, step=1, fast=False, monkeypatch=monkeypatch, **options)
+    a, b = fast.tables["bond-angle-distr[average]"], slow.tables["bond-angle-distr[average]"]
+    assert list(a) == list(b) == ["Cosine" if options.get("cosine") else "Angle", "Count"]
+    np.testing.assert_array_equal(a[list(a)[0]], b[list(b)[0]])
+    assert np.sum(b["Count"]) > 100
+    assert np.sum(a["Count"]) == pytest.approx(np.sum(b["Count"]), rel=1e-12)
+    np.testing.assert_allclose(a["Count"], b["Count"], rtol=1e-12, atol=1e-9)
+    keys = [k for k in slow.attributes if k.startswith("TimeAveraging.")]
+    assert [k for k in fast.attributes if k.startswith("TimeAveraging.")] == keys
+
+
+def test_averaged_bond_angles_go_frame_by_frame_when_the_fast_path_does_not_apply(tmp_path, rng, monkeypatch):
+    """Bond rules, a partitioned histogram, a cutoff beyond half the cell, a step that removes
+    atoms and a second bond step are averaged as before."""
+    pytest.importorskip("numba")
+    import ewald.kernels as kernels
+    from ewald.modifiers import BondAngleDistribution, CreateBonds, DeleteSelected
+
+    path = _rdf_dump(tmp_path / "a.dump", rng, n=60, box=7.0)
+    calls = []
+    real = kernels.bond_angle_frames
+    monkeypatch.setattr(kernels, "bond_angle_frames", lambda *a, **k: calls.append(1) or real(*a, **k))
+    cases = [((), dict(cutoff=4.5)),                                   # 4.5 > 7 / 2
+             ((), dict(partition="particle_type")),
+             ((SelectType([1]), DeleteSelected()), {}),
+             ((CreateBonds(2.0),), {})]                                 # bonds of two steps
+    got = [_averaged_angles(path, *above, **kw) for above, kw in cases]
+    pipe = import_file(str(path))
+    pipe.add(CreateBonds(mode="pairwise", pairs=[("1", "2", 3.0)]))
+    pipe.add(BondAngleDistribution(bins=36))
+    pipe.add(TimeAveraging("table:bond-angle-distr"))
+    rules = pipe.compute(0)
+    assert not calls
+    selected = _averaged_angles(path, SelectType([1]))               # a selection changes nothing here
+    assert len(calls) == 2                                           # the first frame as a check, one read
+    monkeypatch.setattr(TimeAveraging, "_angle_frames", lambda self, ctx: None)
+    for have, (above, kw) in zip(got + [selected], cases + [((SelectType([1]),), {})]):
+        want = _averaged_angles(path, *above, **kw)
+        assert list(have.tables["bond-angle-distr[average]"]) == list(want.tables["bond-angle-distr[average]"])
+        for column, values in want.tables["bond-angle-distr[average]"].items():
+            np.testing.assert_allclose(have.tables["bond-angle-distr[average]"][column], values, rtol=1e-12, atol=1e-9)
+    assert rules.tables["bond-angle-distr[average]"]["Count"].sum() > 0
+
+
+def test_bond_angle_frames_declines(rng):
+    pytest.importorskip("numba")
+    import ewald.kernels as kernels
+
+    x = rng.random((3, 20, 3)) * 8.0
+    cells = np.broadcast_to(np.eye(3) * 8.0, (3, 3, 3))
+    pbc = np.ones(3, bool)
+    assert kernels.bond_angle_frames(x, cells, pbc, 3.0).shape == (180,)
+    assert kernels.bond_angle_frames(x, cells, pbc, 4.5) is None                    # beyond half the cell
+    assert kernels.bond_angle_frames(x, cells, ~pbc, 4.5) is not None               # open: no images
+    assert kernels.bond_angle_frames(x[:, :1], cells, pbc, 3.0) is None             # one atom
+    assert kernels.bond_angle_frames(x, cells * 0.0, pbc, 3.0) is None              # no volume
+    assert kernels.bond_angle_frames(x[:0], cells[:0], pbc, 3.0) is None
+    big = np.zeros((1, kernels.RDF_ALL_PAIRS_MAX_ATOMS + 1, 3))
+    assert kernels.bond_angle_frames(big, cells[:1] * 100, pbc, 3.0) is None        # too many for all pairs

@@ -1824,6 +1824,17 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   check, so EWALD never goes online by itself).
 - **Landed:** public PR #218.
 
+### D138. After the review: averaged bond angles and the two slow transport steps (2026-12-16)
+
+- **Decision:** asked what was next ("다음?") and shown the candidates left from the review of
+  D134 (averaged bond angles with E; the VASP open paths; a lazy numba import; stopping), the
+  owner picked "평균 bond angle + E": the averaged bond-angle histogram, `SelfIntermediateScattering`
+  and `NonGaussianParameter` get compiled paths.
+- **Considered:** finishing the VASP open paths (a vasprun.xml index, the first OUTCAR search),
+  importing numba lazily (0.17 s of the start), candidate G (Ask AI round trips; left out of the
+  card since measuring it costs tokens). They stay in docs/todo.md.
+- **Landed:** public PR #220.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

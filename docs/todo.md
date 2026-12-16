@@ -281,12 +281,18 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   only when a kernel compiles (it is imported at module level in `neighbors`, `raytrace`,
   `modifiers/crystal`, `modifiers/_knn`); the same benchmark on the owner's Windows machine,
   where the imports wait for the disk and the matplotlib import no longer holds the GUI thread;
-  (E) `SelfIntermediateScattering` 9-12 s (numpy FFT on one core) and
-  `NonGaussianParameter` 13-16 s (array code); (G) Ask AI: 6.2 requests and 24 s a task in the
-  saved Sonnet runs, effort high by default (an A/B with medium costs tokens). Also left:
-  averaged bond angles (CreateBonds + BondAngleDistribution + TimeAveraging) still run frame by
-  frame, 44 s for 200 atoms x 20000 frames and 32 s for 4000 x 1000, of which `bond_angles`
-  (array code) is half; averaging `table:structure-factor` or a property has no fast path either;
+  (E) done (D138): `SelfIntermediateScattering` 8.2-9.9 s, now 1.5-1.7 s (phases in a compiled
+  loop, scipy's transforms on every core, one inverse transform per q) and `NonGaussianParameter`
+  14-16 s, now 1.3 s (compiled loop over the time origins); (G) Ask AI: 6.2 requests and 24 s a task in the
+  saved Sonnet runs, effort high by default (an A/B with medium costs tokens). Averaged bond
+  angles (CreateBonds + BondAngleDistribution + TimeAveraging), done (D138): 200 atoms x 20000
+  frames 48 s, now 3.7 s (one compiled loop over all frames, for a uniform cutoff up to half the
+  cell, up to 2048 atoms and no partition); 4000 x 1000 32 s, now 12 s (frame by frame still,
+  with `bond_angles` compiled: 23 ms a frame, now 2). Left there: the large-cell case spends
+  4 ms a frame in the bond search, 3.5 ms in the histogram and statistics and the rest in the
+  pipeline, and a cell list per frame inside the compiled loop (as the averaged g(r) has) would
+  take most of it; bond rules and partitioned histograms go frame by frame;
+  averaging `table:structure-factor` or a property has no fast path either;
   reusing a neighbor list between frames (a skin, as MD codes do) was considered and left: in a
   small cell a third of all pairs are within the cutoff already, and saved frames are usually
   many steps apart.
