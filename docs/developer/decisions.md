@@ -1833,7 +1833,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Considered:** finishing the VASP open paths (a vasprun.xml index, the first OUTCAR search),
   importing numba lazily (0.17 s of the start), candidate G (Ask AI round trips; left out of the
   card since measuring it costs tokens). They stay in docs/todo.md.
-- **Landed:** public PR #PRNUM.
+- **Landed:** public PR #220.
 
 ## Adding an entry
 
