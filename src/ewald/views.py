@@ -689,10 +689,10 @@ def compare_data(source, table: str | None = None, y=None, histogram: str | None
         if several and len(pick) > 1:
             raise ValueError(f"table {title!r} has several columns ({', '.join(ys)}); "
                              "give y= to pick the one to compare across frames")
-        x = np.asarray(cols[names[0]], float)
+        xs = np.asarray(cols[names[0]], float)
         labels = [f"frame {f}"] if several else legend_labels(pick)
         units = dict(getattr(cols, "units", None) or {})
-        series += [(label, x, np.asarray(cols[name], float), name, units) for label, name in zip(labels, pick)]
+        series += [(label, xs, np.asarray(cols[name], float), name, units) for label, name in zip(labels, pick)]
     return title, names[0], series
 
 
