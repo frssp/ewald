@@ -52,6 +52,10 @@ class RunInfo:
     units style; ``parameters`` the raw input values that were read; ``files`` where they came
     from; ``notes`` how each value was inferred; ``thermostat`` "nose-hoover", "langevin",
     "andersen", "csvr", "berendsen", "rescale", "gld" or None (none, or not known).
+    ``frame_times`` is the time of every stored frame (ps; τ in LAMMPS lj units) when the frames
+    are not evenly spaced in time: a variable time step (LAMMPS ``fix dt/reset``) with a dump
+    every N steps, its times from the dump's ``ITEM: TIME``. ``time_per_frame`` is then None,
+    as no one time between frames holds, and lag-based analyses count frames.
     """
 
     code: str | None = None
@@ -68,6 +72,7 @@ class RunInfo:
     files: list = field(default_factory=list)
     notes: list = field(default_factory=list)
     thermostat: str | None = None
+    frame_times: list | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -421,6 +426,9 @@ def _lammps_info(info: RunInfo, path: str):
         elif style in ("langevin", "temp/berendsen", "temp/rescale", "temp/csvr", "temp/csld", "gld"):
             thermostat = args[:2] if style != "temp/rescale" else args[1:3]
             info.thermostat = {"temp/csld": "csvr"}.get(style, style.split("/")[-1])
+    if "dt/reset" in styles and info.timestep is not None:
+        info.notes.append(f"fix dt/reset changes the time step during the run: {info.timestep:g} fs is the "
+                          "timestep command's value")
     if info.ensemble is None and "nve" in [s.split("/")[0] for s in styles]:
         info.ensemble = "NVT" if thermostat else "NVE"
     if thermostat and len(thermostat) == 2:
@@ -446,6 +454,12 @@ def _frame_timing(info: RunInfo, pipe, path: str):
         return
     if info.code == "lammps" and _dump_timing(info, pipe, n):
         return
+    if info.code == "lammps" and info.frame_times is not None:
+        return   # frames not evenly spaced in time: no one time per frame
+    if info.code == "lammps" and info.kind == "md" and _variable_timestep(info):
+        info.notes.append("fix dt/reset changes the time step during the run and the dump has no ITEM: TIME "
+                          "(dump_modify time yes), so the time of each frame is not known: lags are in frames")
+        return
     steps = None
     if n >= 2:
         try:
@@ -469,10 +483,21 @@ def _frame_timing(info: RunInfo, pipe, path: str):
         info.parameters["time_per_frame_tau"] = steps * dt
 
 
+def _variable_timestep(info: RunInfo) -> bool:
+    """Whether the run's fixes include ``fix dt/reset`` (a time step that changes as atoms speed up)."""
+    return any(str(f).split()[0] == "dt/reset" for f in info.parameters.get("fixes", []) if str(f).split())
+
+
 def _dump_timing(info: RunInfo, pipe, n: int) -> bool:
     """What a LAMMPS dump says about itself: ``ITEM: UNITS`` (the unit style, when no log named
-    one; a note when the log names another) and ``ITEM: TIME`` (the time between the first two
-    frames, which wins over steps times the time step). True when the time per frame was set."""
+    one; a note when the log names another) and ``ITEM: TIME`` (``dump_modify time yes``) of
+    every frame (else the log's ``Time`` column at the frames' steps), which wins over steps
+    times the time step. A variable time step (``fix
+    dt/reset``) written every N steps spaces the frames unevenly in time: then
+    ``info.frame_times`` holds each frame's time and there is no time per frame. Written by time
+    (``dump_modify every/time``: the step counts between frames vary, each frame the first step
+    at or after its target time), or with a fixed step, the mean time between frames is the
+    time per frame. True when the time per frame was set."""
     try:
         a = pipe.source_frame(0).attributes
         b = pipe.source_frame(1).attributes if n >= 2 else {}
@@ -490,10 +515,24 @@ def _dump_timing(info: RunInfo, pipe, n: int) -> bool:
     if t0 is None or t1 is None or not float(t1) > float(t0):
         return False
     units = info.units or style
-    dtime = float(t1) - float(t0)
     ps_per_unit = LAMMPS_UNITS.get(units, (None, None))[1]
+    times = _frame_times(pipe, n)
+    if times is None or len(times) < 2:
+        times = np.array([float(t0), float(t1)])
+    gaps = np.diff(times)
     if info.kind is None:
         info.kind = "md"
+    if np.all(gaps > 0) and _uneven(gaps, _frame_steps(pipe, len(times))):
+        scale = ps_per_unit if ps_per_unit is not None else 1.0
+        unit = "ps" if ps_per_unit is not None else ("τ" if units == "lj" else "time units")
+        info.frame_times = [float(t) for t in (times - times[0]) * scale]
+        info.notes.append(f"stored frames {gaps.min() * scale:.4g} to {gaps.max() * scale:.4g} {unit} apart "
+                          "by the dump's ITEM: TIME (a variable time step, fix dt/reset): no one time per frame, "
+                          "so lags are in frames; frame_times has each frame's time "
+                          "(dump_modify every/time writes evenly spaced frames)")
+        return False
+    # evenly spaced: the mean over the whole run, not the first two frames (every/time jitters by a step)
+    dtime = float(times[-1] - times[0]) / (len(times) - 1) if np.all(gaps > 0) else float(t1) - float(t0)
     if ps_per_unit is not None:
         info.time_per_frame = dtime * ps_per_unit
         info.notes.append(f"{info.time_per_frame:g} ps between stored frames from the dump's ITEM: TIME")
@@ -503,6 +542,52 @@ def _dump_timing(info: RunInfo, pipe, n: int) -> bool:
         info.notes.append(f"{dtime:g} τ between stored frames from the dump's ITEM: TIME (lj units)")
         return True
     return False
+
+
+def _frame_times(pipe, n: int):
+    """The time of every frame: the dump's ``ITEM: TIME`` (the source's ``frame_times``), else
+    the log's ``Time`` column (``thermo_style ... time``) at each frame's step; None when
+    neither has every frame."""
+    src = getattr(pipe, "source", None)
+    read = getattr(src, "frame_times", None)
+    if n < 3:
+        return None
+    try:
+        times = read() if read is not None else None
+    except (OSError, ValueError, IndexError):
+        times = None
+    if times is not None and len(times) == n:
+        return np.asarray(times, dtype=float)
+    thermo = getattr(src, "thermo", None)
+    steps = _frame_steps(pipe, n)
+    if thermo is None or steps is None or "Time" not in getattr(thermo, "table", {}):
+        return None
+    rows = [thermo.row(s).get("Time") for s in steps]
+    return None if any(t is None for t in rows) else np.asarray(rows, dtype=float)
+
+
+def _frame_steps(pipe, n: int):
+    """The MD step of every frame (``frame_timesteps`` of the source), or None."""
+    read = getattr(getattr(pipe, "source", None), "frame_timesteps", None)
+    try:
+        steps = read() if read is not None else None
+    except (OSError, ValueError, IndexError):
+        return None
+    return None if steps is None or len(steps) != n else np.asarray(steps, dtype=np.int64)
+
+
+def _uneven(gaps, steps) -> bool:
+    """Whether frames ``gaps`` apart in time are unevenly spaced: frames an equal number of steps
+    apart whose times differ (a time step that changed), beyond rounding of the dump's times.
+    Frames that are not an equal number of steps apart were written by time
+    (``dump_modify every/time``), evenly up to one step; without steps, a spread of 2 %."""
+    spread = gaps.max() - gaps.min()
+    if steps is not None and len(steps) == len(gaps) + 1:
+        between = np.diff(steps)
+        if np.all(between > 0) and np.any(between != between[0]):
+            return False   # by time: evenly spaced up to the (variable) step
+        return bool(spread > 1e-6 * gaps.mean())
+    return bool(spread > 0.02 * gaps.mean())
 
 
 def _vasp_frame_steps(info: RunInfo, path: str, steps):
@@ -706,6 +791,11 @@ def _check_run(pipe, close_contact: float) -> RunCheck:
     add(Finding("info", "Run", info.summary() + (f"; {info.kpoints}" if info.kpoints else "")))
     for note in info.notes:
         add(Finding("info", "Assumed", note))
+    if info.frame_times:
+        add(Finding("warning", "Frames not evenly spaced in time",
+                    "a variable time step (fix dt/reset) with a dump every N steps: MSD, VACF and other lag "
+                    "analyses count frames, not time; run_info(pipe).frame_times has each frame's time "
+                    "(dump_modify every/time would write evenly spaced frames)"))
     incomplete = list(getattr(src, "incomplete", []) or [])
     if incomplete:
         add(Finding("warning", "Files still being written or cut off", "; ".join(incomplete)))
@@ -829,7 +919,12 @@ def _check_md(check: RunCheck, info: RunInfo, table: dict, pipe):
         frame = _frame_of_step(pipe, info, s0)
         check.equilibrated = frame
         check.equilibrated_step = int(s0)
-        if info.timestep:
+        ps_per_unit = LAMMPS_UNITS.get(info.units, (None, None))[1] if info.code == "lammps" else None
+        tcol = np.asarray(table["Time"], float) if "Time" in table else None
+        if _variable_timestep(info) and tcol is not None and ps_per_unit is not None and np.isfinite(tcol[ok][t0]):
+            # fix dt/reset: steps are not a time; the log's Time column is
+            check.equilibrated_time = float(tcol[ok][t0]) * ps_per_unit
+        elif info.timestep and not _variable_timestep(info):
             check.equilibrated_time = float(s0) * info.timestep / 1000.0
         where = f"step {int(s0)}" + (f", {check.equilibrated_time:.3g} ps" if check.equilibrated_time is not None
                                      else "") + (f" (frame {frame})" if frame is not None else "")

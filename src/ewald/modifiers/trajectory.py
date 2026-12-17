@@ -13,7 +13,7 @@ import numpy as np
 
 from ..kernels import (_per_type, autocorrelation_fft, average_tables, collect_trajectory, diffusion_fit,
                        finite_difference_velocities, fit_lags, green_kubo, msd_curves, path_statistics, unwrap,
-                       unwrap_unless, vibrational_dos)
+                       unwrap_images, unwrap_unless, vibrational_dos)
 from ..pipeline import Modifier
 
 
@@ -110,9 +110,18 @@ class _TrajectoryModifier(Modifier):
         else:
             take = np.arange(first.count) if idx is None else np.asarray(idx)
             ident = None
-        return {"Position": block["Position"][:, take], "types": np.asarray(first.types)[take],
-                "Particle Identifier": ident, "Index": take, "cells": block["cells"],
-                "pbc": first.cell.pbc.copy(), "Timestep": block["Timestep"]}
+        out = {"Position": block["Position"][:, take], "types": np.asarray(first.types)[take],
+               "Particle Identifier": ident, "Index": take, "cells": block["cells"],
+               "pbc": first.cell.pbc.copy(), "Timestep": block["Timestep"]}
+        if moving and first.cell.is_valid and first.cell.pbc.any():
+            # unwrapped by the step above: image counts of 0 tell the analysis not to unwrap them
+            # again (by minimum image, which would fold back the jumps of a sparse dump)
+            out["Periodic Image"] = np.broadcast_to(np.zeros((1, 1, 3), np.int8), out["Position"].shape)
+        elif "Periodic Image" in first:   # ix iy iz of wrapped x y z: unwrap with them
+            if "Periodic Image" not in block:
+                return None   # frame by frame, which stacks them
+            out["Periodic Image"] = np.asarray(block["Periodic Image"])[:, take]
+        return out
 
     def _shared_key(self, ctx, frames, properties, ids, idx) -> tuple:
         """What the stacked trajectory depends on. Steps above that only read the frames
@@ -173,10 +182,19 @@ def _unwrapped_block(source, frames, first, check=None) -> dict | None:
     positions: each frame's wrapped positions plus the cell vectors times the periodic images
     the particle has crossed since frame 0, counted between consecutive stored frames in the
     later frame's cell. All frames from 0 are read for that, also when ``frames`` starts later
-    or skips some. None when the reader cannot, the frames carry image counts of their own
-    ('Periodic Image': the step uses those), or the block would be too large."""
+    or skips some. When the frames carry image counts of their own ('Periodic Image', a LAMMPS
+    dump's ``ix iy iz``: the step uses those) and the reader gives them, only ``frames`` are
+    read and shifted by them, exactly as the step does. None when the reader cannot, or the
+    block would be too large."""
+    if "Periodic Image" in first:
+        block = source.read_positions(list(frames), check)
+        if block is None or "Periodic Image" not in block:
+            return None
+        cells = np.asarray(block["cells"], dtype=float)
+        return {"Position": unwrap_images(block["Position"], block["Periodic Image"], cells, first.cell.pbc),
+                "cells": cells, "Timestep": np.asarray(block["Timestep"])}
     last = frames[-1]
-    if "Periodic Image" in first or (last + 1) * first.count * 24 > UNWRAP_BLOCK_BYTES:
+    if (last + 1) * first.count * 24 > UNWRAP_BLOCK_BYTES:
         return None
     block = source.read_positions(list(range(last + 1)), check)
     if block is None:
@@ -287,7 +305,8 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
         be = ctx.backend
         traj = self._input(ctx, self.only_selected)
         x = traj["Position"]
-        x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
+        x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
+                          images=traj.get("Periodic Image"))
         if self.subtract_drift:
             x = x - x.mean(axis=1, keepdims=True)
         dt, _ = self._dt()
@@ -443,7 +462,7 @@ class VelocityAutocorrelation(_TrajectoryModifier):
             v = traj["Velocity"]
         elif source == "positions":
             traj = self._input(ctx, self.only_selected)
-            x = unwrap(traj["Position"], traj["cells"], traj["pbc"], be)
+            x = unwrap(traj["Position"], traj["cells"], traj["pbc"], be, images=traj.get("Periodic Image"))
             v = finite_difference_velocities(x, dt, be)
         else:
             raise ValueError(f"velocities must be 'auto', 'property' or 'positions', not {self.velocities!r}")
@@ -806,7 +825,7 @@ class GenerateTrajectoryLines(_TrajectoryModifier):
         be = ctx.backend
         traj = self._input(ctx, self.only_selected)
         x = traj["Position"]
-        unwrapped = unwrap(x, traj["cells"], traj["pbc"], be)
+        unwrapped = unwrap(x, traj["cells"], traj["pbc"], be, images=traj.get("Periodic Image"))
         path, net, peak = path_statistics(unwrapped, be)
         shown = be.to_numpy(unwrapped) if self.unwrapped else x
         T, n = shown.shape[:2]

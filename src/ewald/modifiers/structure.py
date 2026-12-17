@@ -139,6 +139,10 @@ class CommonNeighborAnalysis(StructureIdentificationModifier):
     On the CPU the signatures are computed by the compiled kernel (a direct
     port of OVITO's code); with ``compute(device="cuda")`` the adaptive and
     fixed modes run as vectorized CuPy kernels instead.
+    Not a melting criterion: in a heating run the share of FCC (or BCC, HCP) atoms already falls
+    on thermal noise far below the melting point (a Cu EAM crystal from 800 K, melting near 1600 K); read
+    melting from the volume jump (the log's ``Volume`` against ``Temp``) or
+    :class:`~ewald.modifiers.LindemannIndex`.
     """
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
@@ -263,6 +267,10 @@ class PolyhedralTemplateMatching(StructureIdentificationModifier):
     'Orientation' (quaternion x, y, z, w), 'Elastic Deformation Gradient' (3x3),
     'Correspondences', and 'Ordering Type' (needs 'Particle Type'), plus
     attributes ``PolyhedralTemplateMatching.counts.<TYPE>`` and table 'ptm-rmsd'.
+    Not a melting criterion: in a heating run the share of FCC (or BCC, HCP) atoms already falls
+    on thermal noise far below the melting point (a Cu EAM crystal from 800 K, melting near 1600 K, with the default ``rmsd_cutoff``); read
+    melting from the volume jump (the log's ``Volume`` against ``Temp``) or
+    :class:`~ewald.modifiers.LindemannIndex`.
     """
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces

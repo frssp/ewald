@@ -1361,3 +1361,37 @@ def test_unknown_tool_says_where_a_python_function_goes():
     assert "did you mean 'python_api'" in ts.call("python_ap", {}).content
     assert unknown_tool_message("zzz", ["a", "b"]) == "unknown tool 'zzz'; available: a, b"
     assert "Python code you give the user" in unknown_tool_message("show", ["a"], cells=False)
+
+
+def test_a_korean_question_names_the_language_of_the_answer():
+    """Sonnet answered a Korean request full of English terms in English (cascade task, 2026-12-13):
+    the turn now ends by naming the language to answer in."""
+    from ewald.llm.notebook_prompt import language_note, question_language, with_language_note
+    from ewald.llm.selection import selection_prompt
+
+    cascade = ("Cu에서 1 keV PKA collision cascade 시뮬레이션이야 (variable timestep이라 dump에 time이 있어). "
+               "Wigner-Seitz analysis로 시간에 따른 vacancy와 interstitial 수(Frenkel pair 수)를 plot하고")
+    assert question_language(cascade) == "Korean" and question_language("MSD 그려줘") == "Korean"
+    assert question_language("このトラジェクトリのRDFを描いて") == "Japanese"
+    assert question_language("画出径向分布函数") == "Chinese"
+    assert question_language("Покажи RDF для этой траектории") == "Russian"
+    for english in ("What is the MSD of Li?", "plot g(r) for 김민수 sample", "Compute RDF in Å for ZrO₂",
+                    "Plot the RDF of /home/김철수/run/dump.lammps", "load `C:\\데이터\\run`"):
+        assert question_language(english) is None and language_note(english) == ""
+        assert with_language_note(english) == english
+    asked = with_language_note(cascade)
+    assert asked.startswith(cascade) and asked.endswith("as they are.)") and "in Korean" in asked
+    # the eval's English answer hint after the question outweighed it, and no note was sent
+    from ewald.llm.evals import ANSWER_HINT, _gui_question
+
+    assert question_language(cascade + ANSWER_HINT) is None
+    hinted = with_language_note(cascade + ANSWER_HINT, cascade)
+    assert ANSWER_HINT.strip() in hinted and hinted.endswith("as they are.)")
+
+    class _NoNotebook:
+        notebook = None
+
+    assert _gui_question(_NoNotebook(), hinted, "", cascade) == hinted
+    assert _gui_question(_NoNotebook(), "MSD 그려줘").endswith("as they are.)")
+    prompt = selection_prompt("이 원자들은 왜 움직였어?", {"selection": {"count": 2}, "frame": 0})
+    assert prompt.rstrip().endswith("as they are.)")

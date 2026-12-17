@@ -479,7 +479,9 @@ def _run(args):
                 return 1
             print(agent.ask_about_selection(question, indices, frame=args.frame))
         else:
-            print(agent.ask(question))
+            from .llm.notebook_prompt import with_language_note
+
+            print(agent.ask(with_language_note(question)))
         if args.script:
             with open(args.script, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(ts.to_script())

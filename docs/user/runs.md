@@ -29,11 +29,21 @@ the same list.
 | `temperature` | VASP `TEBEG`/`TEEND`; the LAMMPS thermostat's start and end |
 | `thermostat` | `nose-hoover`, `langevin`, `andersen`, `csvr`, `berendsen`, `rescale` or `gld`: VASP `MDALGO` (and `SMASS`, `ANDERSEN_PROB`); the LAMMPS thermostat fix |
 | `timestep` (fs) | VASP `POTIM`; LAMMPS `timestep` in its `units` style (default for the style when not set) |
-| `time_per_frame` (ps) | the steps between stored frames (XDATCAR: `NBLOCK`; dump: the frames' timesteps, else the `dump` interval) times the time step |
+| `time_per_frame` (ps) | the steps between stored frames (XDATCAR: `NBLOCK`; dump: the frames' timesteps, else the `dump` interval) times the time step; a LAMMPS dump's `ITEM: TIME` (`dump_modify time yes`) or the log's `Time` column wins over that |
+| `frame_times` (ps) | each frame's time, when the frames are not evenly spaced in time (see below) |
 
 `notes` lists every value that was assumed rather than read (a default `POTIM`, parameters taken
 from OUTCAR). LAMMPS `lj` units have no time in ps: `time_per_frame` stays `None` and
 `parameters["time_per_frame_tau"]` gives it in reduced units.
+
+A variable time step (LAMMPS `fix dt/reset`, as in a collision cascade) with a dump every N
+steps stores frames that are not evenly spaced in time. `run_info` then reads every frame's
+`ITEM: TIME` (or the log's `Time` at each frame's step) into `frame_times`, leaves
+`time_per_frame` at `None`, and `check_run` warns that lag analyses (MSD, VACF) count frames;
+plot per-frame numbers against `frame_times` (`show({"t (ps)": info.frame_times, ...})`).
+`dump_modify every/time` writes frames evenly spaced in time instead, and their mean spacing
+becomes `time_per_frame`. Without `ITEM: TIME` or a `Time` column such a run has no time per
+frame at all (steps times the `timestep` command would be wrong), and a note says so.
 
 `msd(pipe)` and `vacf(pipe)` use `time_per_frame` when you do not pass one, so the MSD is against
 time in ps and the diffusion coefficient in Å²/ps without looking up `POTIM`. The VACF does this
@@ -94,7 +104,9 @@ show(t, y="Temperature", mark={"equilibrated": c.equilibrated_from_time})
 
 `check_run(pipe)` gives `equilibrated_from_time`, `mean` and `std` as well. Energy drift is
 fitted over the equilibrated part, so a hot start is not counted as drift. `show(..., mark=)`
-draws dashed lines at x values (a number, a list or `{label: x}`).
+draws dashed lines at x values (a number, a list or `{label: x}`), and `show(..., x=)` puts
+another column on the x axis than the first: `show(load_table("log.lammps"), x="Temp",
+y="Volume")` shows where a heated crystal melts by its volume jump.
 
 ## What a step chose: `.choices`
 

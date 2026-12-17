@@ -426,15 +426,19 @@ def rdf(positions, cell: Cell, cutoff: float, bins: int | None = None, types=Non
 
 # --------------------------------------------------------------------------- MSD
 
-def unwrap(positions, cells=None, pbc=(True, True, True), backend=None):
+def unwrap(positions, cells=None, pbc=(True, True, True), backend=None, images=None):
     """Undo periodic wrapping of a trajectory ``(T, N, 3)``.
 
-    Frame-to-frame steps are taken under minimum image in each frame's own cell
-    (``cells`` is ``(3, 3)`` or ``(T, 3, 3)``), so particles must move less than
-    half a cell width between stored frames. Returns a backend array.
+    With ``images`` (``(T, N, 3)`` integer image counts, a LAMMPS dump's ``ix iy iz``) every
+    position is shifted by its frame's cell vectors times its counts: exact however far apart
+    the stored frames are (:func:`unwrap_images`). Without them, frame-to-frame steps are taken
+    under minimum image in each frame's own cell (``cells`` is ``(3, 3)`` or ``(T, 3, 3)``), so
+    particles must move less than half a cell width between stored frames. Returns a backend array.
     """
     be = get_backend(backend)
     xp = be.xp
+    if images is not None and cells is not None and np.any(pbc):
+        return xp.asarray(unwrap_images(positions, images, cells, pbc))
     x = xp.asarray(positions, dtype=xp.float64)
     if cells is None or not np.any(pbc) or len(x) < 2:
         return x
@@ -458,6 +462,22 @@ def unwrap(positions, cells=None, pbc=(True, True, True), backend=None):
     return out
 
 
+def unwrap_images(positions, images, cells, pbc=(True, True, True)) -> np.ndarray:
+    """Wrapped positions ``(T, N, 3)`` plus each frame's cell vectors times the image counts
+    ``images`` (``(T, N, 3)``, LAMMPS ``ix iy iz``) along the periodic axes, as LAMMPS itself
+    unwraps (``xu = x + ix * lx + ...``): exact for any distance between stored frames,
+    which minimum-image unwrapping is not (an atom that moved more than half a cell between two
+    stored frames of a sparse dump is put back at the wrong image). numpy, in float64."""
+    x = np.asarray(positions, dtype=np.float64)
+    if not np.any(images):   # unwrapped already (counts reset to 0 by UnwrapTrajectories)
+        return x
+    img = np.asarray(images).astype(np.float64) * np.asarray(pbc, dtype=np.float64)
+    cells = np.asarray(cells, dtype=float)
+    if cells.ndim == 2:
+        return x + img @ cells
+    return x + np.einsum("tni,tij->tnj", img, cells)
+
+
 def wrapped_jumps(positions, cells=None, pbc=(True, True, True), chunk: int = 64) -> int:
     """How many frame-to-frame steps of a ``(T, N, 3)`` trajectory cross more than half the
     cell along a periodic axis: steps of wrapped coordinates (an atom leaving one side comes back
@@ -479,12 +499,16 @@ def wrapped_jumps(positions, cells=None, pbc=(True, True, True), chunk: int = 64
     return count
 
 
-def unwrap_unless(positions, cells, pbc, unwrapped: bool, backend=None, who: str = "this step"):
+def unwrap_unless(positions, cells, pbc, unwrapped: bool, backend=None, who: str = "this step", images=None):
     """:func:`unwrap` the trajectory, or with ``unwrapped`` take the positions as they are,
     unless they jump across the cell between frames (:func:`wrapped_jumps`): then they are
     wrapped coordinates after all (a LAMMPS dump's ``x y z`` with image flags ``ix iy iz``, not
     ``xu yu zu``), which as given would make every boundary crossing a jump of a cell length and
-    the MSD and D far too large. Those are unwrapped anyway, with a warning that says so."""
+    the MSD and D far too large. Those are unwrapped anyway, with a warning that says so.
+    With ``images`` (the dump's ``ix iy iz`` of wrapped ``x y z``; the reader leaves them out
+    of unwrapped ``xu yu zu``) the positions are unwrapped with them, exactly, either way."""
+    if images is not None:
+        return unwrap(positions, cells, pbc, backend, images=images)
     if not unwrapped:
         return unwrap(positions, cells, pbc, backend)
     jumps = wrapped_jumps(positions, cells, pbc)
@@ -808,8 +832,11 @@ def collect_trajectory(frames, properties=("Position",), particle_ids=None, indi
     by index. ``particle_ids`` (or ``indices`` without identifiers) restricts the output to
     those particles. Returns a dict with the stacked properties plus ``types`` (N,),
     ``Particle Identifier`` (N,) or None, ``Index`` (N,: indices in the first frame), ``cells`` (T, 3, 3), ``pbc`` and ``Timestep`` (T,).
+    When positions are stacked and the frames carry image counts ('Periodic Image', a LAMMPS
+    dump's ``ix iy iz``), those come along as ``Periodic Image`` (T, N, 3) for :func:`unwrap`.
     """
     out = {name: [] for name in properties}
+    images = None   # [] once the first frame has 'Periodic Image' and positions are stacked
     cells, steps = [], []
     first = None
     for k, data in enumerate(frames):
@@ -837,15 +864,26 @@ def collect_trajectory(frames, properties=("Position",), particle_ids=None, indi
             first, n0, index = data, data.count, take
             types = np.asarray(data.types)[take]
             ident = np.asarray(data["Particle Identifier"])[take] if "Particle Identifier" in data else None
+            if "Position" in properties and "Periodic Image" in data and "Periodic Image" not in properties:
+                images = []
         for name in properties:
             if name not in data:
                 raise KeyError(f"frame {k} has no property {name!r}")
             out[name].append(np.asarray(data[name])[take])
+        if images is not None:
+            if "Periodic Image" in data:
+                images.append(np.asarray(data["Periodic Image"])[take].astype(np.int32))
+            else:
+                images = None   # a frame without counts: unwrap by minimum image instead
         cells.append(data.cell.matrix)
         steps.append(data.attributes.get("Timestep", k))
     if first is None:
         raise ValueError("no frames to analyze")
     result = {name: np.stack(v) for name, v in out.items()}
+    if images is not None:
+        stacked = np.stack(images)
+        result["Periodic Image"] = stacked if stacked.any() else \
+            np.broadcast_to(np.zeros((1, 1, 3), np.int8), stacked.shape)   # unwrapped already: no memory
     result.update({"types": types, "Particle Identifier": ident, "Index": index, "cells": np.stack(cells),
                    "pbc": first.cell.pbc.copy(), "Timestep": np.asarray(steps)})
     return result
@@ -897,8 +935,8 @@ def trajectory_msd(pipeline, start: int = 0, stop: int | None = None, step: int 
     be = get_backend(device or pipeline.device)
     traj = collect_trajectory(pipeline.source_frame(k) for k in _frame_range(pipeline, start, stop, step))
     x = traj["Position"]
-    if not unwrapped:
-        x = unwrap(x, traj["cells"], traj["pbc"], be)
+    x = unwrap_unless(x, traj["cells"], traj["pbc"], unwrapped, be, "trajectory_msd",
+                      images=traj.get("Periodic Image"))
     table = {"lag": np.arange(len(traj["cells"])) * step, "MSD": msd_fft(x, be)}
     if by_type:
         _per_type(msd_fft, x, traj["types"], be, "MSD", table)
@@ -955,7 +993,7 @@ def vacf_table(frames, dt: float, velocities: str, backend, by_type: bool = True
         v = traj["Velocity"]
     elif velocities == "positions":
         traj = collect_trajectory(frames)
-        x = unwrap(traj["Position"], traj["cells"], traj["pbc"], be)
+        x = unwrap(traj["Position"], traj["cells"], traj["pbc"], be, images=traj.get("Periodic Image"))
         v = finite_difference_velocities(x, dt, be)
     else:
         raise ValueError(f"velocities must be 'auto', 'property' or 'positions', not {velocities!r}")

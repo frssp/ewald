@@ -10,6 +10,16 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `show(..., x="Temp")` and `figure(..., x=)` put another column than the first on the x axis
+  (D139); `show(table, x="t")` was a TypeError. `show(load_table("log.lammps"), x="Temp",
+  y="Volume")` shows a heated crystal's melting by its volume jump.
+- `RunInfo.frame_times` (D139): each frame's time (ps) when a LAMMPS run with a variable time
+  step (`fix dt/reset`) stores frames unevenly spaced in time, from the dump's `ITEM: TIME` of
+  every frame or the log's `Time` column; `check_run` warns that lag analyses then count
+  frames. `FileSource.frame_times()` and `.frame_timesteps()` read them without reading atoms.
+- Ask AI names the language of a non-Latin question (Korean, Japanese, Chinese, ...) at the end
+  of the turn, so the answer follows it (`ewald.llm.notebook_prompt.question_language`, D139).
+
 - `load()` knows runs (D137): `load("simagent:1234")` on a run a workflow source describes keeps
   the run in the new `Pipeline.workflow`, and `load(path, step="slab_100")` loads a step by name.
 - A pip install registers `ewald://` links by itself when the GUI starts (D137), for the user and
@@ -295,6 +305,21 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- MSD and the other trajectory steps (VACF from positions, NonGaussianParameter, Van Hove,
+  SelfIntermediateScattering, IonicConductivity, trajectory lines, ...) unwrap with a LAMMPS
+  dump's image flags `ix iy iz` when the dump has them, exactly however far apart the stored
+  frames are, and take `xu yu zu` as they are (D139); minimum image between frames stays the
+  fallback. The batch position reader (`read_positions`) reads the flags in the same pass.
+  `ewald.kernels.unwrap(..., images=)` and `unwrap_images` do it for arrays.
+- A LAMMPS dump of `xu yu zu` gives frames a 'Periodic Image' of zeros (they are unwrapped), and
+  `ix iy iz` next to them no longer shift them a second time in `UnwrapTrajectories`.
+- `run_info` of a LAMMPS dump with `ITEM: TIME` takes the mean time between all frames, not the
+  first two, and with `fix dt/reset` and no time in the files gives no `time_per_frame` instead
+  of steps times the initial time step (D139).
+- The melting recipe and the PTM/CNA docs say not to read melting from FCC fractions (they fall
+  on thermal noise from 800 K in a superheated Cu crystal) and point to the volume jump or
+  `LindemannIndex` (D139).
+
 - Averaging g(r) over a trajectory is 5 to 25 times faster (D134): `TimeAveraging("table:coordination-rdf")`
   under `CoordinationAnalysis` reads the file's positions in large pieces and counts the pairs
   of every frame in one compiled loop on every core, with no pair list (`ewald.kernels.rdf_frames`),
@@ -516,6 +541,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   re-exports `ewald.optimade`. (D78, #100)
 
 ### Fixed
+
+- `WrapAtoms` keeps a 'Periodic Image' particle property consistent with the positions it moves.
+- `check_run` of a `fix dt/reset` run gave the equilibration time as steps times the initial time
+  step; it reads the log's `Time` column now (a 1 keV cascade: 1.23 ps, not 2.2 ps).
 
 - An `ewald://` link or Open location naming a whole run (`simagent:<WorkGraph>`) opens it as the
   Workflows side bar does, a notebook with every step, instead of the one result the reader

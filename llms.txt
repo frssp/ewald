@@ -158,9 +158,9 @@ check_run, run_info, arrhenius, bond_angles, cna, ptm, voronoi, clusters, sensit
   (body sees `frame`, `data`) or `[all frames]` (`frames`, `data`), or a function under
   `@pipe.add` and `@each_frame` / `@all_frames` (also runs as a plain script).
 - view cell: exactly one `view(pipe, ...)` call (the 3D view, see below) or one `show(...)` call (a plot).
-- `show(pipe, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None)` plots any
+- `show(pipe, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None, x=None)` plots any
   `data.tables` key (`"coordination-rdf"`, `"structure-factor"`, `"diffraction"`, `"msd"`, `"DOS"`, `"Bands"`, `"Steps"`
-  (thermo), ...; `y=` one column) or a histogram of a particle property (`histogram="Coordination"`). In the GUI it is a
+  (thermo), ...; `y=` one column, `x=` another column on the x axis than the first) or a histogram of a particle property (`histogram="Coordination"`). In the GUI it is a
   live plot linked to the 3D view; `panel=True`/`False` puts it in the Plots panel or under the cell. `xlim`/`ylim` set
   the range (`xlim=(-3, 3)` for a DOS window); `save="rdf.pdf"` writes it. `show(pipe)` with no table or histogram is a
   picture of the structure, not a plot. `ewald.views.figure(...)` returns the matplotlib Figure instead.
@@ -292,7 +292,9 @@ The AI's `set_view` / `get_view` tools take the same settings.
   run, no hand-written Fourier transform. `LindemannIndex(window=frames per block, time_per_frame=...)` gives
   `tables['lindemann']` (`Time`, `Lindemann Index`, and the block's mean `Temp` when a log is loaded) and the per-atom
   'Lindemann Index': in a heating run melting is where it jumps past ~0.1; PTM/CNA FCC fractions already fall from
-  thermal noise well below the melting point, so read melting from the volume jump or the Lindemann index.
+  thermal noise well below the melting point (Cu EAM: from 800 K, melting near 1600 K), so never read melting
+  from them: use the volume jump (`t = load_table("log.lammps")`; `show(t, x="Temp", y="Volume")`) or the
+  Lindemann index.
 - Volumetric files (`CHGCAR`, `CHG`, `PARCHG`, `AECCAR*`, `LOCPOT`, `ELFCAR`, `*.cube`): `import_file` gives the atoms
   plus `data.grids[name]` (a `VoxelGrid`: `.shape`, `.domain` (a Cell), `grid["Charge Density"]` (e/A^3, already divided
   by the cell volume), `"Magnetization"`, `"Spin Up"`/`"Spin Down"`, `"Potential"`, `"ELF"`, cube `"Value"`,
@@ -460,9 +462,9 @@ show({"x (A)": (xe[1:] + xe[:-1]) / 2, "y (A)": (ye[1:] + ye[:-1]) / 2, "atoms":
 
 `from ewald.views import show, snapshot, figure`:
 
-- `show(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None, frame: int | list = 0, bins: int = 50, xlim: tuple | None = None, ylim: tuple | None = None, layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None, mark=None)`: Show `source` (a Pipeline or a DataCollection) at `frame`.
+- `show(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None, frame: int | list = 0, bins: int = 50, xlim: tuple | None = None, ylim: tuple | None = None, layout: str | None = None, panel: bool | None = None, save=None, title: str | None = None, mark=None, x: str | None = None)`: Show `source` (a Pipeline or a DataCollection) at `frame`.
 - `snapshot(source, frame: int | None = None, tab: str | None = None, **kwargs) -> Snapshot`: A picture of `source` (a Pipeline or DataCollection) at `frame` (default: the view's) drawn with the pipeline's `view` settings (or those of its view tab `tab`); `camera=`, `size=` and the other keywords of `render` override them.
-- `figure(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None, frame: int | list = 0, bins: int = 50, size: str | tuple | None = None, title: bool | str = False, xlim: tuple | None = None, ylim: tuple | None = None, layout: str | None = None)`: The matplotlib Figure of a view (what `show` draws), without pyplot, in the publication style of `plotstyle` (`size`: a column width name or inches; `xlim`/`ylim`: the range shown, e.g.
+- `figure(source, table: str | None = None, y: str | list | None = None, histogram: str | None = None, frame: int | list = 0, bins: int = 50, size: str | tuple | None = None, title: bool | str = False, xlim: tuple | None = None, ylim: tuple | None = None, layout: str | None = None, x: str | None = None)`: The matplotlib Figure of a view (what `show` draws), without pyplot, in the publication style of `plotstyle` (`size`: a column width name or inches; `xlim`/`ylim`: the range shown, e.g.
 
 `from ewald.movie import render_animation`:
 

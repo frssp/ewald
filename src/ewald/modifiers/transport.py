@@ -122,7 +122,8 @@ class IonicConductivity(_TrajectoryModifier):
         traj = self._input(ctx, False, tuple(props))
         q = self._charges(first, traj)
         x = traj["Position"]
-        x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
+        x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
+                          images=traj.get("Periodic Image"))
         x = xp.asarray(x)
         if self.subtract_drift:
             w = xp.asarray(_masses(traj["types"]))
@@ -218,7 +219,8 @@ class VanHoveCorrelation(_TrajectoryModifier):
         dt, _ = self._dt()
         table = {}
         if self.part in ("self", "both"):
-            u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
+            u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
+                          images=traj.get("Periodic Image"))
             r, p = van_hove_self(u, lags, self.r_max, self.bins, self.max_origins, be)
             table["r"] = r
             with np.errstate(divide="ignore", invalid="ignore"):
@@ -286,7 +288,8 @@ class SelfIntermediateScattering(_TrajectoryModifier):
             qs = [2 * np.pi / (volume / max(x.shape[1], 1)) ** (1 / 3)]
         else:
             qs = [float(v) for v in np.atleast_1d(self.q)]
-        u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
+        u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
+                          images=traj.get("Periodic Image"))
         fs = self_intermediate_scattering(u, qs, self.directions, be)
         dt, _ = self._dt()
         t = np.arange(x.shape[0]) * dt
@@ -335,7 +338,8 @@ class NonGaussianParameter(_TrajectoryModifier):
         be = ctx.backend
         traj = self._input(ctx, self.only_selected)
         x = traj["Position"]
-        u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__)
+        u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
+                          images=traj.get("Periodic Image"))
         r2, r4 = displacement_moments(u, self.max_origins, be)
         a2 = non_gaussian_parameter(r2, r4)
         dt, _ = self._dt()
@@ -440,7 +444,8 @@ class LindemannIndex(_TrajectoryModifier):
         be = ctx.backend
         traj = self._input(ctx, self.only_selected)
         x = traj["Position"]
-        u = unwrap_unless(x, traj["cells"], traj["pbc"], False, be, type(self).__name__)
+        u = unwrap_unless(x, traj["cells"], traj["pbc"], False, be, type(self).__name__,
+                          images=traj.get("Periodic Image"))
         u = np.asarray(be.to_numpy(u))
         cutoff = float(self.cutoff)
         if cutoff <= 0:

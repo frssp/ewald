@@ -34,7 +34,7 @@ from . import header, workers
 from .theme import TOKENS
 from ..llm.notebook_prompt import (CODE_CELLS_NOTE, NOTEBOOK_NOTE, RUN_CELLS_NOTE, code_blocks,  # noqa: F401
                                     errors_part, notebook_part, notebook_system, related_part,
-                                    view_part)
+                                    view_part, with_language_note)
 
 _SETUP_HINT = "Choose the AI provider and enter its API key under Edit › Preferences › AI."
 
@@ -1155,7 +1155,7 @@ class AskPanel(QtWidgets.QWidget):
             related = related_part(question)
             if related:
                 parts.append(related)
-        return "\n\n".join(parts + [question])
+        return "\n\n".join(parts + [with_language_note(question)])
 
     def _access(self, key):
         access = self.notebook_access

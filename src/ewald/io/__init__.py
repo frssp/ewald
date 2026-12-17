@@ -186,6 +186,33 @@ class FileSource:
     def num_frames(self) -> int:
         return len(self._index)
 
+    def frame_timesteps(self) -> np.ndarray | None:
+        """The MD step of every frame from readers that know it without reading the atoms
+        (``timestep(i)``, a LAMMPS dump's ``ITEM: TIMESTEP``); None when one cannot."""
+        out = []
+        for reader, i in self._index:
+            read = getattr(reader, "timestep", None)
+            step = read(i) if read is not None else None
+            if step is None:
+                return None
+            out.append(step)
+        return np.asarray(out, dtype=np.int64)
+
+    def frame_times(self) -> np.ndarray | None:
+        """The time of every frame as the files record it (a LAMMPS dump's ``ITEM: TIME``, in
+        the run's time unit), from readers that have ``frame_times``; None when one cannot."""
+        times = {}
+        out = []
+        for reader, i in self._index:
+            if id(reader) not in times:
+                read = getattr(reader, "frame_times", None)
+                times[id(reader)] = read() if read is not None else None
+            t = times[id(reader)]
+            if t is None:
+                return None
+            out.append(t[i])
+        return np.asarray(out, dtype=float)
+
     def content_key(self) -> tuple | None:
         """What the frames come from, as contents (:mod:`ewald.result_store`): every file read
         (frames and steps tables) with its size and modification time, the format, ``join`` and
@@ -313,7 +340,8 @@ class FileSource:
             parts.append(part)
         if len({p["Position"].shape[1] for p in parts}) != 1:
             return None
-        return {key: np.concatenate([p[key] for p in parts]) for key in parts[0]}
+        keys = set(parts[0]).intersection(*parts)   # image flags only when every file has them
+        return {key: np.concatenate([p[key] for p in parts]) for key in parts[0] if key in keys}
 
 
 class StaticSource:

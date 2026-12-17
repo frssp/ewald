@@ -164,7 +164,7 @@ ewald.ptm(pipe, frame=0, **kwargs)
 ewald.rdf(pipe, cutoff=6.0, bins=200, partial=False, frame=0)
 ewald.run_info(source, refresh=False)
 ewald.sensitivity(pipe, step, parameter, values, attributes=None, frame=0)
-ewald.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None)
+ewald.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None, x=None)
 ewald.sq(pipe, q_max=10.0, bins=200, frame=0, **kwargs)
 ewald.vacf(pipe, frame=0, time_per_frame=None, **kwargs)
 ewald.verbs.Table(name, columns, pipe=None, frame=0, labels=None, attributes=None, units=None, path=None)
@@ -178,12 +178,12 @@ ewald.verbs.Table.labels
 ewald.verbs.Table.name
 ewald.verbs.Table.path
 ewald.verbs.Table.pipe
-ewald.verbs.Table.plot(y=None)
+ewald.verbs.Table.plot(y=None, x=None)
 ewald.verbs.Table.units
 ewald.verbs.Table.x
 ewald.view(pipe, tab=None, **settings)
-ewald.views.figure(source, table=None, y=None, histogram=None, frame=0, bins=50, size=None, title=False, xlim=None, ylim=None, layout=None)
-ewald.views.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None)
+ewald.views.figure(source, table=None, y=None, histogram=None, frame=0, bins=50, size=None, title=False, xlim=None, ylim=None, layout=None, x=None)
+ewald.views.show(source, table=None, y=None, histogram=None, frame=0, bins=50, xlim=None, ylim=None, layout=None, panel=None, save=None, title=None, mark=None, x=None)
 ewald.views.snapshot(source, frame=None, tab=None, **kwargs)
 ewald.voronoi(pipe, frame=0, **kwargs)
 ewald.workflow_table(*workflows, labels=None, columns=None, align='name')
@@ -322,7 +322,7 @@ ewald.plugin_api.PLUGIN_API = 1
 ewald.plugin_api.Pipeline = ewald.Pipeline
 ewald.plugin_api.PlotTarget(table='', values=None, columns=<factory>, xlim=None, ylim=None, data=None)
 ewald.plugin_api.Rect(x0, y0, x1, y1, fill=None, outline=None, width=1.0, radius=0.0)
-ewald.plugin_api.RunInfo(code=None, kind=None, ensemble=None, timestep=None, time_per_frame=None, temperature=None, pressure=None, steps=None, units=None, kpoints=None, parameters=<factory>, files=<factory>, notes=<factory>, thermostat=None)
+ewald.plugin_api.RunInfo(code=None, kind=None, ensemble=None, timestep=None, time_per_frame=None, temperature=None, pressure=None, steps=None, units=None, kpoints=None, parameters=<factory>, files=<factory>, notes=<factory>, thermostat=None, frame_times=None)
 ewald.plugin_api.RunInfo.summary()
 ewald.plugin_api.RunInfo.to_dict()
 ewald.plugin_api.SUPPORTED = frozenset({1})

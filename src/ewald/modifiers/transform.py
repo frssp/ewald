@@ -37,8 +37,13 @@ class WrapAtoms(Modifier):
     def modify(self, data, ctx):
         old = data.positions
         data.positions = data.cell.wrap(old)
-        if data.bonds is not None and data.bonds.count and data.cell.is_valid:
-            shift = np.rint(data.cell.to_fractional(data.positions) - data.cell.to_fractional(old)).astype(np.int32)
+        if not data.cell.is_valid:
+            return
+        shift = np.rint(data.cell.to_fractional(data.positions) - data.cell.to_fractional(old)).astype(np.int32)
+        if "Periodic Image" in data.particles and shift.any():
+            # the image counts (LAMMPS ix iy iz) keep naming the unwrapped position
+            data.particles["Periodic Image"] = np.asarray(data["Periodic Image"]) - shift
+        if data.bonds is not None and data.bonds.count:
             i, j = data.bonds.topology.T
             data.bonds = data.bonds.copy()
             data.bonds.properties["Periodic Image"] = data.bonds.pbc_images - shift[j] + shift[i]

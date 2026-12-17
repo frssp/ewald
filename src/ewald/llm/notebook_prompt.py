@@ -96,6 +96,66 @@ def analysis_cells(nb) -> int:
     return sum(1 for c in nb.cells if c.kind == "markdown" and c.source.lstrip().startswith(ANALYSIS_MARKS))
 
 
+#: Scripts that name the language of a question, as (name, first, last code point). Latin script is
+#: left out: models answer English, German or French questions in kind, and a Latin question
+#: cannot be told from the English of the field it borrows.
+_SCRIPTS = (("Korean", 0xAC00, 0xD7A3), ("Korean", 0x1100, 0x11FF), ("Korean", 0x3130, 0x318F),
+            ("Japanese", 0x3040, 0x30FF), ("Chinese", 0x4E00, 0x9FFF), ("Russian", 0x0400, 0x04FF),
+            ("Greek", 0x0370, 0x03FF), ("Arabic", 0x0600, 0x06FF), ("Hebrew", 0x0590, 0x05FF),
+            ("Thai", 0x0E00, 0x0E7F), ("Hindi", 0x0900, 0x097F))
+
+
+def question_language(question: str) -> str | None:
+    """The language a question is written in, when its script says so: Korean for Hangul (also
+    with English terms of the field in between, as researchers write), Japanese for kana (with
+    or without kanji), Chinese for Han characters alone, Russian, Greek, ...; None for Latin
+    script, or when the other script is only a word or two (a name, a unit). Code blocks, paths
+    and inline code are left out."""
+    text = re.sub(r"```.*?```|`[^`]*`|\S*[/\\]\S*", " ", question, flags=re.S)
+    counts: dict[str, int] = {}
+    latin = 0
+    for ch in text:
+        if not ch.isalpha():
+            continue
+        code = ord(ch)
+        if code < 0x0250:
+            latin += 1
+            continue
+        for name, first, last in _SCRIPTS:
+            if first <= code <= last:
+                counts[name] = counts.get(name, 0) + 1
+                break
+    if counts.get("Japanese"):   # kana: Japanese, its kanji counted with it
+        counts["Japanese"] += counts.pop("Chinese", 0)
+    if not counts:
+        return None
+    name, n = max(counts.items(), key=lambda kv: kv[1])
+    # Hangul, kana and Han carry a syllable or word per character: a few of them are a sentence
+    enough = 2 if name in ("Korean", "Japanese", "Chinese") else 8
+    return name if n >= enough and n >= 0.25 * latin else None
+
+
+def language_note(question: str) -> str:
+    """A line put after the user's question that names the language to answer in (''
+    for Latin script, :func:`question_language`). The system prompt already says to answer in
+    the user's language, but a question full of English terms (Wigner-Seitz, Frenkel pair),
+    sent after the notebook's code and followed by tens of English tool results, still got
+    English answers (Sonnet, 2026-12-13); naming the language at the end of the turn keeps it."""
+    name = question_language(question)
+    if name is None:
+        return ""
+    return (f"(The question above is in {name}: write your answer in {name}, as the user does, keeping "
+            "the field's English terms, names and code as they are.)")
+
+
+def with_language_note(question: str, words: str | None = None) -> str:
+    """``question`` followed by the :func:`language_note` of the user's ``words`` (default the
+    question itself; give them when the question carries text of ewald's own, such as the AI
+    eval's English answer hint, which would outweigh a short question)."""
+    note = language_note(question if words is None else words)
+    return f"{question}\n\n{note}" if note else question
+
+
 def notebook_part(code: str) -> str:
     """The notebook as a question carries it (:func:`ewald.llm.notebook_tools.notebook_context`: its
     code with cell numbers and outputs), cut after :data:`MAX_NOTEBOOK` characters."""
