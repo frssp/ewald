@@ -1835,6 +1835,23 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   card since measuring it costs tokens). They stay in docs/todo.md.
 - **Landed:** public PR #220.
 
+### D139. The LAMMPS follow-ups: image flags, per-frame times, show(x=), melting, answer language (2026-12-17)
+
+- **Decision:** shown the open items of docs/todo.md, the owner picked the LAMMPS bundle ("Lammps
+  묶음"): the five items left from repeating paper analyses on LAMMPS runs (D131). Trajectory
+  steps unwrap with a dump's `ix iy iz` (exact for sparse dumps) and keep minimum image as the
+  fallback; `run_info` reads every frame's time of a variable-time-step run; `show()` takes
+  `x=`; the melting recipe points to the volume jump or `LindemannIndex`; and Ask AI answers in
+  the language of the question.
+- **How:** frames unevenly spaced in time get `RunInfo.frame_times` and no `time_per_frame`,
+  so lag analyses count frames rather than use a wrong time. The answer language turned out to
+  be an eval artifact (the eval's English answer hint came after the Korean request); a
+  question in a non-Latin script now ends with a line naming its language, in the GUI too.
+- **Considered:** taking the mean time between frames as `time_per_frame` of a variable-step run
+  (wrong for every lag); resampling MSD onto even times (left open in docs/todo.md); warning when
+  minimum image meets a sparse dump without flags (left open).
+- **Landed:** public PR #221.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
