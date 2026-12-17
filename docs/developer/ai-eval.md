@@ -6,6 +6,26 @@ the saved runs are in `benchmarks/ai_eval/` (answers, the notebooks the models l
 tokens and cost per task), so a later prompt or tool change can be compared with
 `ewald eval --compare benchmarks/ai_eval/2026-10-24-opus.json new.json`.
 
+## 2026-12-17: answers in the language of the question (D139)
+
+Sonnet answered the Korean cascade request of the paper probes in English (2026-12-13). The
+eval appends its English `ANSWER:` hint to every task's question, so the last words of the
+turn were English, and a Korean request full of English terms (PKA, Wigner-Seitz, Frenkel
+pair) followed by tens of English tool results came back in English, although the system
+prompt says to answer in the user's language. The GUI sends no such hint. A question in a
+non-Latin script now ends with a line naming the language
+(`ewald.llm.notebook_prompt.language_note`; the eval takes it from the task's own words, after
+the hint), in the GUI chat, the eval, `ewald ask` and Ask about selection alike.
+
+| Sonnet 5.5, paper probes on fresh LAMMPS runs | Korean answers | cost |
+|---|---|---|
+| before: p-cascade x3, p-cu-melt x1 | 1 / 4 | $0.51 |
+| after: the same | 4 / 4 | $0.35 |
+
+Every run passed its checks both times. The cascade runs after D139 took the frame times from
+`run_info(pipe).frame_times` instead of reading every frame, and the melting run read melting
+from the volume jump and the Lindemann index and set the PTM FCC fraction aside.
+
 ## 2026-12-13: frame helpers in the search, hints on rewritten code (D133)
 
 Claude Sonnet 5.5 (effort high, first-party API, `--context gui`, cells run) on main (d8c979d)
