@@ -47,6 +47,22 @@ from .pipeline_panel import FlowLayout, _discover, fill_modifier_menu
 from .theme import TOKENS
 
 
+def carry_outputs(old, new):
+    """Give the cells ``new`` (just made from ``old``'s text in another notebook) the outputs of
+    ``old``, as moving a cell in Jupyter does: plain code cells that did not run here keep their
+    outputs, count and output folding, marked stale (they ran in the other notebook's namespace).
+    Step and view cells ran again here and show their own."""
+    from ..notebook import CellState
+
+    for a, b in zip(old, new):
+        if b.kind != "code" or a.kind != "code" or b.is_step or b.is_view or b.outputs or not a.outputs:
+            continue
+        b.outputs = list(a.outputs)
+        b.count = a.count
+        b.scrolled, b.outputs_hidden = a.scrolled, a.outputs_hidden
+        b.state = CellState.STALE
+
+
 class NotebookView(QtWidgets.QWidget):
     """The cells of one notebook, a toolbar and the add-cell bar."""
 
@@ -510,6 +526,42 @@ class NotebookView(QtWidgets.QWidget):
         w.flash()
         return True
 
+    def find_entries(self) -> list:
+        """Every non-empty line of every cell as a palette entry (Edit › Find in notebook): the
+        line, "Cell <n>" and its title, and what jumps there (:meth:`reveal_line`)."""
+        out = []
+        for n, cell in enumerate(self.notebook.cells, 1):
+            where = f"Cell {n}" + (f" · {cell.title}" if cell.title else "") + ("" if cell.kind == "code" else " (text)")
+            for k, line in enumerate(cell.source.splitlines()):
+                text = line.strip()
+                if text:
+                    out.append((text[:160], where, lambda c=cell, k=k: self.reveal_line(c, k)))
+        return out
+
+    def find_in_notebook(self):
+        """Edit › Find in notebook (Ctrl+F): the cells' lines in a list to search, opened below
+        the notebook bar; the one picked is shown with its line selected."""
+        pal = CommandPalette(self.find_entries(), self, placeholder="Find in notebook…", remember=False)
+        pal.place_under(self.toolbar, width=560)
+        pal.edit.setFocus()
+        pal.exec()
+
+    def reveal_line(self, cell, line: int) -> bool:
+        """Show ``cell`` (:meth:`reveal`) with line ``line`` of its code selected in the editor."""
+        if not self.reveal(cell):
+            return False
+        w = self.widget_for(cell)
+        editor = getattr(w, "editor", None)
+        if editor is None or not hasattr(editor, "document"):
+            return True
+        block = editor.document().findBlockByNumber(line)
+        if block.isValid():
+            cursor = QtGui.QTextCursor(block)
+            cursor.movePosition(QtGui.QTextCursor.EndOfBlock, QtGui.QTextCursor.KeepAnchor)
+            editor.setTextCursor(cursor)
+            editor.setFocus()
+        return True
+
     def _focus_cell(self, cell):
         """Give ``cell`` the keyboard in command mode and scroll to it."""
         w = self.widget_for(cell)
@@ -751,15 +803,18 @@ class NotebookView(QtWidgets.QWidget):
         if cut:
             self.delete_cells(cells)
 
-    def _splice(self, snap: tuple, label: str, first: int, count: int):
+    def _splice(self, snap: tuple, label: str, first: int, count: int, carry=None):
         """Make the notebook ``snap`` (step and view cells that are new run, like undo), then
-        select its cells ``first .. first + count - 1``."""
+        select its cells ``first .. first + count - 1``. ``carry``: the cells these came from
+        (another notebook's), whose outputs plain code cells keep (:func:`carry_outputs`)."""
         if self.running:
             return
         nb = self.notebook
         with self.session.edit(label, recompute=True):
             self._busy(lambda: nb.restore(snap))
             cells = nb.cells[first:first + count]
+            if carry:
+                carry_outputs(carry, cells)
             if cells:
                 self.current, self.anchor = cells[-1], cells[0]
         if cells:
@@ -1229,7 +1284,7 @@ class NotebookPanel(QtWidgets.QWidget):
         here = target.notebook.snapshot()
         k = len(here) if before is None else max(0, min(int(before), len(here)))
         label = f"Move cell{'s' if len(cells) > 1 else ''} from {nb.name}"
-        target._splice(here[:k] + entries + here[k:], label, k, len(entries))
+        target._splice(here[:k] + entries + here[k:], label, k, len(entries), carry=cells)
         source.delete_cells(cells)
         return True
 

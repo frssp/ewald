@@ -634,6 +634,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
 - Delete cells
 - Undo cell deletion
 - Merge cells
+- Find in notebook… (`Ctrl+F`)
 - Preferences… (`Ctrl+,`)
 
 **View**

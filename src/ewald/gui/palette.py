@@ -1,6 +1,8 @@
 """Command palette (Ctrl+K): fuzzy search over menu actions and modifiers."""
 from __future__ import annotations
 
+import json
+
 import re
 import sys
 
@@ -69,7 +71,23 @@ def match_positions(query: str, text: str) -> list[int]:
 
 STEP_PATHS = ("Insert › Step", "Insert › Quick analysis")   # what the palette lists under "Steps"
 ROW_HEIGHT = 30
-LABEL, WHERE, KEYS, HEADER = (QtCore.Qt.UserRole + k for k in range(1, 5))
+LABEL, WHERE, KEYS, HEADER, UNAVAILABLE = (QtCore.Qt.UserRole + k for k in range(1, 6))
+
+
+class Unavailable:
+    """The callable of a palette entry for a greyed-out step (:func:`menu_entries`): it is listed,
+    greyed, with ``reason`` (why it cannot work on the current frame), and does nothing."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+
+    def __call__(self):
+        return None
+
+
+def _unavailable(entry) -> str | None:
+    fn = entry[2]
+    return fn.reason if isinstance(fn, Unavailable) else None
 
 
 def split_where(where: str) -> tuple[str, str]:
@@ -110,7 +128,7 @@ class PaletteDelegate(QtWidgets.QStyledItemDelegate):
                        index.data(QtCore.Qt.DisplayRole).upper())
             p.restore()
             return
-        if option.state & QtWidgets.QStyle.State_Selected:
+        if option.state & QtWidgets.QStyle.State_Selected and not index.data(UNAVAILABLE):
             p.setPen(QtCore.Qt.NoPen)
             p.setBrush(QtGui.QColor(TOKENS["accent_soft"]))
             p.drawRoundedRect(QtCore.QRectF(r).adjusted(2, 1, -2, -1), 5, 5)
@@ -148,6 +166,8 @@ class PaletteDelegate(QtWidgets.QStyledItemDelegate):
                        QtCore.Qt.AlignVCenter, text)
         x, limit = r.left() + 10, r.left() + 10 + label_w
         text_color, accent = QtGui.QColor(TOKENS["text"]), QtGui.QColor(TOKENS["accent"])
+        if index.data(UNAVAILABLE):   # a step that cannot work on this frame: greyed, the reason as tooltip
+            text_color = accent = QtGui.QColor(TOKENS["muted"])
         fits = sum(widths) <= label_w
         ell = fm.horizontalAdvance("…")
         for i, ch in enumerate(label):
@@ -164,18 +184,56 @@ class PaletteDelegate(QtWidgets.QStyledItemDelegate):
         p.restore()
 
 
-RECENT: list[str] = []   # labels run from the palette, newest first (kept for the session)
+RECENT: list[str] = []   # labels run from the palette, newest first (kept in recent_commands.json)
 MAX_RECENT = 8
+_RECENT_LOADED = False
+
+
+def recent_commands_path():
+    from .. import settings
+
+    return settings.config_dir() / "recent_commands.json"
+
+
+def load_recent_commands() -> list[str]:
+    """The palette's recent commands (labels, newest first), read once per session from the
+    config folder, so they outlast a restart as VS Code's do."""
+    global _RECENT_LOADED
+    if not _RECENT_LOADED:
+        _RECENT_LOADED = True
+        try:
+            saved = json.loads(recent_commands_path().read_text(encoding="utf-8"))
+            RECENT[:] = [str(x) for x in saved if isinstance(x, str)][:MAX_RECENT]
+        except (OSError, ValueError, TypeError):
+            pass
+    return RECENT
+
+
+def note_recent_command(label: str) -> None:
+    """Put ``label`` first among the recent commands and save them (best effort)."""
+    load_recent_commands()
+    if label in RECENT:
+        RECENT.remove(label)
+    RECENT.insert(0, label)
+    del RECENT[MAX_RECENT:]
+    try:
+        path = recent_commands_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(RECENT), encoding="utf-8", newline="\n")
+    except OSError:
+        pass
 
 
 class CommandPalette(QtWidgets.QDialog):
     WIDTH = 560
 
-    def __init__(self, entries, parent=None, placeholder="Search commands and steps…"):
-        """``entries``: list of (label, kind, callable)."""
+    def __init__(self, entries, parent=None, placeholder="Search commands and steps…", remember: bool = True):
+        """``entries``: list of (label, kind, callable). ``remember``: what is picked goes first
+        next time (the recent commands; not for lists that are no commands, such as Find)."""
         super().__init__(parent, QtCore.Qt.Popup | QtCore.Qt.FramelessWindowHint)
         self.setObjectName("commandPalette")
         self.entries = entries
+        self.remember = remember
         self.setMinimumWidth(self.WIDTH)
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(8, 8, 8, 8)
@@ -209,21 +267,28 @@ class CommandPalette(QtWidgets.QDialog):
         if event.type() == QtCore.QEvent.KeyPress and event.key() in (QtCore.Qt.Key_Down, QtCore.Qt.Key_Up):
             step = 1 if event.key() == QtCore.Qt.Key_Down else -1
             row = self.list.currentRow() + step
-            while 0 <= row < self.list.count() and self.list.item(row).data(HEADER):   # headers are skipped
+            while 0 <= row < self.list.count() and self._skipped(row):   # headers and greyed steps are skipped
                 row += step
             if 0 <= row < self.list.count():
                 self.list.setCurrentRow(row)
             return True
         return super().eventFilter(obj, event)
 
+    def _skipped(self, row: int) -> bool:
+        item = self.list.item(row)
+        return bool(item.data(HEADER) or item.data(UNAVAILABLE))
+
     def _filter(self, text):
         scored = [(fuzzy_score(text, label), i) for i, (label, kind, fn) in enumerate(self.entries)]
         if text:
             scored = sorted((s, i) for s, i in scored if s is not None)[::-1]
-        else:   # the commands used last first (this session), then the menus in order
-            rank = {label: n for n, label in enumerate(RECENT)}
+        else:   # the commands used last first (also from earlier sessions), then the menus in order
+            rank = {label: n for n, label in enumerate(load_recent_commands())} if self.remember else {}
             order = sorted(range(len(self.entries)), key=lambda i: rank.get(self.entries[i][0], len(rank)))
             scored = [(0, i) for i in order]
+        # steps that cannot work on this frame after those that can, greyed with the reason
+        scored = [x for x in scored if _unavailable(self.entries[x[1]]) is None] + \
+            [x for x in scored if _unavailable(self.entries[x[1]]) is not None]
         self.list.clear()
         shown = [i for _, i in scored[:40]]
         steps = [i for i in shown if split_where(self.entries[i][1])[0].startswith(STEP_PATHS)]
@@ -240,25 +305,27 @@ class CommandPalette(QtWidgets.QDialog):
                 label, kind, _fn = self.entries[i]
                 where, keys = split_where(kind)
                 it = QtWidgets.QListWidgetItem(label)
-                it.setToolTip(f"{label}  ·  {kind}")
+                why = _unavailable(self.entries[i])
+                it.setToolTip(f"{label}  ·  {kind}" + (f"\n{why}" if why else ""))
+                if why:
+                    it.setData(UNAVAILABLE, why)
+                    where = why   # the reason in place of the menu path
                 it.setData(QtCore.Qt.UserRole, i)
                 it.setData(LABEL, label)
                 it.setData(WHERE, where)
                 it.setData(KEYS, keys)
                 self.list.addItem(it)
-        first = next((k for k in range(self.list.count()) if not self.list.item(k).data(HEADER)), -1)
+        first = next((k for k in range(self.list.count()) if not self._skipped(k)), -1)
         self.list.setCurrentRow(first)
 
     def _run(self):
         it = self.list.currentItem()
-        if it is None or it.data(HEADER):
+        if it is None or it.data(HEADER) or it.data(UNAVAILABLE):
             return
         self.accept()
         label, _kind, fn = self.entries[it.data(QtCore.Qt.UserRole)]
-        if label in RECENT:
-            RECENT.remove(label)
-        RECENT.insert(0, label)
-        del RECENT[MAX_RECENT:]
+        if self.remember:
+            note_recent_command(label)
         fn()
 
 
@@ -303,13 +370,21 @@ def _label(text: str) -> str:
 
 def menu_entries(menubar: QtWidgets.QMenuBar | QtWidgets.QMenu):
     """All enabled actions under a menu bar (or one menu: its submenus are the paths) as (label,
-    'File › ...' and the shortcut, callable)."""
+    'File › ...' and the shortcut, callable). Steps the menus grey out with a reason (Insert ›
+    Step, or every action of a single step menu) are listed too, with an :class:`Unavailable`
+    callable, so the palette shows them greyed with the reason instead of leaving them out."""
     out = []
+    steps_only = isinstance(menubar, QtWidgets.QMenu)
 
     def walk(menu, path):
         for act in menu.actions():
             if act.menu():
                 walk(act.menu(), path + [_label(act.text())])
+            elif act.text() and not act.isSeparator() and not act.isEnabled():
+                reason = act.toolTip()
+                where = " › ".join(path)
+                if reason and reason != _label(act.text()) and (steps_only or where.startswith(STEP_PATHS)):
+                    out.append((_label(act.text()), where, Unavailable(reason)))
             elif act.text() and not act.isSeparator() and act.isEnabled():
                 where = " › ".join(path)
                 if not act.shortcut().isEmpty():   # shown after the menu path, as the platform writes it

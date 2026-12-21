@@ -103,11 +103,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `data.particles.types`/`.bonds`, `Table.to_dataframe()`, `ParticleIdentifier` in Python.
 - Left from the 2026-10-29 Ask AI probe: no primitive/standardized cell step (both models wrote a
   spglib Python step; structure editing is deferred).
-- Grid slice contour map: the section is sampled on a (u, v) mesh, so the edge of an oblique cell
-  is a staircase at the mesh step; the 2D table has no unit for the grid values yet.
+- Grid slice contour map: the units of the grid values come from the property name
+  (`modifiers.volume.GRID_UNITS`: VASP charge densities, LOCPOT); a cube file's `Value` has none.
 
-- Cells dragged into another notebook tab land without their outputs (as cut and paste does),
-  so a code cell shows its results there only after it runs again.
 - Proteins: a proof-of-concept `ewald-protein` plugin (PDB/mmCIF via gemmi, simplified DSSP,
   cartoon as one `SurfaceMesh`) sits on the ewald-plugins branch `claude/project-thread-v41ert`
   without tests or an index entry; not planned until the owner asks. Open for it: 3-10/pi helices
@@ -120,9 +118,6 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   code entry. The GUI's open filter groups formats by reader category rather than by code. QE
   MD output and CP2K `.ener` are not joined to ASE-read pw.x frames (`Timestep` is the frame index
   there), only CP2K `-pos-1.xyz` frames carry the MD step.
-- Long cell outputs: whether a cell's output is scrolled or shown whole is kept per window only;
-  Jupyter stores it as the cell's `scrolled` metadata in `.ipynb` (read and write it once cells
-  keep metadata), and so is a hidden output (Jupyter's `collapsed`).
 - Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
   (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
   takes its units from its column names, not from `data.units`; the GUI's File › Open has no
@@ -154,14 +149,13 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   help); the Korean glossary of `search_api` covers the terms of the eval tasks, not the field.
 - Activity bar: buttons cannot be reordered by dragging yet (hiding and the … overflow menu work).
 - Menus after the 2026-10-23 review: right-click menus still mix entries with and without icons;
-  context menus have no mnemonics; Edit has no Find in notebook; the Keyboard shortcuts window lists
-  shortcuts but cannot change them; the palette's recent commands are kept for the session only.
+  context menus have no mnemonics; the Keyboard shortcuts window lists shortcuts but cannot change
+  them; Edit › Find in notebook (Ctrl+F) lists matching lines, with no replace and no
+  find-next inside a cell.
 - Profiles along the cell and the 3D view (`linking` "space" links, Align 3D view): the plot's
   range fills the 3D view's width in Angstrom, not pixel for pixel with the plot's axes; picks on replicated copies (`replicate=`) only ring
   the atoms of the first copy; a profile along a tilted cell vector keeps no `Keep as selection`
   (expressions have no fractional coordinates).
-- Search box and + Step (D57): the step list of the notebook bar's + Step and the Ctrl+K palette leave
-  out steps that cannot work on the current frame, where the menus grey them out with the reason.
 - Workflow analyses (`ewald.workflow.Analysis`, `ewald.potential`): a table's `levels`, `regions`
   and `gaps` are drawn in cell outputs, figures, the Plots panel and the `show(<result>)` view cell
   every analysis with a `result` now ends with (`Analysis.view_cell`, also run by `add_analysis`),

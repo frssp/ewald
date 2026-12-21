@@ -296,8 +296,9 @@ load into `data.grids`. `CreateIsosurface(isolevel, property)` draws a surface a
 the usual view of spin densities and density differences. `GridSlice(miller, distance)` cuts
 an (hkl) plane at a fractional `distance` and maps the values through `cmap`
 (`scale="log"` for valence densities), with its own color legend. The same section is a 2D
-table too (`data.tables["slice"]`: `u`, `v` in Å and the values, NaN outside the cell), so a
-view cell draws it as a contour map: `show(pipe, table="slice")`. `GridDifference(["A/CHGCAR",
+table too (`data.tables["slice"]`: `u`, `v` in Å and the values in the grid's unit, NaN beyond
+one mesh step outside the cell, and the section's corners as the attribute `outline`), so a
+view cell draws it as a contour map clipped to the cell's edge: `show(pipe, table="slice")`. `GridDifference(["A/CHGCAR",
 "B/CHGCAR"])` subtracts other files' grids, e.g. rho(AB) − rho(A) − rho(B). Surfaces go into
 `data.surfaces` and are drawn by every renderer, including vector output.
 

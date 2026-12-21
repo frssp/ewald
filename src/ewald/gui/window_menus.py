@@ -421,6 +421,9 @@ class MenusMixin:
             e.addAction(label, lambda a=action: self._cell_action(a)).setToolTip(f"Esc, then {keys}")
         e.setToolTipsVisible(True)
         e.addSeparator()
+        find = e.addAction("&Find in notebook…", self.find_in_notebook, QtGui.QKeySequence.Find)
+        find.setStatusTip("Search the lines of every cell of this notebook and jump to one")
+        e.addSeparator()
         act = e.addAction("Pr&eferences…", self.preferences, QtGui.QKeySequence.Preferences)
         act.setMenuRole(QtGui.QAction.PreferencesRole)  # app menu on macOS, like OVITO/VESTA
         if act.shortcut().isEmpty():
@@ -724,6 +727,11 @@ class MenusMixin:
     def _step_context(self):
         """(current frame, pipeline) for greying out steps in Insert › Step and the Pipeline menu."""
         return self.data, self.pipeline
+
+    def find_in_notebook(self):
+        view = self.panel.view
+        if view is not None:
+            view.find_in_notebook()
 
     def _cell_action(self, action):
         view = self.panel.view
