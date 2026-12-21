@@ -422,3 +422,33 @@ def test_expressions_that_worked_give_the_same_result(frame):
     for expression, want in cases.items():
         got = np.asarray(evaluate(expression, frame, 3))
         assert got.dtype == np.asarray(want).dtype and np.array_equal(got, want), expression
+
+
+def test_expressions_take_ovitos_not(data):
+    """OVITO's ``!`` for not was a SyntaxError; ``!=`` stays a comparison."""
+    from ewald.modifiers.expression import evaluate
+
+    z = np.asarray(data.positions)[:, 2]
+    assert np.array_equal(evaluate("!(Position.Z > 1)", data), ~(z > 1))
+    assert np.array_equal(evaluate("Position.Z > 1 && !(Position.Z > 3)", data), (z > 1) & ~(z > 3))
+    assert np.array_equal(evaluate("!!(Position.Z != 1)", data), z != 1)
+    with pytest.raises(SyntaxError, match="needs a condition"):
+        evaluate("Position.Z > 1 && !", data)
+
+
+def test_a_number_beside_or_says_what_or_does(data):
+    with pytest.raises(ValueError, match="neither a condition nor a whole number"):
+        from ewald.modifiers.expression import evaluate
+
+        evaluate("Frame | 1.5", data, 0)
+
+
+def test_load_with_ases_index_names_frames(tmp_path):
+    from ase.build import bulk
+    from ase.io import write
+
+    import ewald
+
+    write(tmp_path / "cu.cif", bulk("Cu"))
+    with pytest.raises(TypeError, match="takes no index=; frames=0 keeps"):
+        ewald.load(tmp_path / "cu.cif", index=0)

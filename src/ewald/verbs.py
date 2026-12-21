@@ -14,6 +14,7 @@ A verb that fails leaves the pipeline's steps as they were before the call.
 from __future__ import annotations
 
 import contextlib
+import inspect
 
 import numpy as np
 
@@ -249,7 +250,13 @@ def _verb(pipe, cls, table: str, frame: int, labels=None, **params) -> Table:
         params["time_per_frame"], style = run_time_per_frame(pipe)
         from .runinfo import run_info
 
-        timing = _timing_note(run_info(pipe), style)
+        info = run_info(pipe)
+        timing = _timing_note(info, style)
+        if not params["time_per_frame"] and info.frame_times and params.get("frame_times") is None \
+                and "frame_times" in inspect.signature(cls).parameters:
+            params["frame_times"] = list(info.frame_times)   # a variable time step: lags in time
+            style = "lj" if info.units == "lj" else None
+            timing = None   # the step's own choices say the frames were resampled
     mod = cls(**params)
     if style is not None:
         mod._time_style = style   # the time axis is in τ, which the frames may not say
@@ -291,8 +298,8 @@ def _timing_note(info, style=None) -> str:
         how = next((n for n in info.notes if "between stored frames" in n), "")
         return "from the run's input files" + (f" ({how})" if how else "")
     if getattr(info, "frame_times", None):
-        return ("(none: the dump's ITEM: TIME shows frames unevenly spaced in time, a variable time step; "
-                "run_info(pipe).frame_times has each frame's time)")
+        return ("(none: the frames are unevenly spaced in time, a variable time step; their times "
+                "(run_info(pipe).frame_times) were passed as frame_times where the step takes them)")
     if style == "lj":
         return "from the run's input files (LAMMPS lj units: reduced time)"
     return "(the run's input files give none)"

@@ -10,6 +10,25 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `MeanSquaredDisplacement(frame_times=)` and `VelocityAutocorrelation(frame_times=)`: frames
+  unevenly spaced in time (a LAMMPS variable time step, `fix dt/reset`, with a dump every N
+  steps) are resampled linearly onto even times, so lags are times, not frame counts; the
+  `msd` and `vacf` verbs pass `run_info().frame_times` on and say so in `.choices`.
+- Minimum-image unwrapping (MSD, VACF, `UnwrapTrajectories` without `ix iy iz`) warns when
+  atoms moved more than a third of the cell between stored frames (a sparse dump):
+  `kernels.long_steps`.
+- A LAMMPS NEB takes its unit style from the input script beside the master log (or a `units`
+  line in the log), so `real` energies are labeled kcal/mol, not eV. `IonicConductivity` gives
+  NaN conductivities (with a warning and a `.choices` line) in unit styles where S/cm has no
+  meaning (`lj`, `si`, `nano`, ...). `describe_frame` names the steps' units
+  (`attribute_units`) and the run's unit style (`unit_system`).
+- CreateBonds, VoronoiAnalysis, PolyhedralTemplateMatching and CommonNeighborAnalysis record
+  their choices (`"<Step>.choices"`: cutoffs by mode, tessellation and face thresholds, RMSD
+  cutoff, CNA flavor).
+- Expressions take OVITO's `!` for not (`Position.Z > 5 && !Selection`).
+- Ask AI as a coding agent: when a model call of a tool it is not offered (`add_modifier`,
+  `set_view`, ...) fails, the error comes with the cell to write instead
+  (`Toolset.call(..., model=True)`); plugin tools still call them by name.
 - `show(..., x="Temp")` and `figure(..., x=)` put another column than the first on the x axis
   (D139); `show(table, x="t")` was a TypeError. `show(load_table("log.lammps"), x="Temp",
   y="Volume")` shows a heated crystal's melting by its volume jump.
@@ -542,6 +561,12 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- `render(bonds=True)` draws the automatic covalent bonds, as `view(bonds=True)` does (it was a
+  1 Å cutoff).
+- `load(path, index=0)` says to use `frames=` instead of ASE's "multiple values for keyword
+  argument 'index'"; `Frame | 1.5` in an expression explains `&`/`|`.
+- The warning that a step replaced an earlier step's result is also checked on the frames a
+  trajectory step reads, not only on the frame shown.
 - `WrapAtoms` keeps a 'Periodic Image' particle property consistent with the positions it moves.
 - `check_run` of a `fix dt/reset` run gave the equilibration time as steps times the initial time
   step; it reads the log's `Time` column now (a 1 keV cascade: 1.23 ps, not 2.2 ps).

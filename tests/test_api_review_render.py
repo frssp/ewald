@@ -383,3 +383,16 @@ def test_every_renderer_takes_the_same_scene_options(data):
     thin = render(data, None, renderer="raytrace", cell_width=1.0, **big)
     wide = render(data, None, renderer="raytrace", cell_width=60.0, **big)
     assert not np.array_equal(thin, wide)
+
+
+def test_bonds_true_means_automatic_bonds_as_in_view(data, passed):
+    """``render(bonds=True)`` was a 1 Å cutoff (float(True)) where ``view(bonds=True)`` meant the
+    automatic covalent bonds: both mean the latter now."""
+    from ewald.bonds import covalent_pairs
+
+    render(data, renderer="raytrace", bonds=True, **SMALL)
+    kw = passed[-1]
+    assert kw["bonds"] is None
+    assert kw["bond_pairs"] == covalent_pairs(np.unique(np.asarray(data.types)), 1.15)
+    render(data, renderer="raytrace", bonds=2.8, **SMALL)
+    assert passed[-1]["bonds"] == 2.8 and "bond_pairs" not in passed[-1]

@@ -3,8 +3,8 @@
 Property names are used as in OVITO: ``Position.Z``, ``ParticleType``,
 ``ParticleIdentifier``, ``ParticleIndex`` (0-based row), ``Velocity.X``, ``Coordination``; globals ``N``,
 ``Frame``, ``Timestep``, ``CellSize.X``. Combine conditions with numpy
-operators: ``(Position.Z > 10) & (ParticleType == "Cu")``, or with OVITO's ``&&`` and ``||``, which
-need no parentheses (``Position.Z > 10 && ParticleType == "Cu"``); ``^`` is a power, as in OVITO
+operators: ``(Position.Z > 10) & (ParticleType == "Cu")``, or with OVITO's ``&&``, ``||`` and ``!``, which
+need no parentheses (``Position.Z > 10 && !Selection``); ``^`` is a power, as in OVITO
 (``Force.X^2``); ``cond ? a : b`` is OVITO's conditional (``np.where``); a name with spaces may be
 written in backticks (```Displacement Magnitude```); numpy is ``np``.
 """
@@ -271,6 +271,53 @@ def _logical(s: str) -> str:
     return ",".join(args)
 
 
+def _not(s: str) -> str:
+    """OVITO's C-style ``!a`` (not; ``!=`` stays a comparison) as ``np.logical_not(a)``. As in C
+    it binds tighter than any binary operator: ``a`` is the name, number or bracket group right
+    after it, with the calls, indexes and ``.X`` that follow (``!Selection``,
+    ``!(Position.Z > 5)``, ``!!a``)."""
+    if "!" not in s.replace("!=", ""):
+        return s
+    tokens = [(text if inner is None else text[0] + _not(inner) + text[1], inner) for text, inner in _tokens(s)]
+    out, k = [], 0
+
+    def operand(k):   # the text of the operand starting at token k, and the token after it
+        while k < len(tokens) and tokens[k][0].isspace():
+            k += 1
+        if k < len(tokens) and tokens[k][0] == "!":
+            inner, k = operand(k + 1)
+            return f"np.logical_not({inner})", k
+        parts = []
+        if k < len(tokens) and tokens[k][1] is not None:
+            parts.append(tokens[k][0])
+            k += 1
+        else:
+            while k < len(tokens) and tokens[k][1] is None and (tokens[k][0].isalnum() or tokens[k][0] in "_.'\""
+                                                                or tokens[k][0][0] in "'\""):
+                parts.append(tokens[k][0])
+                k += 1
+        if not parts:
+            raise SyntaxError("'!' needs a condition after it (OVITO's not: !Selection, !(a > 1))")
+        while k < len(tokens) and (tokens[k][1] is not None and tokens[k][0][0] in "([") or \
+                (k < len(tokens) and tokens[k][0] == "." ):
+            parts.append(tokens[k][0])
+            k += 1
+            while k < len(tokens) and tokens[k][1] is None and (tokens[k][0].isalnum() or tokens[k][0] == "_"):
+                parts.append(tokens[k][0])
+                k += 1
+        return "".join(parts), k
+
+    while k < len(tokens):
+        text = tokens[k][0]
+        if text == "!":
+            inner, k = operand(k + 1)
+            out.append(f"np.logical_not({inner})")
+            continue
+        out.append(text)
+        k += 1
+    return "".join(out)
+
+
 def _double_equals(s: str) -> str:
     """``s`` with every single ``=`` written ``==`` (``==``, ``<=``, ``>=``, ``!=`` and quoted
     strings stay as they are)."""
@@ -372,7 +419,7 @@ def evaluate(expr: str, data, frame=None):
            "sin": np.sin, "cos": np.cos, "min": np.minimum, "max": np.maximum, "pi": np.pi}
     code = expr.replace("^", "**")   # OVITO's power operator ('Force.X^2'); never XOR here
     try:
-        code = _logical(_conditional(code))
+        code = _logical(_not(_conditional(code)))
     except SyntaxError as exc:
         raise SyntaxError(f"invalid expression {expr!r}: {exc}") from None
     for i, k in enumerate(dotted):
@@ -395,7 +442,8 @@ def evaluate(expr: str, data, frame=None):
         fixed = _suggest(_parenthesized, expr, data, frame)
         if fixed:
             raise ValueError(f"{expr!r}: {_BINDS_TIGHTER}: {fixed!r}") from exc
-        if "bitwise_" in str(exc):
+        if "bitwise_" in str(exc) or "unsupported operand type(s) for |" in str(exc) \
+                or "unsupported operand type(s) for &" in str(exc):
             raise ValueError(f"{expr!r}: a side of '&' or '|' is neither a condition nor a whole number. "
                              f"{_BINDS_TIGHTER}, e.g. (Position.Z > 5) & (Coordination < 12)") from exc
         raise

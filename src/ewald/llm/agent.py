@@ -259,7 +259,7 @@ class Agent:
             for call in reply.calls:
                 check()
                 self.on_event("tool_call", {"name": call.name, "input": call.input})
-                result = self.toolset.call(call.name, dict(call.input or {}))
+                result = self.toolset.call(call.name, dict(call.input or {}), model=True)
                 self.on_event("tool_result", {"name": call.name, "result": result})
                 results.append((call, result))
             self.chat.tool_results(results)

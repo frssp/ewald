@@ -14,6 +14,7 @@ import numpy as np
 from ..kernels import (_per_type, autocorrelation_fft, average_tables, collect_trajectory, diffusion_fit,
                        finite_difference_velocities, fit_lags, green_kubo, msd_curves, path_statistics, unwrap,
                        unwrap_images, unwrap_unless, vibrational_dos)
+from ..kernels import LONG_STEP, resample_even, warn_long_steps
 from ..pipeline import Modifier
 
 
@@ -137,10 +138,44 @@ class _TrajectoryModifier(Modifier):
         return (id(ctx.pipeline.source), ctx.pipeline.num_frames, above, (frames.start, frames.stop, frames.step),
                 tuple(properties), ids is not None, pick)
 
+    def _tpf(self) -> float:
+        """The time per stored frame: ``time_per_frame``, else the mean time between the
+        ``frame_times`` (frames unevenly spaced in time are resampled onto that spacing,
+        :meth:`_even`), else 0 (frame lags)."""
+        tpf = getattr(self, "time_per_frame", 0.0) or 0.0
+        times = getattr(self, "frame_times", None)
+        if not tpf > 0 and times is not None and len(times) >= 2:
+            return float(times[-1] - times[0]) / (len(times) - 1)
+        return tpf
+
     def _dt(self):
         """Time between analyzed frames, and whether it is a real time (else frames)."""
-        tpf = getattr(self, "time_per_frame", 0.0) or 0.0
+        tpf = self._tpf()
         return (tpf * self.step, True) if tpf > 0 else (float(self.step), False)
+
+    def _even(self, ctx, values, backend=None):
+        """``values`` (one row per analyzed frame) resampled onto evenly spaced times when the
+        step has ``frame_times`` (:func:`ewald.kernels.resample_even`, linear between stored
+        frames): lags in time, not in frames, for a variable time step. As they are otherwise."""
+        times = getattr(self, "frame_times", None)
+        if times is None or (getattr(self, "time_per_frame", 0.0) or 0.0) > 0:
+            return values
+        frames = list(self._frames(ctx))
+        if len(times) <= frames[-1]:
+            raise ValueError(f"{type(self).__name__}: frame_times has {len(times)} times, the trajectory "
+                             f"is read up to frame {frames[-1]}")
+        t = np.asarray(times, dtype=float)[frames]
+        host = backend.to_numpy(values) if backend is not None else np.asarray(values)
+        _, out = resample_even(t, host, self._dt()[0])
+        return backend.xp.asarray(out) if backend is not None else out
+
+    def _resampled_note(self) -> str:
+        """The ``.choices`` line of resampled ``frame_times`` (empty without them)."""
+        times = getattr(self, "frame_times", None)
+        if times is None or (getattr(self, "time_per_frame", 0.0) or 0.0) > 0:
+            return ""
+        return (f"frames unevenly spaced in time (frame_times) resampled linearly onto even times "
+                f"{self._dt()[0]:.4g} apart (their mean spacing)")
 
     def _style(self, data):
         """The unit system of ``data`` (:func:`ewald.units.system`), else the one the run's input
@@ -153,7 +188,7 @@ class _TrajectoryModifier(Modifier):
         """What ``time_per_frame`` and the time axes are in: ps, τ (LAMMPS lj) or frame lags."""
         from ..units import time_unit
 
-        return time_unit(getattr(self, "time_per_frame", 0.0), self._style(data))
+        return time_unit(self._tpf(), self._style(data))
 
     def _label_units(self, data, tables=(), times=(), per_time=(), length2=True):
         """Record in ``data.units`` (:mod:`ewald.units`) what the time axes of ``tables`` and the
@@ -162,7 +197,7 @@ class _TrajectoryModifier(Modifier):
         only: the numbers stay as computed."""
         from ..units import per_time as per, unit
 
-        tpf = getattr(self, "time_per_frame", 0.0)
+        tpf = self._tpf()
         style = self._style(data)
         for table in tables:
             data.units[(table, "Time")] = self._time_unit(data)
@@ -204,14 +239,18 @@ def _unwrapped_block(source, frames, first, check=None) -> dict | None:
     out = np.array(x, dtype=float)
     images = np.zeros(x.shape[1:], dtype=np.int64)
     piece = max(1, (64 << 20) // max(x.shape[1] * 24, 1))     # frames per pass: temporaries of 64 MB
+    long = 0
     for a in range(1, len(x), piece):
         if check is not None:
             check()
         b = min(a + piece, len(x))
-        crossed = np.round(np.einsum("tni,tij->tnj", x[a:b] - x[a - 1:b - 1], np.linalg.inv(cells[a:b])))
+        frac = np.einsum("tni,tij->tnj", x[a:b] - x[a - 1:b - 1], np.linalg.inv(cells[a:b]))
+        crossed = np.round(frac)
+        long += int(np.count_nonzero(np.any(np.abs(frac - crossed)[..., pbc != 0] > LONG_STEP, axis=-1)))
         counts = images[None] - np.cumsum(crossed.astype(np.int64) * pbc, axis=0)
         images = counts[-1]
         out[a:b] += np.einsum("tni,tij->tnj", counts.astype(float), cells[a:b])
+    warn_long_steps(long, len(x) - 1, x.shape[1])
     pick = np.asarray(frames)
     return {"Position": out[pick], "cells": cells[pick], "Timestep": np.asarray(block["Timestep"])[pick]}
 
@@ -257,7 +296,11 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
     ``.fit_start`` and ``.fit_end`` are the first and last lag time of the fit, and
     ``.choices`` says them in words (:mod:`ewald.choices`).
     ``time_per_frame`` is the time between stored frames (e.g. ps, giving D in A^2/ps;
-    1 A^2/ps = 1e-4 cm^2/s); 0 reports lags in frames. ``subtract_drift`` removes the
+    1 A^2/ps = 1e-4 cm^2/s); 0 reports lags in frames. Frames stored unevenly in time (a
+    variable time step, LAMMPS ``fix dt/reset`` with a dump every N steps) take ``frame_times``
+    instead, the time of every stored frame from frame 0 (:func:`ewald.run_info` gives them;
+    the ``msd`` verb passes them): the positions are resampled linearly onto even times of
+    their mean spacing, so lags are times, not frame counts. ``subtract_drift`` removes the
     center-of-mass motion; ``only_selected`` uses the particles selected at frame ``start``.
     ``by_axis`` adds the MSD along x, y and z of each column (``MSD x``, ``MSD Li z``, ...) and
     their one-dimensional diffusion coefficients (``.x``, ``.Li.z``, slope/2): how anisotropic the
@@ -272,7 +315,7 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
     def __init__(self, start: int = 0, stop: int | None = None, step: int = 1, time_per_frame: float = 0.0,
                  fit_range: tuple = (0.2, 0.8), by_type: bool = True, unwrapped: bool = False,
                  subtract_drift: bool = False, only_selected: bool = False, by_axis: bool = False,
-                 fit_time: tuple | None = None):
+                 fit_time: tuple | None = None, frame_times: list | None = None):
         self.start = start
         self.stop = stop
         self.step = step
@@ -284,6 +327,7 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
         self.only_selected = only_selected
         self.by_axis = by_axis
         self.fit_time = fit_time
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
         table, attrs, traj, per_particle = self._cached(ctx, lambda: self._compute(ctx))
@@ -299,7 +343,7 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
             choices.note(data.attributes, "MeanSquaredDisplacement",
                          choices.window(attrs["MeanSquaredDisplacement.fit_start"], attrs["MeanSquaredDisplacement.fit_end"],
                                         unit, choices.fit_how(self.fit_range, getattr(self, "fit_time", None))),
-                         choices.time_per_frame(self.time_per_frame, unit))
+                         self._resampled_note() or choices.time_per_frame(self.time_per_frame, unit))
 
     def _compute(self, ctx):
         be = ctx.backend
@@ -307,6 +351,7 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
         x = traj["Position"]
         x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
                           images=traj.get("Periodic Image"))
+        x = self._even(ctx, x, be)
         if self.subtract_drift:
             x = x - x.mean(axis=1, keepdims=True)
         dt, _ = self._dt()
@@ -358,14 +403,16 @@ class VelocityAutocorrelation(_TrajectoryModifier):
     1 / window). From a Velocity property whose unit is known
     (:func:`ewald.units.property_unit`: vaspout.h5 Å/fs, a LAMMPS dump's unit style) ``D`` is
     in that length squared per that time (Å$^2$/fs for vaspout.h5), with the time axis in ps
-    as ``time_per_frame``; the velocities are used as read.
+    as ``time_per_frame``; the velocities are used as read. ``frame_times`` (the time of every
+    stored frame, for frames unevenly spaced in time) resamples the velocities linearly onto even
+    times of their mean spacing, as :class:`MeanSquaredDisplacement` does.
     """
 
     reads_only = True
 
     def __init__(self, start: int = 0, stop: int | None = None, step: int = 1, time_per_frame: float = 0.0,
                  velocities: str = "auto", by_type: bool = True, max_lag_fraction: float = 0.5,
-                 only_selected: bool = False, vdos_window: float | None = None):
+                 only_selected: bool = False, vdos_window: float | None = None, frame_times: list | None = None):
         self.start = start
         self.stop = stop
         self.step = step
@@ -375,6 +422,7 @@ class VelocityAutocorrelation(_TrajectoryModifier):
         self.max_lag_fraction = max_lag_fraction
         self.only_selected = only_selected
         self.vdos_window = vdos_window
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
         table, attrs = self._cached(ctx, lambda: self._compute(ctx))
@@ -428,7 +476,7 @@ class VelocityAutocorrelation(_TrajectoryModifier):
                      f"(max_lag_fraction {self.max_lag_fraction:g})",
                      f"VDOS from the VACF up to {t[self._vdos_lags(len(t)) - 1]:.3g} {unit}"
                      + (" (vdos_window=None: a quarter of that window)" if getattr(self, "vdos_window", None) is None else ""),
-                     choices.time_per_frame(self.time_per_frame, unit))
+                     self._resampled_note() or choices.time_per_frame(self.time_per_frame, unit))
 
     def _vdos_lags(self, n: int) -> int:
         """How many VACF lags (of ``n``) the vibrational DOS transforms."""
@@ -459,11 +507,11 @@ class VelocityAutocorrelation(_TrajectoryModifier):
                     scale = 1.0 if vt == axis else TIME_IN_PS[axis] / TIME_IN_PS[vt]
                     extra["_d_unit"] = f"{length}$^2$/{vt}"
             traj = self._input(ctx, self.only_selected, ("Velocity",))
-            v = traj["Velocity"]
+            v = self._even(ctx, traj["Velocity"], be)
         elif source == "positions":
             traj = self._input(ctx, self.only_selected)
             x = unwrap(traj["Position"], traj["cells"], traj["pbc"], be, images=traj.get("Periodic Image"))
-            v = finite_difference_velocities(x, dt, be)
+            v = finite_difference_velocities(self._even(ctx, x, be), dt, be)
         else:
             raise ValueError(f"velocities must be 'auto', 'property' or 'positions', not {self.velocities!r}")
         c = autocorrelation_fft(v, be)
@@ -1033,6 +1081,10 @@ class UnwrapTrajectories(Modifier):
                 raise ValueError("UnwrapTrajectories: the particle count changes and there are no identifiers")
             f = (pos - prev) @ np.linalg.inv(d.cell.matrix)
             img -= np.round(f).astype(np.int64) * d.cell.pbc.astype(np.int64)
+            long = int(np.count_nonzero(np.any(np.abs(f - np.round(f))[:, d.cell.pbc] > LONG_STEP, axis=-1)))
+            if long and not st.get("warned"):
+                st["warned"] = True   # once per trajectory: the frames are as far apart everywhere
+                warn_long_steps(long, 1, len(pos), stacklevel=2)
             prev = pos
             if k % st["stride"] == 0 or k == ctx.frame:
                 st["points"][k] = (pos, img.copy())

@@ -56,7 +56,19 @@ class StructureIdentificationModifier(Modifier):
             return np.nonzero(data.selection)[0]
         return None
 
+    def _choices(self) -> list:
+        """What this step looked for and how, in words (``<Step>.choices``, :mod:`ewald.choices`)."""
+        names = [str(self._names[t]) for t in self.types if 0 <= t < len(self._names)]
+        out = [f"structures looked for: {', '.join(names)}" + (" (the default set)" if tuple(self.types) ==
+                                                                tuple(self._default_types) else "")]
+        if self.only_selected:
+            out.append("only the selected atoms analyzed (the others count as Other)")
+        return out
+
     def _finish(self, data, structure):
+        from .. import choices
+
+        choices.note(data.attributes, type(self).__name__, *self._choices())
         data.particles["Structure Type"] = structure.astype(np.int32)
         counts = np.bincount(structure, minlength=self._num_types)
         for t in range(self._num_types):
@@ -159,6 +171,12 @@ class CommonNeighborAnalysis(StructureIdentificationModifier):
         self.mode = mode
         self.cutoff = cutoff
         self.chunk_size = chunk_size
+
+    def _choices(self) -> list:
+        how = {"adaptive": "adaptive CNA: each atom's cutoff from its 12 nearest neighbors (14 for BCC)",
+               "interval": "interval CNA: each atom's cutoff from the gaps between its neighbor distances",
+               "fixed": f"conventional CNA with one cutoff of {self.cutoff:g} Å for every atom (mode 'fixed')"}
+        return [how.get(self.mode, self.mode)] + super()._choices()
 
     def modify(self, data, ctx):
         be, xp = ctx.backend, ctx.xp
@@ -291,6 +309,12 @@ class PolyhedralTemplateMatching(StructureIdentificationModifier):
         self.output_deformation_gradient = output_deformation_gradient
         self.output_ordering = output_ordering
         self.num_threads = num_threads
+
+    def _choices(self) -> list:
+        cut = (f"RMSD cutoff {self.rmsd_cutoff:g}: atoms that fit their best template worse are Other"
+               + (" (OVITO's default)" if self.rmsd_cutoff == 0.1 else "")) if self.rmsd_cutoff > 0 \
+            else "no RMSD cutoff (rmsd_cutoff=0): every atom takes its best template"
+        return super()._choices() + [cut]
 
     def modify(self, data, ctx):
         native = _native()

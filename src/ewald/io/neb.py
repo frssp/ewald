@@ -30,6 +30,7 @@ import re
 import numpy as np
 
 from ..data import DataCollection
+from ..units import STYLES
 from . import remote
 from .base import FrameReader, IncompleteFileError, natural_key as _natural_key, open_binary
 
@@ -131,11 +132,16 @@ def neb_run_of(path) -> str | None:
 
 def read_lammps_neb_log(path) -> dict:
     """Last row of the NEB table in a LAMMPS master log (``neb`` run on partitions):
-    ``{"Reaction Coordinate": RD1..RDN (normalized), "Energy": PE1..PEN, "Step": step}``."""
-    cols, last = None, None
+    ``{"Reaction Coordinate": RD1..RDN (normalized), "Energy": PE1..PEN, "Step": step,
+    "Units": the log's ``units`` style or None}``. The master log echoes the input script, so
+    its ``units`` command names what PE1..PEN are in (kcal/mol for ``real``)."""
+    cols, last, units = None, None, None
     with open_binary(path) as fh:
         for line in fh:
             tok = line.split()
+            if len(tok) >= 2 and tok[0] == b"units" and cols is None:
+                units = tok[1].decode(errors="replace").lower()
+                continue
             if tok[:2] == [b"Step", b"MaxReplicaForce"]:
                 cols = [t.decode() for t in tok]
                 continue
@@ -150,7 +156,35 @@ def read_lammps_neb_log(path) -> dict:
     n = max(int(m.group(1)) for c in cols if (m := re.fullmatch(r"PE(\d+)", c)))
     return {"Step": int(row["Step"]),
             "Reaction Coordinate": np.array([row[f"RD{i}"] for i in range(1, n + 1)]),
-            "Energy": np.array([row[f"PE{i}"] for i in range(1, n + 1)])}
+            "Energy": np.array([row[f"PE{i}"] for i in range(1, n + 1)]),
+            "Units": units if units in STYLES else None}
+
+
+def _input_units(folder) -> str | None:
+    """The ``units`` style of the LAMMPS input script beside a NEB master log (``in.*`` or
+    ``*.in`` that runs ``neb``): the partition master log holds only the NEB table, not the
+    echoed script. None when no such script names one."""
+    try:
+        names = sorted(_entries(folder) or {})
+    except OSError:
+        return None
+    for name in names:
+        low = name.lower()
+        if not (low.startswith("in.") or low.endswith(".in")):
+            continue
+        style, neb = None, False
+        try:
+            with open_binary(_join(folder, name)) as fh:
+                for line in fh:
+                    tok = line.split(b"#", 1)[0].split()
+                    if len(tok) >= 2 and tok[0] == b"units":
+                        style = tok[1].decode(errors="replace").lower()
+                    neb = neb or (bool(tok) and tok[0] == b"neb")
+        except OSError:
+            continue
+        if neb and style in STYLES:
+            return style
+    return None
 
 
 def _is_lammps_neb_log(path) -> bool:
@@ -201,6 +235,7 @@ class NebReader(FrameReader):
         self.kwargs = kwargs
         self.log = log
         self.energies = None
+        self.units = None   # the LAMMPS unit style the master log names (energies, lengths)
         if energies is not None:
             self.energies = np.asarray(energies, dtype=float)
         elif not dirs:
@@ -210,7 +245,8 @@ class NebReader(FrameReader):
                 log = cand if _is_lammps_neb_log(cand) else None
             if log is not None:
                 self.log = log
-                self.energies = read_lammps_neb_log(log)["Energy"]
+                table = read_lammps_neb_log(log)
+                self.energies, self.units = table["Energy"], table["Units"] or _input_units(_dirname(log) or ".")
         if self.energies is not None and len(self.energies) != len(self.files):
             raise ValueError(f"{len(self.energies)} energies for {len(self.files)} NEB images")
         self._readers: dict[int, FrameReader] = {}
@@ -278,6 +314,8 @@ class NebReader(FrameReader):
             data.particles["Particle Identifier"] = np.arange(1, data.count + 1)   # so trajectory steps match them
         data.attributes["Timestep"] = index
         data.attributes["NEB.Source"] = self.files[index]
+        if self.units is not None and not data.attributes.get("Units"):
+            data.attributes["Units"] = self.units   # PE1..PEN are in the log's style (D105 labels)
         if self.energies is not None:
             e = float(self.energies[index])
             if e == e:  # None/NaN keeps the image file's own energy

@@ -277,3 +277,29 @@ def test_trajectory_lines_along_a_neb_band(vasp_dir):
     s = ir.build(d, [ir.TrajectoryLinesVis(trail=True)], ir.SceneContext(frame=2))
     drawn = np.concatenate(s["trajectories"].primitive.strips)
     assert set(table["Time"][drawn]) == {0, 1, 2}
+
+
+@pytest.mark.parametrize("crlf", [False, True])
+def test_lammps_neb_energies_take_the_input_scripts_units(lammps_dir, tmp_path, crlf):
+    """A LAMMPS NEB in real units was labeled eV: the partition master log holds only the NEB
+    table, so the unit style comes from the input script beside it (or a units line in the log)."""
+    import shutil
+
+    from ewald.units import table_units
+
+    folder = tmp_path / "neb"
+    shutil.copytree(lammps_dir / "neb", folder)
+    text = (folder / "in.neb").read_text(encoding="utf-8").replace("units           metal", "units real")
+    (folder / "in.neb").write_bytes(text.replace("\n", "\r\n" if crlf else "\n").encode("utf-8"))
+    d = import_file(folder).compute(3)
+    assert d.attributes["Units"] == "real"
+    assert table_units(d, "NEB")["Energy"] == "kcal/mol"
+    # no input script: a units line in the log itself, else no style (eV, as before)
+    (folder / "in.neb").unlink()
+    assert "Units" not in import_file(folder).compute(0).attributes
+    other = tmp_path / "neb-lj"
+    shutil.copytree(folder, other)
+    log = (other / "log.lammps").read_text(encoding="utf-8")
+    (other / "log.lammps").write_text("units lj\n" + log, encoding="utf-8", newline="\n")
+    assert read_lammps_neb_log(other / "log.lammps")["Units"] == "lj"
+    assert import_file(other).compute(0).attributes["Units"] == "lj"

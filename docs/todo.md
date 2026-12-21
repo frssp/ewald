@@ -48,8 +48,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   90 hand-written lines and 2 tool errors before, 27 and none after (3 runs each). The
   `research` category has eight tasks (series checked from OSZICARs, Li conductivity with its
   charges and volume, carbon ring statistics added): Opus 8/8, Sonnet 15/16 (one conductivity run
-  without a figure). Open: more tasks from the owner's own requests; steps whose choices are not
-  recorded yet (CreateBonds' cutoffs by mode, Voronoi, the PTM/CNA thresholds). Since
+  without a figure). Open: more tasks from the owner's own requests. CreateBonds (cutoffs by
+  mode), VoronoiAnalysis (tessellation, thresholds), PTM (RMSD cutoff) and CNA (flavor) record
+  their choices too since 2026-12-21. Since
   2026-12-13 (D132) the 183 `search_api` queries of all saved runs were checked: the search found
   the right step for nearly all of them, and the hand-written code that was left computed numbers
   the step did not give (g(r)'s first peak, minimum and shell count, the mean bond angle), which
@@ -79,11 +80,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## Next
 
-- Left from the LAMMPS follow-ups (D139): lag analyses (MSD, VACF) of frames unevenly spaced in
-  time (`fix dt/reset` with a dump every N steps) count frames; they could resample onto even
-  times or bin lags by `run_info().frame_times`. A sparse dump without `ix iy iz` is unwrapped by
-  minimum image without a warning that atoms may have moved more than half the box between
-  frames.
+- Left from the LAMMPS follow-ups (D139): MSD and VACF resample frames unevenly spaced in time
+  (`frame_times=`, passed on by the verbs); the other lag steps (`NonGaussianParameter`,
+  `SelfIntermediateScattering`, `VanHove`, `IonicConductivity`, `LindemannIndex`) still count
+  frames there. Linear resampling smooths the shortest lags when the stored frames are far
+  apart; binning lags by time would not.
 
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): measured 2026-12-11 (docs/developer/ai-eval.md).
   Write analysis cells is on by default since D130. Left: try the agent skill in Codex (not
@@ -96,9 +97,9 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   you mix with ASE and pymatgen" rather than OVITO compatibility.
 - Left from the 2026-12-11 Ask AI probe ([results](developer/ai-eval.md#2026-12-11-the-researcher-probes-again-opus-and-sonnet)):
   Opus and Sonnet called `add_modifier`, which the coding agent is not offered, with made-up
-  arguments (seven times; `Toolset.call` runs built-in tools by name because plugin tools call
-  them so): telling the model's calls from a plugin's would let the first get the "write a cell"
-  hint. Single cases the models fixed themselves: `show(..., columns=[...])`,
+  arguments (seven times); since 2026-12-21 the agent loop marks the model's own calls
+  (`Toolset.call(..., model=True)`) and such a call that fails gets the cell to write with its
+  error, while plugin tools still call built-in tools by name. Single cases the models fixed themselves: `show(..., columns=[...])`,
   `data.particles.types`/`.bonds`, `Table.to_dataframe()`, `ParticleIdentifier` in Python.
 - Left from the 2026-10-29 Ask AI probe: no primitive/standardized cell step (both models wrote a
   spglib Python step; structure editing is deferred).
@@ -129,14 +130,14 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
   beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning; the
   attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,
-  `SelectExpression.`, OVITO's names); the warning is checked only on the frame being shown,
-  not inside trajectory-wide sweeps.
-- Unit labels, left after D105: a LAMMPS NEB (`lammps-neb`) gets no unit style from its logs,
-  so its energies are labeled eV; covalent-radius bonds and `check_run` distances assume Å for
-  non-Å styles; H5MD and MDAnalysis writers invent times; text output (`[Time]` labels,
-  `describe`) does not carry units yet; the trajectory-lines "Time" column is a step count;
-  the conductivity (S/cm) of `IonicConductivity` has no meaning in lj units and is not
-  flagged; extxyz velocities written by other tools than ASE are taken as ASE's Å/fs.
+  `SelectExpression.`, OVITO's names; CLAUDE.md keeps OVITO's attribute names, so changing them
+  is the owner's call). The overwrite warning is checked inside trajectory-wide sweeps too
+  since 2026-12-21.
+- Unit labels, left after D105: covalent-radius bonds and `check_run` distances assume Å for
+  non-Å styles; H5MD and MDAnalysis writers invent times; `[Time]` labels in text output carry
+  no unit yet (`describe_frame` names the steps' units and the unit style); the
+  trajectory-lines "Time" column is a step count; extxyz velocities written by other tools than
+  ASE are taken as ASE's Å/fs.
 - API stability, left after D104: old names that still work (`XxxModifier`, `Modifier.ALIASES`)
   give no DeprecationWarning (decide at the 1.0 cleanup); the snapshot does not hold the names a
   step writes into a frame, the options plugins add to `settings.json` or the public attributes
@@ -146,13 +147,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   properties or types that are no element symbols when the atom count changes (ASE has no place
   for them), so they are dropped with the warning; surfaces (polyhedra) are kept as they were
   even when the atoms moved.
-- Left from the nine defects of D102: `bonds=True` means a cutoff to `render()` and automatic bonds
-  to `view()`; expressions do not take OVITO's `!` for not, and `a | 1.5` still gives Python's
-  message; a value a Python step reads through its own module's attribute (`mymodule.SCALE`) or
+- Left from the nine defects of D102 (`render(bonds=True)`, OVITO's `!`, `a | 1.5` and
+  `load(index=0)` fixed 2026-12-21): a value a Python step reads through its own module's attribute (`mymodule.SCALE`) or
   `globals()[...]` is not part of the step's fingerprint, and a large writeable array is read at
   every `compute` (it warns; keeping the fingerprint for the length of a movie export would
-  help); the Korean glossary of `search_api` covers the terms of the eval tasks, not the field;
-  `load(path, index=0)` gives ASE's raw "multiple values for keyword argument".
+  help); the Korean glossary of `search_api` covers the terms of the eval tasks, not the field.
 - Activity bar: buttons cannot be reordered by dragging yet (hiding and the … overflow menu work).
 - Menus after the 2026-10-23 review: right-click menus still mix entries with and without icons;
   context menus have no mnemonics; Edit has no Find in notebook; the Keyboard shortcuts window lists

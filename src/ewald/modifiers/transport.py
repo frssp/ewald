@@ -50,6 +50,10 @@ def _masses(types):
     return out
 
 
+#: the unit styles :class:`IonicConductivity` can give S/cm in (Å, e; ewald's times in ps)
+CONDUCTIVITY_STYLES = (None, "metal", "real")
+
+
 class IonicConductivity(_TrajectoryModifier):
     """Ionic conductivity from the collective charge displacement, its Nernst-Einstein estimate
     and the Haven ratio.
@@ -95,6 +99,23 @@ class IonicConductivity(_TrajectoryModifier):
         data.attributes.update(attrs)
         self._label_units(data, ["conductivity"])
         data.units["IonicConductivity.conductivity"] = data.units["IonicConductivity.nernst_einstein_conductivity"] = "S/cm"
+        style = self._style(data)
+        if style not in CONDUCTIVITY_STYLES:
+            # S/cm needs Å, ps, e and K: reduced (lj) or other lengths give a number that means nothing
+            from .. import choices
+            from ..units import unit
+
+            for name in ("IonicConductivity.conductivity", "IonicConductivity.nernst_einstein_conductivity"):
+                data.attributes[name] = float("nan")
+                data.units.pop(name, None)
+            note = (f"no conductivity in S/cm: the run is in LAMMPS {style} units (lengths in {unit('length', style)}), "
+                    "so both conductivities are NaN; the Haven ratio and the charge MSD stand")
+            choices.note(data.attributes, "IonicConductivity", note)
+            if not self.__dict__.get("_warned_style"):
+                import warnings
+
+                self._warned_style = True
+                warnings.warn(f"IonicConductivity: {note}", RuntimeWarning, stacklevel=2)
 
     def _charges(self, first, traj):
         types = np.asarray(traj["types"]).astype(str)

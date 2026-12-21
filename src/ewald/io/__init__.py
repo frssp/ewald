@@ -795,6 +795,11 @@ def import_file(path, format: str | None = None, frames=None, **kwargs):
     """
     from ..pipeline import Pipeline
 
+    if "index" in kwargs:   # ASE's read(path, index=...): ase.io.read said "multiple values for 'index'"
+        err = TypeError(f"load()/import_file() takes no index=; frames={kwargs['index']!r} keeps those frames, "
+                        "as ASE's index does (frames=0 the first, frames='::10' every tenth, frames=-1 the last)")
+        err.reader_keyword = True
+        raise err
     if _in_memory(path):
         if format is not None or kwargs:
             raise TypeError("format and reader options apply to files, not to frames in memory")
