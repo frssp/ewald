@@ -725,7 +725,7 @@ def test_panel_headers_line_up_and_buttons_use_icons(app, pipe):
 
 def test_menu_audit_fixes(app, cu_fcc):
     """Insert › Analysis greys out trajectory analyses for one frame; the palette lists each step
-    once (Insert › Step), skips greyed-out ones and has the menus filled on opening; Window ›
+    once (Insert › Step), lists greyed-out ones greyed with the reason and has the menus filled on opening; Window ›
     Command palette carries Ctrl+K; one entry each for Ask Claude, Run all and the plugin file."""
     from PySide6 import QtGui
 
@@ -752,6 +752,21 @@ def test_menu_audit_fixes(app, cu_fcc):
     assert not steps["Mean squared displacement / diffusion"].isEnabled()
     assert "trajectory" in steps["Mean squared displacement / diffusion"].toolTip()
     assert not steps["Isosurface"].isEnabled() and steps["Common neighbor analysis"].isEnabled()
+    # the palette (Ctrl+K and + Step) lists those greyed, with the reason, after the steps that work
+    from ewald.gui.palette import UNAVAILABLE, CommandPalette, Unavailable
+
+    entries = menu_entries(w.step_menu)
+    msd = next(e for e in entries if e[0] == "Mean squared displacement / diffusion")
+    assert isinstance(msd[2], Unavailable) and "trajectory" in msd[2].reason
+    pal = CommandPalette(entries, w)
+    pal.edit.setText("mean squared")
+    rows = [pal.list.item(k) for k in range(pal.list.count())]
+    grey = next(r for r in rows if r.text() == msd[0])
+    assert grey.data(UNAVAILABLE) == msd[2].reason and pal.list.currentItem() is not grey
+    pal.list.setCurrentItem(grey)
+    count = len(w.pipeline.modifiers)
+    pal._run()                                           # Enter on a greyed step adds nothing
+    assert len(w.pipeline.modifiers) == count
     w.close()
 
 def test_menu_ux_review(app, cu_fcc):
@@ -874,6 +889,15 @@ def test_menu_reorganization(app, cu_fcc, tmp_path, monkeypatch):
     pal._run()
     pal = CommandPalette(entries, w)
     assert pal.list.item(0).text().startswith("Zoom to fit") and palette.RECENT == ["Zoom to fit"]
+    # ... and keeps them for the next session (recent_commands.json in the config folder)
+    assert palette.recent_commands_path().read_text(encoding="utf-8") == '["Zoom to fit"]'
+    monkeypatch.setattr(palette, "RECENT", [])
+    monkeypatch.setattr(palette, "_RECENT_LOADED", False)
+    assert palette.load_recent_commands() == ["Zoom to fit"]
+    palette.recent_commands_path().write_text("not json", encoding="utf-8")
+    monkeypatch.setattr(palette, "RECENT", [])
+    monkeypatch.setattr(palette, "_RECENT_LOADED", False)
+    assert palette.load_recent_commands() == []           # a broken file is no recent commands
     w.close()
 
 def test_search_box_centered_and_step_button(app, cu_fcc, monkeypatch):
@@ -907,8 +931,9 @@ def test_search_box_centered_and_step_button(app, cu_fcc, monkeypatch):
     current = view.current
     view.toolbar.step_button.click()
     pal = opened.pop()
-    labels = [label for label, _kind, _fn in pal.entries]
-    assert "Common neighbor analysis" in labels and "Mean squared displacement / diffusion" not in labels  # one frame
+    labels = [label for label, _kind, fn in pal.entries if not isinstance(fn, palette.Unavailable)]
+    greyed = [label for label, _kind, fn in pal.entries if isinstance(fn, palette.Unavailable)]
+    assert "Common neighbor analysis" in labels and "Mean squared displacement / diffusion" in greyed  # one frame
     assert pal.edit.placeholderText() == "Search steps…"
     pal.edit.setText("common neighbor")
     pal._run()

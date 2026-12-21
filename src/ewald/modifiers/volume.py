@@ -124,10 +124,19 @@ def plane_axes(cell, normal):
     return u, np.cross(normal, u)
 
 
+#: The unit of the grid properties the readers write (:mod:`ewald.io.volumetric`): VASP charge
+#: files are divided by the cell volume, LOCPOT is in eV; a cube file's "Value" is as written.
+GRID_UNITS = {"Charge Density": "e/Å$^3$", "Magnetization": "e/Å$^3$", "Spin Up": "e/Å$^3$",
+              "Spin Down": "e/Å$^3$", "Potential": "eV"}
+
+
 def _plane_map(g, name, corners, normal, step, max_points: int = 400):
     """Values of grid property ``name`` on a rectangular (u, v) mesh over the section polygon
-    ``corners`` (Cartesian), NaN outside it: ``(u, v, z)`` with ``z[i, j]`` at ``(u[i], v[j])``,
-    in Angstrom from the polygon's lowest u and v."""
+    ``corners`` (Cartesian): ``(u, v, z, outline)`` with ``z[i, j]`` at ``(u[i], v[j])``, in
+    Angstrom from the polygon's lowest u and v, and ``outline`` the polygon's corners ``(n, 2)``
+    in the same (u, v). The mesh points within one mesh step outside the polygon hold values
+    too (the grid continued periodically), NaN beyond: so a plot clipped to the outline reaches
+    the cell's edge, where the mesh's own edge would be a staircase across an oblique cell."""
     u_ax, v_ax = plane_axes(g.domain.matrix, normal)
     c = corners.mean(0)
     pu, pv = (corners - c) @ u_ax, (corners - c) @ v_ax
@@ -139,14 +148,15 @@ def _plane_map(g, name, corners, normal, step, max_points: int = 400):
     gu, gv = np.linspace(pu.min(), pu.max(), nu), np.linspace(pv.min(), pv.max(), nv)
     U, V = np.meshgrid(gu, gv, indexing="ij")
     inside = np.ones(U.shape, bool)   # convex polygon in counter-clockwise order: left of every edge
-    tol = 1e-9 * max(span_u, span_v, 1.0)
+    margin = 1.5 * max(gu[1] - gu[0], gv[1] - gv[0])   # a mesh step (diagonal) beyond the edge
     for k in range(len(pu)):
         ax, ay, bx, by = pu[k], pv[k], pu[(k + 1) % len(pu)], pv[(k + 1) % len(pu)]
-        inside &= (bx - ax) * (V - ay) - (by - ay) * (U - ax) >= -tol * np.hypot(bx - ax, by - ay)
+        inside &= (bx - ax) * (V - ay) - (by - ay) * (U - ax) >= -margin * np.hypot(bx - ax, by - ay)
     z = np.full(U.shape, np.nan)
     pts = c + U[inside][:, None] * u_ax + V[inside][:, None] * v_ax
     z[inside] = g.interpolate(name, pts)
-    return gu - gu[0], gv - gv[0], z
+    outline = np.column_stack([pu - gu[0], pv - gv[0]])
+    return gu - gu[0], gv - gv[0], z, outline
 
 
 def _triangulate_polygon(points, step):
@@ -198,8 +208,10 @@ class GridSlice(Modifier):
 
     The same section is also a 2D table ``data.tables[identifier]``: in-plane axes ``u`` and
     ``v`` (Angstrom, ``u`` along the cell vector that lies most in the plane, ``v`` normal to it
-    in the plane) and the values ``z[i, j]`` at ``(u[i], v[j])``, NaN outside the cell. A view
-    cell draws it as a contour map, ``show(pipe, table="slice")``.
+    in the plane) and the values ``z[i, j]`` at ``(u[i], v[j])``, in the grid's unit (e/Å$^3$
+    for VASP charge densities, eV for LOCPOT), NaN beyond one mesh step outside the cell; its
+    attribute ``outline`` holds the section's corners in (u, v). A view cell draws it as a
+    contour map clipped to that outline, ``show(pipe, table="slice")``.
     """
 
     def __init__(self, miller=(0, 0, 1), distance: float = 0.5, property: str = "Charge Density",
@@ -242,12 +254,20 @@ class GridSlice(Modifier):
             vertex_properties={"Normal": np.broadcast_to(normal, verts.shape), "Color": colors})
         data.attributes[f"{self.identifier}.range"] = (lo, hi)
         hkl_normal = np.linalg.solve(g.domain.matrix, np.asarray(self.miller, float))   # h a* + k b* + l c*
-        u, v, z = _plane_map(g, self.property, frac @ g.domain.matrix + g.domain.origin,
-                             hkl_normal / np.linalg.norm(hkl_normal), step)
+        u, v, z, outline = _plane_map(g, self.property, frac @ g.domain.matrix + g.domain.origin,
+                                      hkl_normal / np.linalg.norm(hkl_normal), step)
         if self.scale == "log":
             z = np.log10(np.maximum(np.abs(z), 1e-12))
-        data.tables[self.identifier] = {"u": u, "v": v, label: z}
+        from ..verbs import Table
+
+        data.tables[self.identifier] = Table(self.identifier, {"u": u, "v": v, label: z},
+                                             attributes={"outline": outline})
         data.units[(self.identifier, "u")] = data.units[(self.identifier, "v")] = "Å"
+        unit = GRID_UNITS.get(self.property)
+        if unit is not None and self.scale == "linear":
+            data.units[(self.identifier, label)] = unit
+        elif unit is not None:
+            data.units[(self.identifier, label)] = f"log10 {unit}"
         if "ColorCoding.range" not in data.attributes:
             data.attributes["ColorCoding.property"] = label
             data.attributes["ColorCoding.cmap"] = self.cmap

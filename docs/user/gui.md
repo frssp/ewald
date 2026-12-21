@@ -374,7 +374,10 @@ opens the palette right below the box. It searches every menu action and every m
 (initials work too: `msd` finds Mean squared displacement); the letters that matched are
 highlighted, and each row shows its menu path and shortcut at the right. While you type, steps
 and other commands are listed under their own headers. With nothing typed, the commands you ran
-from it last come first.
+from it last come first, also from earlier sessions. Steps that cannot work on the current frame
+(a trajectory step on one frame, an isosurface without a grid) are listed greyed after the
+others, with the reason in place of the menu path, as the menus grey them out; the + Step list
+does the same.
 
 **Menu bar.** Each menu has one job. File opens (Open recent, Open example, Open from › Remote file,
 Location, NEB folder, Workflow folder), saves and exports (Export › Image, Data, Movie, Session).

@@ -793,6 +793,10 @@ def test_cells_drag_into_another_notebook_tab(app, monkeypatch):
     moved = start[n0 + 1:n0 + 3]
     first.select(src.cells[n0 + 1])
     first.select(src.cells[n0 + 2], extend=True)
+    from ewald.notebook import Output
+
+    src.cells[n0 + 1].outputs = [Output("text", "printed in the first notebook\n")]   # moves with the cell
+    src.cells[n0 + 1].count = 7
 
     mime = QtCore.QMimeData()
     mime.setData(CELL_MIME, src.cells[n0 + 2].id.encode())
@@ -816,6 +820,12 @@ def test_cells_drag_into_another_notebook_tab(app, monkeypatch):
     assert [c.source for c in dst.cells[:2]] == moved and len(dst.cells) == before + 2
     assert [c.source for c in src.cells] == [x for x in start if x not in moved]
     assert w.panel.tabs.currentWidget() is second and second.selected_cells == dst.cells[:2]
+    assert [o.data for o in dst.cells[0].outputs] == ["printed in the first notebook\n"]
+    assert dst.cells[0].count == 7 and dst.cells[0].state == "stale" and not dst.cells[1].outputs
+    app.processEvents()
+    shown = second.widget_for(dst.cells[0])
+    texts = [getattr(x, "toPlainText", getattr(x, "text", lambda: ""))() for x in shown.findChildren(QtWidgets.QWidget)]
+    assert any("printed in the first notebook" in str(t) for t in texts)
     assert second.undo() == "Move cells from " + src.name
     app.processEvents()
     assert len(second.notebook.cells) == before
@@ -1945,3 +1955,35 @@ def test_cell_bodies_change_their_cell_only_through_the_view(app, cu_path):
         assert len(view.history._undo) == undo + 1 and view.widget_for(cell) is vw
     finally:
         w.close()
+
+
+def test_find_in_notebook_jumps_to_the_line(app):
+    """Edit › Find in notebook (Ctrl+F) lists the cells' lines; the one picked is shown with its
+    line selected, and finding is not a recent command of the palette."""
+    from PySide6 import QtGui
+
+    from ewald.gui import palette
+    from ewald.gui.app import MainWindow
+
+    w = MainWindow()
+    w.panel.new_notebook()
+    w.show()
+    view = w.panel.view
+    view.add_cell("code", "alpha = 1\nneedle_value = 42")
+    view.add_cell("code", "beta = 2")
+    app.processEvents()
+    find = next(a for a in w.edit_menu.actions() if a.text() == "&Find in notebook…")
+    assert find.shortcut() == QtGui.QKeySequence(QtGui.QKeySequence.Find)
+    entries = view.find_entries()
+    hit = next(e for e in entries if e[0] == "needle_value = 42")
+    assert hit[1].startswith("Cell ")
+    before = list(palette.RECENT)
+    pal = palette.CommandPalette(entries, view, remember=False)
+    pal.edit.setText("needle")
+    assert pal.list.currentItem().text() == "needle_value = 42"
+    pal._run()
+    cell = next(c for c in view.notebook.cells if "needle_value" in c.source)
+    assert view.current is cell and palette.RECENT == before
+    editor = view.widget_for(cell).editor
+    assert editor.textCursor().selectedText() == "needle_value = 42"
+    w.close()

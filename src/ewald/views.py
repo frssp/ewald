@@ -290,9 +290,11 @@ def _draw_levels(ax, attributes, x, colors, ink="0.15", muted="0.35"):
     ax.set_ylim(ylo, yhi + top * (yhi - ylo))
 
 
-def _draw_grid(ax, columns: dict, units: dict, cmap: str = "viridis"):
+def _draw_grid(ax, columns: dict, units: dict, cmap: str = "viridis", outline=None):
     """A 2D column over the two 1D ones (``{"phi": a, "psi": b, "F": F}``, ``F[i, j]`` at
-    ``(a[i], b[j])``): filled contours with a color bar (free energy surfaces, grid slices)."""
+    ``(a[i], b[j])``): filled contours with a color bar (free energy surfaces, grid slices).
+    ``outline`` (``(n, 2)`` corners in x, y: a grid slice's section) clips the contours to it and
+    is drawn, so an oblique cell's edge is straight, not the mesh's staircase."""
     from .colormaps import get_colormap
     from .plotstyle import axis_label
 
@@ -310,7 +312,17 @@ def _draw_grid(ax, columns: dict, units: dict, cmap: str = "viridis"):
         raise ValueError(f"{zn} has shape {z.shape}; it must be ({xn}, {yn}) = ({len(x)}, {len(y)})")
     z = np.ma.masked_invalid(z)   # NaN: outside the section (grid slices of oblique cells)
     filled = ax.contourf(x, y, z.T, levels=20, cmap=get_colormap(cmap))
-    ax.contour(x, y, z.T, levels=filled.levels[::4], colors="k", linewidths=0.3, alpha=0.5)
+    lines = ax.contour(x, y, z.T, levels=filled.levels[::4], colors="k", linewidths=0.3, alpha=0.5)
+    ring = None if outline is None else np.asarray(outline, float)
+    if ring is not None and ring.ndim == 2 and ring.shape[1] == 2 and len(ring) >= 3:
+        from matplotlib.patches import Polygon
+
+        edge = Polygon(ring, closed=True, fill=False, edgecolor="0.3", linewidth=0.6, zorder=3)
+        ax.add_patch(edge)
+        for contours in (filled, lines):
+            contours.set_clip_path(edge)
+        ax.set_xlim(ring[:, 0].min(), ring[:, 0].max())
+        ax.set_ylim(ring[:, 1].min(), ring[:, 1].max())
     if units.get(xn) and units.get(xn) == units.get(yn) and units.get(xn) in ("Å", "nm", "bohr"):
         ax.set_aspect("equal")   # a map in space: one Angstrom is as long on both axes
     ax.figure.colorbar(filled, ax=ax, label=axis_label(zn, units.get(zn)))
@@ -337,7 +349,7 @@ def _draw(ax, title: str, columns: dict, histogram: str | None, show_title: bool
     units = units or {}
     names = list(columns)
     if histogram is None and any(np.asarray(columns[n]).ndim == 2 for n in names):
-        _draw_grid(ax, columns, units)
+        _draw_grid(ax, columns, units, outline=(attributes or {}).get("outline"))
         if show_title and title:
             ax.set_title(title)
         return

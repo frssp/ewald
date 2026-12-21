@@ -449,7 +449,9 @@ cell is part of a selection (Shift+click or Shift+Up/Down) the whole selection m
 puts it back. Steps move with their cells in the pipeline. Held over another notebook's tab, the
 drag opens that tab, so the cells can be dropped among its cells (dropped on the tab itself they
 go to the end); they leave the first notebook (Z there brings them back) and land as pasted cells
-do, without their outputs, one Undo in each notebook. The AI moves cells the same way, through its
+do, one Undo in each notebook. Code cells keep their outputs, marked stale since they ran in the
+other notebook; step and view cells run again there. Edit › **Find in notebook** (Ctrl+F) lists
+the lines of every cell to search; picking one shows its cell with the line selected. The AI moves cells the same way, through its
 `move_cell` tool (`count` moves a block). The `.py` button at the top shows the whole file.
 
 A notebook that loads several runs (`runs = load_runs("T*/XDATCAR")`) shows a run picker above its cells;

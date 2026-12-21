@@ -181,8 +181,9 @@ def test_grid_slice_values_and_legend(chgcar):
 
 
 def test_grid_slice_is_a_2d_table_for_a_contour_plot(chgcar, tmp_path):
-    """GridSlice also writes the section as a 2D table (u, v in Angstrom, NaN outside the cell), which a
-    view cell draws as a contour map with equal axes."""
+    """GridSlice also writes the section as a 2D table (u, v in Angstrom, values in the grid's unit,
+    NaN beyond one mesh step outside the cell, the section's outline), which a view cell draws as a
+    contour map with equal axes, clipped to the outline (no staircase along an oblique edge)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -198,7 +199,12 @@ def test_grid_slice_is_a_2d_table_for_a_contour_plot(chgcar, tmp_path):
     assert data.units[("slice", "u")] == data.units[("slice", "v")] == "Å"
     # (001) of a cell with a along x: u along a, v along y; the parallelogram spans 9 x 8 A
     assert u[-1] == pytest.approx(9.0, abs=1e-6) and v[-1] == pytest.approx(8.0, abs=1e-6)
-    assert np.isnan(z).any() and np.isfinite(z).mean() == pytest.approx(64 / 72, abs=0.03)
+    # values over the 64 A^2 parallelogram and one mesh step beyond its edge, NaN further out
+    assert np.isnan(z).any() and 64 / 72 < np.isfinite(z).mean() < 0.97
+    ring = t.attributes["outline"]
+    area = 0.5 * abs(np.dot(ring[:, 0], np.roll(ring[:, 1], 1)) - np.dot(ring[:, 1], np.roll(ring[:, 0], 1)))
+    assert area == pytest.approx(64.0, abs=1e-6)
+    assert data.units[("slice", "Charge Density")] == "e/Å$^3$"
     assert np.nanmax(z) == pytest.approx(data.attributes["slice.range"][1], rel=0.1)   # a mesh of its own
     # the Si Gaussian at fractional (0.5, 0.5): Cartesian (4.5, 4) from the corner at (0, 0)
     i, j = np.unravel_index(np.nanargmax(z), z.shape)
@@ -206,11 +212,15 @@ def test_grid_slice_is_a_2d_table_for_a_contour_plot(chgcar, tmp_path):
     fig = show(pipe, table="slice")
     ax = fig.axes[0]
     assert ax.get_aspect() == 1.0 and "u" in ax.get_xlabel() and "Å" in ax.get_xlabel()
+    edge = [p for p in ax.patches if p.__class__.__name__ == "Polygon"]
+    assert len(edge) == 1 and np.allclose(edge[0].get_xy()[:4], ring)   # the contours are clipped to it
+    assert "e/Å" in fig.axes[1].get_ylabel()                             # the color bar's unit
     fig.savefig(tmp_path / "slice.png")
     # log scale and an oblique plane
     pipe.modifiers[0] = GridSlice((1, 1, 0), 1.0, scale="log", identifier="diag")
     t = pipe.compute().tables["diag"]
     assert "log10 Charge Density" in t and np.isfinite(t["log10 Charge Density"]).any()
+    assert pipe.compute().units[("diag", "log10 Charge Density")] == "log10 e/Å$^3$"
 
 
 def test_grid_difference(chgcar, tmp_path):
