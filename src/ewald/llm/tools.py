@@ -152,6 +152,22 @@ CODING_TOOLS = frozenset({"list_cells", "read_cell", "insert_cell", "edit_cell",
                           "move_cell", "search_api", "report_missing_step", "python_api", "render_image", "get_view",
                           "describe_trajectory", "describe_selection", "check_run"})
 
+def hidden_tool_message(name: str, arguments: dict, pipe: str = "pipe") -> str:
+    """What a coding agent hears when it calls a tool it is not offered (``add_modifier`` and the
+    other fixed-cell tools, which ``Toolset.call`` runs by name for plugin tools): write the cell
+    yourself, with the step it named when there is one."""
+    step = arguments.get("name") if isinstance(arguments.get("name"), str) else None
+    if name == "add_modifier" and step and step.isidentifier():
+        params = arguments.get("params") if isinstance(arguments.get("params"), dict) else {}
+        args = ", ".join(f"{k}={v!r}" for k, v in params.items() if isinstance(k, str) and k.isidentifier())
+        cell = f"{pipe}.add({step}({args}))"
+        return (f"add_modifier is not one of your tools: you work by writing cells. Write the step as a cell "
+                f"with insert_cell and run it, e.g. `from ewald.modifiers import {step}` and `{cell}`; "
+                f"search_api('{step}') gives its parameters.")
+    return (f"{name} is not one of your tools: you work by writing cells (insert_cell, edit_cell, run_cell); "
+            "search_api finds the step or function to write in them.")
+
+
 #: Modifiers that run code or take Python objects: only PythonScript, and only with allow_code.
 _CODE_MODIFIERS = {"PythonScript"}
 _OBJECT_MODIFIERS = {"OvitoModifier"}
@@ -268,9 +284,21 @@ class Toolset:
         register(self, notebook)   # replaces plugin tools of the same name: built-in names win
         return notebook
 
-    def call(self, name: str, arguments: dict | None = None) -> ToolResult:
-        """Run tool ``name``; errors come back as ``is_error`` results, never raise."""
+    def call(self, name: str, arguments: dict | None = None, *, model: bool = False) -> ToolResult:
+        """Run tool ``name``; errors come back as ``is_error`` results, never raise. ``model``:
+        the model asked for it (the agent loop), not a plugin tool: then an error of a built-in
+        tool left out for a coding agent (:data:`CODING_TOOLS`) comes with the cell to write
+        instead (the models called ``add_modifier`` with made-up arguments)."""
         tool = self.tools.get(name)
+        out = self._call(name, tool, arguments)
+        if model and out.is_error and tool is not None and tool.offered() and not tool.plugin \
+                and name not in CODING_TOOLS and self.coding:
+            # a tool it is not offered, with made-up arguments: the cell to write
+            out = ToolResult(f"{out.text()}\n{hidden_tool_message(name, arguments or {}, self.pipeline_name)}",
+                             out.images, True)
+        return out
+
+    def _call(self, name: str, tool, arguments: dict | None) -> ToolResult:
         if tool is not None and not tool.offered():
             return ToolResult(f"{name} is not offered in this session (the user has not allowed it)", is_error=True)
         if tool is None:

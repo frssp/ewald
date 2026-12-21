@@ -39,8 +39,11 @@ from OUTCAR). LAMMPS `lj` units have no time in ps: `time_per_frame` stays `None
 A variable time step (LAMMPS `fix dt/reset`, as in a collision cascade) with a dump every N
 steps stores frames that are not evenly spaced in time. `run_info` then reads every frame's
 `ITEM: TIME` (or the log's `Time` at each frame's step) into `frame_times`, leaves
-`time_per_frame` at `None`, and `check_run` warns that lag analyses (MSD, VACF) count frames;
-plot per-frame numbers against `frame_times` (`show({"t (ps)": info.frame_times, ...})`).
+`time_per_frame` at `None`, and `check_run` warns that lag analyses count frames unless they get
+the frames' times. `msd(pipe)` and `vacf(pipe)` pass them on (`frame_times=`): the positions or
+velocities are resampled linearly onto even times of their mean spacing, so lags are times, and
+the step's `.choices` says so. Plot per-frame numbers against `frame_times`
+(`show({"t (ps)": info.frame_times, ...})`).
 `dump_modify every/time` writes frames evenly spaced in time instead, and their mean spacing
 becomes `time_per_frame`. Without `ITEM: TIME` or a `Time` column such a run has no time per
 frame at all (steps times the `timestep` command would be wrong), and a note says so.

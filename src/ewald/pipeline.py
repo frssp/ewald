@@ -633,7 +633,8 @@ SHARED_NAMES = frozenset({
 
 
 def _shared(name: str) -> bool:
-    return name in SHARED_NAMES or name.startswith("ColorCoding.")
+    # "<Step>.choices" gathers the choices of every step of that kind (ewald.choices.note adds to it)
+    return name in SHARED_NAMES or name.startswith("ColorCoding.") or name.endswith(".choices")
 
 
 def _refs(data: DataCollection) -> tuple:
@@ -716,6 +717,17 @@ def _note_writer(writers: dict, mod):
             writers[(kind, name)] = mod
 
 
+def _note_written(writers: dict, mod, refs: tuple, data: DataCollection):
+    """Record what ``mod`` wrote by the identity of the arrays before and after it (a sweep
+    keeps no :attr:`Modifier.last_output` to read it from)."""
+    _, props, attrs, tables, _, _ = refs
+    for kind, before, now in (("properties", props, data.particles), ("attributes", attrs, data.attributes),
+                              ("tables", tables, data.tables)):
+        for name, value in now.items():
+            if name not in before or before[name] is not value:
+                writers[(kind, name)] = mod
+
+
 def _check_overwrite(mod, refs: tuple, data: DataCollection, writers: dict):
     """Warn (once per name) when ``mod`` replaced a property, attribute or table that an earlier
     step wrote, with other values: the earlier result is gone below this step (D106). Steps that
@@ -724,6 +736,7 @@ def _check_overwrite(mod, refs: tuple, data: DataCollection, writers: dict):
     if mod.output is not None or isinstance(mod, PythonModifier) or data.count != refs[0]:
         return
     _, props, attrs, tables, _, _ = refs
+    warned = mod.__dict__.setdefault("_overwrite_warned", set())
     lost = []
     for kind, label, before, now in (("properties", "property", props, data.particles),
                                      ("attributes", "attribute", attrs, data.attributes),
@@ -731,10 +744,8 @@ def _check_overwrite(mod, refs: tuple, data: DataCollection, writers: dict):
         for name, value in now.items():
             earlier = writers.get((kind, name))
             if (earlier is not None and earlier is not mod and name in before and not _shared(name)
-                    and _differs(before[name], value)):
+                    and (kind, name) not in warned and _differs(before[name], value)):
                 lost.append((kind, label, name, earlier))
-    warned = mod.__dict__.setdefault("_overwrite_warned", set())
-    lost = [x for x in lost if (x[0], x[2]) not in warned]
     if not lost:
         return
     warned.update((x[0], x[2]) for x in lost)
@@ -1634,7 +1645,7 @@ class Pipeline:
             ctx = ComputeContext(frame, self, backend, modifier_index=index, cancel=cancel)
             before = None if sweep else _snapshot(data)
             named = mod.output is not None and not mod._OWN_OUTPUT
-            refs = _refs(data) if named or not sweep else None
+            refs = _refs(data)   # dicts of the arrays, not copies: cheap at every frame of a sweep too
             upstream = _upstream(data) if getattr(mod, "_verb", None) else None
             t0 = time.perf_counter()
             try:
@@ -1662,9 +1673,10 @@ class Pipeline:
                 _apply_output(mod, refs, data)
             if upstream is not None:
                 _keep_upstream(mod, upstream, data)
-            if sweep:
-                continue
             _check_overwrite(mod, refs, data, writers)
+            if sweep:   # every frame a trajectory step reads: a step may overwrite only on some frames
+                _note_written(writers, mod, refs, data)
+                continue
             mod.status = None
             mod.__dict__.pop("_missing_dependency", None)
             mod.last_time = time.perf_counter() - t0

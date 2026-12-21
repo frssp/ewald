@@ -132,3 +132,32 @@ def test_a_python_steps_output_name_survives_a_session(tmp_path, monkeypatch):
     kept, warning = session.modifier_from_dict(entry, allow_code=False)
     assert trusted.output == kept.output == "x" and warning
     assert session.modifier_to_dict(PythonModifier(stepmod.mark)).get("output") is None
+
+
+def test_overwrite_inside_a_trajectory_sweep_warns():
+    """The warning was checked only on the frame being shown: a step that replaces an earlier
+    result only on some frames went unseen when a trajectory step read the others."""
+    from ewald.modifiers import MeanSquaredDisplacement
+    from ewald.pipeline import Modifier
+
+    class Mark(Modifier):
+        def __init__(self, value: float = 1.0, only_later: bool = False):
+            self.value = value
+            self.only_later = only_later
+
+        def modify(self, data, ctx):
+            if not self.only_later or ctx.frame > 0:
+                data.attributes["Mark.value"] = self.value
+
+    frames = []
+    for k in range(4):
+        d = ewald.DataCollection.from_ase(__import__("ase.build", fromlist=["bulk"]).bulk("Cu", "fcc", a=3.61,
+                                                                                              cubic=True))
+        d.positions = d.positions + 0.01 * k
+        frames.append(d)
+    pipe = ewald.load(frames)
+    pipe.add(Mark(1.0))
+    pipe.add(Mark(2.0, only_later=True))
+    pipe.add(MeanSquaredDisplacement())
+    data, told = _compute(pipe)            # frame 0: the second Mark writes nothing there
+    assert len(told) == 1 and "attribute 'Mark.value'" in told[0]

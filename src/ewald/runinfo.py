@@ -527,9 +527,11 @@ def _dump_timing(info: RunInfo, pipe, n: int) -> bool:
         unit = "ps" if ps_per_unit is not None else ("τ" if units == "lj" else "time units")
         info.frame_times = [float(t) for t in (times - times[0]) * scale]
         info.notes.append(f"stored frames {gaps.min() * scale:.4g} to {gaps.max() * scale:.4g} {unit} apart "
-                          "by the dump's ITEM: TIME (a variable time step, fix dt/reset): no one time per frame, "
-                          "so lags are in frames; frame_times has each frame's time "
-                          "(dump_modify every/time writes evenly spaced frames)")
+                          "by the dump's ITEM: TIME (a variable time step, fix dt/reset): no one time per frame; "
+                          "frame_times has each frame's time, which the msd and vacf verbs pass on "
+                          "(MeanSquaredDisplacement/VelocityAutocorrelation(frame_times=...) resample "
+                          "onto even times; other lag analyses count frames; dump_modify every/time "
+                          "writes evenly spaced frames)")
         return False
     # evenly spaced: the mean over the whole run, not the first two frames (every/time jitters by a step)
     dtime = float(times[-1] - times[0]) / (len(times) - 1) if np.all(gaps > 0) else float(t1) - float(t0)
@@ -793,9 +795,10 @@ def _check_run(pipe, close_contact: float) -> RunCheck:
         add(Finding("info", "Assumed", note))
     if info.frame_times:
         add(Finding("warning", "Frames not evenly spaced in time",
-                    "a variable time step (fix dt/reset) with a dump every N steps: MSD, VACF and other lag "
-                    "analyses count frames, not time; run_info(pipe).frame_times has each frame's time "
-                    "(dump_modify every/time would write evenly spaced frames)"))
+                    "a variable time step (fix dt/reset) with a dump every N steps: lag analyses count frames, "
+                    "not time, unless given the frames' times; the msd and vacf verbs pass "
+                    "run_info(pipe).frame_times on (frame_times=, resampled onto even times), the other lag "
+                    "steps do not (dump_modify every/time would write evenly spaced frames)"))
     incomplete = list(getattr(src, "incomplete", []) or [])
     if incomplete:
         add(Finding("warning", "Files still being written or cut off", "; ".join(incomplete)))

@@ -957,7 +957,7 @@ _COMMON = ("filename", "size", "direction", "zoom", "camera", "renderer", "quali
 def render(data: DataCollection, filename=None, *, size=(1600, 1200), direction="iso",
            orthographic: bool = True, zoom: float = 1.0, background=None,
            transparent_background: bool = False, ambient_occlusion: bool | None = None,
-           legend: bool = True, show_cell: bool | None = None, bonds: float | None = None,
+           legend: bool = True, show_cell: bool | None = None, bonds: float | bool | None = None,
            radius_scale: float = 1.0, antialiasing: bool | None = None, text: str | None = None,
            camera: dict | None = None, renderer: str | None = None, samples: int | None = None,
            ao_samples: int | None = None, noise_threshold: float | None = None, shadows: bool | None = None,
@@ -968,7 +968,8 @@ def render(data: DataCollection, filename=None, *, size=(1600, 1200), direction=
     """Render one DataCollection to ``filename`` or return an RGB array.
 
     ``direction`` is a view vector *from* the scene to the camera, or one of
-    'x', 'y', 'z', '-x', ..., 'iso'. ``bonds=2.8`` draws bonds shorter than 2.8 A.
+    'x', 'y', 'z', '-x', ..., 'iso'. ``bonds=2.8`` draws bonds shorter than 2.8 A; ``bonds=True``
+    the automatic covalent bonds, as ``view(pipe, bonds=True)`` does.
     ``camera`` (see :func:`camera_state`) reproduces an interactive view exactly.
     ``region=(x, y, height)`` renders only that part of the view: the GUI Render frame, as fractions of
     the view height (see :mod:`ewald.framing`); None shows the whole view height, centered.
@@ -1047,6 +1048,14 @@ def render(data: DataCollection, filename=None, *, size=(1600, 1200), direction=
     from .color_rule import take
 
     data = take(data, scene_kwargs, scene_kwargs.get("frame", 0))
+    if bonds is True:   # as view(bonds=True): the automatic covalent bond table, not a 1 Å cutoff
+        from .view3d import BOND_AUTO_LIMIT
+
+        bonds = None
+        if not scene_kwargs.get("bond_pairs") and 0 < data.count <= BOND_AUTO_LIMIT:
+            from .bonds import covalent_pairs
+
+            scene_kwargs["bond_pairs"] = covalent_pairs(np.unique(np.asarray(data.types)), 1.15)
     if labels is not None and labels is not False:
         from .overlays import label_params
 

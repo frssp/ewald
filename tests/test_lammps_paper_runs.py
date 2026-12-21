@@ -297,8 +297,11 @@ def test_image_flags_unwrap_a_sparse_dump_exactly(tmp_path, crlf):
     # frame by frame (a step above that moves atoms) and after WrapAtoms (counts follow the move)
     assert np.allclose(msd("dump.sparse", AffineTransformation(np.eye(3))), exact, atol=1e-4)
     assert np.allclose(msd("dump.sparse", WrapAtoms()), exact, atol=1e-4)
-    # without flags minimum image is all there is, and it misses the long jumps
-    assert not np.allclose(msd("dump.noflags"), exact, rtol=0.05)
+    # without flags minimum image is all there is, and it misses the long jumps: it says so
+    with pytest.warns(RuntimeWarning, match="minimum image"):
+        pipe = import_file(tmp_path / "dump.noflags")
+        pipe.add(MeanSquaredDisplacement())
+        assert not np.allclose(pipe.compute().tables["msd"]["MSD"], exact, rtol=0.05)
 
 
 def test_image_flags_survive_an_mpi_order(tmp_path):
@@ -397,3 +400,92 @@ def test_variable_timestep_gives_each_frame_its_time(tmp_path, crlf):
            .replace("   0.13            0.0008", "   0.0008").replace("   0.23            0.001 ", "   0.001 "), crlf)
     info = run_info(import_file(tmp_path / "dump.cascade"))
     assert info.time_per_frame is None and any("no ITEM: TIME" in n for n in info.notes)
+
+
+def test_uneven_frame_times_give_msd_lags_in_time(tmp_path):
+    """Frames unevenly spaced in time (fix dt/reset, dump every N steps) are resampled onto even
+    times when the step has ``frame_times``: a ballistic atom's MSD is then v^2 t^2 at every lag,
+    where counting frames gave a curve that depends on which frames are close together."""
+    from ewald import msd
+
+    times = np.array([0.0, 0.02, 0.05, 0.13, 0.23, 0.30, 0.41, 0.50])
+    v = np.array([1.0, 0.5, 0.0])
+    true = 2.0 + times[:, None, None] * v[None, None, :] + np.zeros((len(times), 3, 3))
+    _write(tmp_path / "log.lammps", VARIABLE_LOG.replace("run 400", "run 700"))
+    _write(tmp_path / "dump.cascade", _dump_plain([(100 * k, true[k]) for k in range(len(times))],
+                                                  time=[float(t) for t in times]))
+    pipe = import_file(tmp_path / "dump.cascade")
+    pipe.add(MeanSquaredDisplacement(frame_times=list(times), by_type=False))
+    table = pipe.compute().tables["msd"]
+    t = np.asarray(table["Time"])
+    assert t[1] == pytest.approx(0.5 / 7)        # the mean spacing
+    assert np.allclose(table["MSD"], (v @ v) * t ** 2, rtol=1e-6, atol=1e-9)
+    # the verb passes run_info's frame times and says so in the step's choices
+    pipe = import_file(tmp_path / "dump.cascade")
+    out = msd(pipe)
+    assert pipe.modifiers[-1].frame_times == pytest.approx(list(times))
+    assert any("resampled" in c for c in out.choices)
+    assert out.units.get("Time") == "ps"
+
+
+def test_resample_even_interpolates_linearly():
+    from ewald.kernels import resample_even
+
+    t = np.array([0.0, 1.0, 3.0])
+    v = np.array([[0.0], [1.0], [5.0]])
+    grid, out = resample_even(t, v, 1.0)
+    assert grid.tolist() == [0.0, 1.0, 2.0, 3.0]
+    assert out[:, 0].tolist() == [0.0, 1.0, 3.0, 5.0]
+    with pytest.raises(ValueError, match="increase"):
+        resample_even(np.array([0.0, 1.0, 1.0]), np.zeros((3, 1)), 0.5)
+
+
+def test_sparse_dump_unwrapped_by_minimum_image_warns(tmp_path):
+    """A dump without ix iy iz stored so rarely that atoms move about half the box between
+    frames is unwrapped by minimum image, which folds those steps back: now with a warning."""
+    from ewald.modifiers import UnwrapTrajectories
+
+    rng = np.random.default_rng(5)
+    true = 5.0 + np.cumsum(rng.normal(0, 4.0, (12, 10, 3)), axis=0)
+    _write(tmp_path / "dump.sparse", _dump_plain([(1000 * k, true[k] % 10.0) for k in range(12)]))
+    pipe = import_file(tmp_path / "dump.sparse")
+    pipe.add(MeanSquaredDisplacement())
+    with pytest.warns(RuntimeWarning, match="minimum image"):
+        pipe.compute()
+    pipe = import_file(tmp_path / "dump.sparse")
+    pipe.add(UnwrapTrajectories())
+    with pytest.warns(RuntimeWarning, match="half the box"):
+        pipe.compute(5)
+    # closely stored frames: no warning
+    close = 5.0 + np.cumsum(rng.normal(0, 0.2, (12, 10, 3)), axis=0)
+    _write(tmp_path / "dump.close", _dump_plain([(10 * k, close[k] % 10.0) for k in range(12)]))
+    pipe = import_file(tmp_path / "dump.close")
+    pipe.add(MeanSquaredDisplacement())
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        pipe.compute()
+
+
+def test_ionic_conductivity_in_lj_units_is_not_given_in_s_per_cm(tmp_path):
+    """S/cm needs Å, ps, e and K: a reduced-units (lj) run gave a number that meant nothing."""
+    from ewald.modifiers import IonicConductivity
+
+    rng = np.random.default_rng(4)
+    true = 5.0 + np.cumsum(rng.normal(0, 0.1, (20, 4, 3)), axis=0)
+    text = _dump_plain([(10 * k, true[k]) for k in range(20)])
+    lj = text.replace("ITEM: TIMESTEP", "ITEM: UNITS\nlj\nITEM: TIMESTEP")
+    for name, body, ok in (("dump.metal", text, True), ("dump.lj", lj, False)):
+        _write(tmp_path / name, body)
+        pipe = import_file(tmp_path / name)
+        pipe.add(IonicConductivity(charges={"1": 1.0}, time_per_frame=0.1, temperature=1.0))
+        if ok:
+            d = pipe.compute()
+        else:
+            with pytest.warns(RuntimeWarning, match="lj units"):
+                d = pipe.compute()
+        sigma = d.attributes["IonicConductivity.conductivity"]
+        assert np.isfinite(sigma) == ok
+        assert np.isfinite(d.attributes["IonicConductivity.haven_ratio"])
+        assert ("S/cm" in d.attributes["IonicConductivity.choices"]) != ok

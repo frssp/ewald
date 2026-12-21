@@ -445,6 +445,7 @@ def unwrap(positions, cells=None, pbc=(True, True, True), backend=None, images=N
     cells = np.asarray(cells, dtype=float)
     if cells.ndim == 2:
         cells = np.broadcast_to(cells, (len(x), 3, 3))
+    warn_long_steps(long_steps(positions, cells, pbc), x.shape[0] - 1, x.shape[1])
     if xp is np and HAVE_NUMBA:   # one pass per atom on every core, no (T, N, 3) temporaries
         out = np.empty_like(x)
         _unwrap_numba(np.ascontiguousarray(x), np.ascontiguousarray(cells[1:]),
@@ -497,6 +498,67 @@ def wrapped_jumps(positions, cells=None, pbc=(True, True, True), chunk: int = 64
         f = np.matmul(step, np.linalg.inv(cells[a:b]))
         count += int(np.count_nonzero(np.abs(f[..., axes]) > 0.5))
     return count
+
+
+#: A frame-to-frame step longer than this fraction of the cell (after minimum image) is too long
+#: to be sure of: the atom may as well have gone the other way round (:func:`long_steps`).
+LONG_STEP = 0.35
+
+
+def long_steps(positions, cells=None, pbc=(True, True, True), limit: float = LONG_STEP, chunk: int = 64) -> int:
+    """How many frame-to-frame steps of a wrapped ``(T, N, 3)`` trajectory are longer than
+    ``limit`` of the cell along a periodic axis after minimum image: the steps minimum-image
+    unwrapping (:func:`unwrap` without image counts) cannot be sure of, since an atom that moved
+    half a cell or more between stored frames is folded back the short way. Many of them mean
+    the frames are stored too far apart (a sparse dump without ``ix iy iz``). Read in pieces of
+    ``chunk`` frames."""
+    x = np.asarray(positions)
+    if cells is None or not np.any(pbc) or len(x) < 2:
+        return 0
+    cells = np.asarray(cells, dtype=float)
+    if cells.ndim == 2:
+        cells = np.broadcast_to(cells, (len(x), 3, 3))
+    axes = np.asarray(pbc, dtype=bool)
+    count = 0
+    for a in range(1, len(x), chunk):
+        b = min(a + chunk, len(x))
+        step = np.asarray(x[a:b], dtype=np.float64) - np.asarray(x[a - 1:b - 1], dtype=np.float64)
+        f = np.matmul(step, np.linalg.inv(cells[a:b]))[..., axes]
+        count += int(np.count_nonzero(np.any(np.abs(f - np.round(f)) > limit, axis=-1)))
+    return count
+
+
+def warn_long_steps(count: int, steps: int, atoms: int, stacklevel: int = 3):
+    """Warn that ``count`` of the ``steps * atoms`` frame-to-frame steps were too long to unwrap
+    by minimum image with certainty (:func:`long_steps`)."""
+    if count <= 0:
+        return
+    import warnings
+
+    warnings.warn(f"unwrapping by minimum image: {count} of {steps * atoms} frame-to-frame steps of the atoms "
+                  f"are longer than {LONG_STEP:.0%} of the cell, so those atoms may have moved half the box or "
+                  "more between stored frames and been folded back the short way (MSD and D too small). "
+                  "Write the image flags (LAMMPS dump ... ix iy iz, or xu yu zu) or store frames more often.",
+                  RuntimeWarning, stacklevel=stacklevel)
+
+
+def resample_even(times, values, step: float):
+    """``values`` (``(T, ...)``, one row per time of ``times``, increasing) linearly interpolated
+    onto the even times ``times[0], times[0] + step, ...`` up to ``times[-1]``: frames stored
+    unevenly in time (a variable time step, LAMMPS ``fix dt/reset``) as a lag analysis (MSD,
+    VACF) needs them. Returns ``(even_times, resampled)``."""
+    t = np.asarray(times, dtype=float)
+    v = np.asarray(values)
+    if len(t) != len(v):
+        raise ValueError(f"{len(t)} times for {len(v)} frames")
+    if len(t) < 2 or not step > 0:
+        return t, v
+    if np.any(np.diff(t) <= 0):
+        raise ValueError("frame times must increase from frame to frame")
+    grid = t[0] + np.arange(int(np.floor((t[-1] - t[0]) / step + 1e-9)) + 1) * step
+    i = np.clip(np.searchsorted(t, grid, side="right") - 1, 0, len(t) - 2)
+    w = ((grid - t[i]) / (t[i + 1] - t[i])).reshape((-1,) + (1,) * (v.ndim - 1))
+    return grid, v[i] * (1.0 - w) + v[i + 1] * w
 
 
 def unwrap_unless(positions, cells, pbc, unwrapped: bool, backend=None, who: str = "this step", images=None):

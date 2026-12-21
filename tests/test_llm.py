@@ -31,6 +31,20 @@ def test_describe_frame(cu_fcc):
     json.dumps(d)  # JSON-ready
 
 
+def test_describe_frame_names_units(cu_fcc):
+    """``describe`` gave numbers without units: a step's recorded units and the run's unit style."""
+    data = cu_fcc.copy()
+    data.attributes["MeanSquaredDisplacement.diffusion_coefficient"] = 0.1
+    data.units["MeanSquaredDisplacement.diffusion_coefficient"] = "Å$^2$/ps"
+    d = describe_frame(data, cutoff=None, rdf_peaks_=False)
+    assert d["attribute_units"] == {"MeanSquaredDisplacement.diffusion_coefficient": "Å$^2$/ps"}
+    assert "unit_system" not in d
+    data.attributes["Units"] = "real"
+    d = describe_frame(data, cutoff=None, rdf_peaks_=False)
+    assert d["unit_system"] == {"style": "real", "length": "Å", "energy": "kcal/mol"}
+    json.dumps(d)
+
+
 def test_health_check_flags_overlap(cu_fcc):
     data = cu_fcc.copy()
     pos = data.positions.copy()
@@ -683,6 +697,13 @@ def test_a_toolset_that_runs_cells_works_as_a_coding_agent():
     assert offered <= tools_mod.CODING_TOOLS and {"run_cell", "search_api", "insert_cell"} <= offered
     assert {"compute_rdf", "add_modifier", "set_view"} <= {d["name"] for d in plain.definitions()}
     assert not coder.call("list_styles").is_error              # left out of the offer, still callable
+    # ... by plugin tools; the model itself gets the cell to write instead (it made up arguments)
+    told = coder.call("add_modifier", {"name": "CoordinationAnalysis", "params": {"cutof": 3.0}}, model=True)
+    assert told.is_error and "pipe.add(CoordinationAnalysis(cutof=3.0))" in told.text()
+    assert "insert_cell" in coder.call("set_view", {"no_such_setting": True}, model=True).text()
+    assert "insert_cell" not in coder.call("add_modifier", {"name": "Nope"}).text()   # a plugin tool's call
+    assert not coder.call("search_api", {"query": "rdf"}, model=True).is_error
+    assert not plain.call("list_styles", model=True).is_error   # offered without run_cell
     assert "coding agent" in system_prompt(True) and "add_modifier" not in system_prompt(True)
     assert SYSTEM_PROMPT == system_prompt(False) and "add_modifier" in SYSTEM_PROMPT
     client = NS(beta=NS(messages=NS(create=None)))

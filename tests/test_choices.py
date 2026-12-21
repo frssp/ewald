@@ -81,3 +81,29 @@ def test_structure_factor_says_which_auto_method_ran():
     assert "Debye equation" in pipe.compute(0).attributes["StructureFactor.choices"]
     pipe.modifiers[-1].method = "debye"                 # asked for: not a choice of the step
     assert "StructureFactor.choices" not in pipe.compute(0).attributes
+
+
+def test_bonds_voronoi_and_structure_steps_say_their_cutoffs():
+    """CreateBonds' cutoffs by mode, Voronoi's tessellation and thresholds, the PTM RMSD cutoff and
+    the CNA flavor were not recorded (left from D132)."""
+    from ase.build import bulk
+
+    from ewald.modifiers import CommonNeighborAnalysis, CreateBonds, PolyhedralTemplateMatching, VoronoiAnalysis
+
+    pipe = load(bulk("NaCl", "rocksalt", a=5.6, cubic=True).repeat(2))
+    pipe.add(CreateBonds(mode="covalent"))
+    pipe.add(CreateBonds(cutoff=3.0, lower_cutoff=0.5))
+    pipe.add(VoronoiAnalysis(face_threshold=0.1))
+    pipe.add(PolyhedralTemplateMatching(rmsd_cutoff=0))
+    pipe.add(CommonNeighborAnalysis(mode="fixed", cutoff=3.5, output="cna"))
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)   # two CreateBonds steps: choices gather, no overwrite
+        got = choices.of(pipe.compute().attributes)
+    assert "covalent radii times 1.15" in got["CreateBonds"] and "Cl-Na 3.08 Å" in got["CreateBonds"]
+    assert "closer than 3 Å (mode 'uniform'), none shorter than 0.5 Å" in got["CreateBonds"]
+    assert "faces under 0.1 Å$^2$" in got["VoronoiAnalysis"]
+    assert "no RMSD cutoff" in got["PolyhedralTemplateMatching"]
+    assert "one cutoff of 3.5 Å" in got["CommonNeighborAnalysis"]
+    assert "FCC, HCP, BCC, ICO (the default set)" in got["CommonNeighborAnalysis"]

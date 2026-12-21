@@ -199,6 +199,16 @@ def describe_frame(data: DataCollection, cutoff: float | str | None = "auto", rd
              for k, v in data.attributes.items() if np.isscalar(v)}
     if attrs:
         desc["attributes"] = attrs
+        from ..units import attribute_units
+
+        units = attribute_units(data, attrs)
+        if units:
+            desc["attribute_units"] = units   # what the steps' numbers are in (D105 labels)
+    from ..units import system, unit
+
+    style = system(data)
+    if style is not None:   # lengths, densities and distances above are in this style's units
+        desc["unit_system"] = {"style": style, "length": unit("length", style), "energy": unit("energy", style)}
     desc["warnings"] = warnings
     return desc
 

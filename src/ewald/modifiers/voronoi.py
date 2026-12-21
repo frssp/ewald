@@ -43,6 +43,25 @@ class VoronoiAnalysis(Modifier):
         self.only_selected = only_selected
         self.num_threads = num_threads
 
+    def _choices(self, has_cell: bool) -> list:
+        """How the cells were made and which faces counted, in words (``VoronoiAnalysis.choices``)."""
+        out = ["radical tessellation weighted by 'Radius' (use_radii)" if self.use_radii
+               else "plain Voronoi tessellation (atoms of equal size; use_radii=False)"]
+        limits = []
+        if self.face_threshold > 0:
+            limits.append(f"faces under {self.face_threshold:g} Å$^2$")
+        if self.relative_face_threshold > 0:
+            limits.append(f"faces under {self.relative_face_threshold:g} of the cell's surface")
+        if self.edge_threshold > 0:
+            limits.append(f"edges under {self.edge_threshold:g} Å")
+        out.append("not counted for coordination and indices: " + ", ".join(limits) if limits
+                   else "every face counts for coordination and indices, however small (no thresholds)")
+        if self.only_selected:
+            out.append("only the selected atoms tessellated")
+        if not has_cell:
+            out.append("no cell: a non-periodic box 1 Å beyond the atoms")
+        return out
+
     def modify(self, data, ctx):
         native = _native()
         n_all = data.count
@@ -112,6 +131,9 @@ class VoronoiAnalysis(Modifier):
         data.attributes["Voronoi.max_face_order"] = max_order
         data.attributes["Voronoi.volume_sum"] = float(data.particles["Atomic Volume"].sum())
         data.tables["voronoi-coordination"] = _coordination_table(data.particles["Coordination"], data.types, subset)
+        from .. import choices
+
+        choices.note(data.attributes, "VoronoiAnalysis", *self._choices(data.cell.is_valid))
         if self.compute_indices:
             width = min(max(max_order, 1), native.FACE_ORDER_STORAGE_LIMIT)
             data.particles["Voronoi Index"] = full("indices", (width,), np.int32)

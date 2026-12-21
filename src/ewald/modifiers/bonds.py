@@ -58,6 +58,22 @@ class CreateBonds(Modifier):
             new = find_bonds(data, pairs=pairs, lower_cutoff=self.lower_cutoff, backend=ctx.backend)
         data.bonds = new if data.bonds is None else data.bonds.extend(new)
         data.attributes["CreateBonds.num_bonds"] = new.count
+        from .. import choices
+
+        choices.note(data.attributes, "CreateBonds", self._choice(pairs if self.mode != "uniform" else None))
+
+    def _choice(self, pairs) -> str:
+        """The cutoffs this step bonded with, in words (``CreateBonds.choices``)."""
+        lower = f", none shorter than {self.lower_cutoff:g} Å" if self.lower_cutoff > 0 else ""
+        if self.mode == "uniform":
+            return f"bonds between all atoms closer than {self.cutoff:g} Å (mode 'uniform'){lower}"
+        rows = normalize_pairs(pairs)
+        shown = [f"{a}-{b} {lo:g}-{hi:g} Å" if lo > 0 else f"{a}-{b} {hi:.3g} Å" for a, b, lo, hi, _ in rows
+                 if hi > 0][:12]
+        more = f" and {len(rows) - 12} more" if len(rows) > 12 else ""
+        how = (f"covalent radii times {self.factor:g} (mode 'covalent', VESTA's default)" if self.mode == "covalent"
+               else "the pair table given (mode 'pairwise')")
+        return f"bond cutoffs from {how}: {', '.join(shown) or 'no pair bonded'}{more}{lower}"
 
 
 def _identifiers(data):
