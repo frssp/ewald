@@ -1872,7 +1872,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   chooses for isosurfaces and slices, and `TimeAveraging`'s `<name> (Average)`.
 - **Considered:** keeping OVITO's names (two spellings of one rule); renaming without aliases
   (breaks saved notebooks at once).
-- **Landed:** public PR #N.
+- **Landed:** public PR #224.
 
 ## Adding an entry
 
