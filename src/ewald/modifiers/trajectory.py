@@ -812,7 +812,7 @@ class TimeSeries(_TrajectoryModifier):
     ``operate_on`` is an attribute name or a tuple of names; None takes every numeric
     attribute of the first frame. Writes ``tables['time-series']`` with ``Frame``,
     ``Timestep`` and one column per attribute. Use it for any number per frame that a step or
-    the file already gives (``'PolyhedralTemplateMatching.counts.FCC'``, ``'WignerSeitz.vacancy_count'``,
+    the file already gives (``'PolyhedralTemplateMatching.counts.FCC'``, ``'WignerSeitzAnalysis.vacancy_count'``,
     a thermo column such as ``'Temp'``) instead of a Python loop over frames.
     """
 

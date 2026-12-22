@@ -136,7 +136,7 @@ def test_displacement_across_pbc(cu_fcc):
     ref.particles["Particle Identifier"] = np.arange(cu_fcc.count)
     d = Pipeline(StaticSource([ref, moved]), [CalculateDisplacements(0)]).compute(1)
     np.testing.assert_allclose(d["Displacement"][0], [-0.3, 0, 0], atol=1e-9)
-    assert d.attributes["MSD"] == pytest.approx(0.09 / cu_fcc.count)
+    assert d.attributes["CalculateDisplacements.msd"] == pytest.approx(0.09 / cu_fcc.count)
 
 
 def test_slice_replicate_color(cu_fcc):

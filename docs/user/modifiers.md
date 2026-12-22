@@ -515,14 +515,14 @@ data.attributes["SiteHopping.mean_residence_time"]    # ps
   NEBTools, so atoms wrapped differently in each image do not lengthen the path; with `Force` on the frames the profile is
   VTST's cubic spline through the energies with slopes from the force along the improved
   tangent, without forces a natural cubic spline. Writes `tables["NEB"]`,
-  `tables["NEB spline"]`, `NEB.Barrier`, `NEB.Reverse Barrier`, `NEB.Reaction Energy`,
-  `NEB.Spline Barrier`, `NEB.Saddle Image`, and on each image `NEB.Image`,
-  `NEB.Reaction Coordinate`, `NEB.Relative Energy`.
+  `tables["NEB spline"]`, `NebEnergyProfile.Barrier`, `NebEnergyProfile.Reverse Barrier`, `NebEnergyProfile.Reaction Energy`,
+  `NebEnergyProfile.Spline Barrier`, `NebEnergyProfile.Saddle Image`, and on each image `NebEnergyProfile.Image`,
+  `NebEnergyProfile.Reaction Coordinate`, `NebEnergyProfile.Relative Energy`.
 
 ```python
 pipe = import_file("neb.traj")                         # ASE NEB: every optimizer step, 7 images each
 pipe.modifiers.append(NebEnergyProfile(images=7))
-pipe.compute(-1).attributes["NEB.Spline Barrier"]
+pipe.compute(-1).attributes["NebEnergyProfile.Spline Barrier"]
 ```
 
 ## Volumetric data

@@ -433,10 +433,16 @@ def format_label(template: str | None, frame: int, data=None, time_per_frame: fl
         time = frame * (1.0 if time_per_frame is None else time_per_frame)
     out = (template.replace("[Frame]", str(frame)).replace("[Timestep]", str(attrs.get("Timestep", frame)))
            .replace("[Time]", f"{float(time):g}"))
+    from .data import old_attribute_names, warn_renamed_attribute
+
     for key, value in attrs.items():
-        token = f"[{key}]"
-        if token in out:
-            out = out.replace(token, f"{value:g}" if isinstance(value, (float, np.floating)) else str(value))
+        text = f"{value:g}" if isinstance(value, (float, np.floating)) else str(value)
+        if f"[{key}]" in out:
+            out = out.replace(f"[{key}]", text)
+        for old in old_attribute_names(key):   # "[NEB.Image]" written before D140
+            if f"[{old}]" in out:
+                warn_renamed_attribute(old, key)
+                out = out.replace(f"[{old}]", text)
     return out
 
 

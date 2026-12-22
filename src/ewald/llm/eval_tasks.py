@@ -538,7 +538,7 @@ def ref_carbon_sp3(pipe, density="3.0"):
 
 
 def ref_neb(pipe, which="barrier"):
-    e = [pipe.compute(i).attributes["NEB.Relative Energy"] for i in range(pipe.num_frames)]
+    e = [pipe.compute(i).attributes["NebEnergyProfile.Relative Energy"] for i in range(pipe.num_frames)]
     return max(e) if which == "barrier" else e[-1]
 
 
@@ -587,7 +587,7 @@ print(f"sp3 at 3.0 g/cm^3: {rows[3.0][2]:.1f} %")
 plt.show()"""
 
 _NEB_CELL = """\
-E = [pipe.compute(i).attributes["NEB.Relative Energy"] for i in range(pipe.num_frames)]
+E = [pipe.compute(i).attributes["NebEnergyProfile.Relative Energy"] for i in range(pipe.num_frames)]
 print(f"barrier = {max(E):.3f} eV, reaction energy = {E[-1]:.4f} eV (energy(sigma->0) of each image's OUTCAR)")
 show(pipe, table="NEB")"""
 

@@ -111,15 +111,15 @@ def test_phonon_mode_animation_loops_one_period():
     assert "Phonon Bands" in src.tables and src.count == 4
     pipe.modifiers.append(PhononMode(qpoint=4, band=5, amplitude=0.2))   # X point: 2x1x1 supercell
     d0, d2, d4 = pipe.compute(0), pipe.compute(2), pipe.compute(4)
-    assert d0.count == 8 and d0.attributes["Phonon.Supercell"] == (2, 1, 1)
+    assert d0.count == 8 and d0.attributes["PhononMode.Supercell"] == (2, 1, 1)
     np.testing.assert_allclose(d0.cell.matrix, np.diag([7.5, 3.75, 3.75]))
     eq = d0.positions - d0["Phonon Mode"]
     np.testing.assert_allclose(d4.positions, eq - d0["Phonon Mode"], atol=1e-12)  # half a period later
     assert np.linalg.norm(d0["Phonon Mode"], axis=1).max() <= 0.2 + 1e-12
     assert not np.allclose(d2.positions, d0.positions)
     a = d0.attributes
-    assert a["Phonon.QPoint"] == 4 and a["Phonon.Band"] == 5 and a["Phonon.q"] == (0.5, 0.0, 0.0)
-    assert a["Phonon.Wavenumber"] == pytest.approx(a["Phonon.Frequency"] * 33.35641)
+    assert a["PhononMode.QPoint"] == 4 and a["PhononMode.Band"] == 5 and a["PhononMode.q"] == (0.5, 0.0, 0.0)
+    assert a["PhononMode.Wavenumber"] == pytest.approx(a["PhononMode.Frequency"] * 33.35641)
     assert "Phonon Displacement" in d0.vectors and d0.vectors["Phonon Displacement"].scaling == pytest.approx(2.5 / 0.2)
     pipe.modifiers[0].arrows = False
     assert not pipe.compute(1).vectors
@@ -139,7 +139,7 @@ def test_phonon_arrows_follow_the_motion():
     np.testing.assert_allclose(d4["Phonon Displacement"], -d0["Phonon Displacement"], atol=1e-12)
     assert np.abs(d2["Phonon Displacement"]).max() < 1e-12                           # quarter period: at rest position
     # velocity: finite difference of the positions, fastest a quarter period in
-    w = 2 * np.pi * abs(d0.attributes["Phonon.Frequency"])
+    w = 2 * np.pi * abs(d0.attributes["PhononMode.Frequency"])
     dt = 2 * np.pi / w / 8                                                           # ps per frame
     fd = (pipe.compute(3).positions - pipe.compute(1).positions) / (2 * dt)
     h = 2 * np.pi / 8                                                                # central difference of a sine
@@ -163,7 +163,7 @@ def test_default_band_is_first_optical_and_modifier_needs_modes(cu_fcc):
     pipe = import_file(DATA / "OUTCAR.phonon")
     pipe.modifiers.append(PhononMode())
     d = pipe.compute(0)
-    assert d.attributes["Phonon.Band"] == 3 and d.attributes["Phonon.Frequency"] == pytest.approx(3.565804)
+    assert d.attributes["PhononMode.Band"] == 3 and d.attributes["PhononMode.Frequency"] == pytest.approx(3.565804)
     bad = Pipeline(StaticSource(cu_fcc))
     bad.modifiers.append(PhononMode())
     with pytest.raises(ValueError, match="phonon modes"):

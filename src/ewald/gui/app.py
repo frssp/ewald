@@ -596,24 +596,24 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
             self.pipeline.modifiers.append(mod)
         mod.enabled = True
         mod.qpoint, mod.band = int(qpoint), int(band)
-        before = self.data.attributes.get("Phonon.Supercell") if self.data is not None else None
+        before = self.data.attributes.get("PhononMode.Supercell") if self.data is not None else None
         self.panel.refresh(select=("mod", mod))
         self.runner.cancel()  # this computes on the GUI thread; don't wait for an older frame
         with pipeline_free(self.pipeline) as free:
             if not free:   # a running cell computes this pipeline: don't freeze until it ends
                 self.message(BUSY_MESSAGE, warning=True)
                 return
-            supercell = self.pipeline.compute(self.frame, errors="skip").attributes.get("Phonon.Supercell")
+            supercell = self.pipeline.compute(self.frame, errors="skip").attributes.get("PhononMode.Supercell")
         if supercell != before:
             self.viewport.reset_view()  # a new q-point may need a bigger supercell: refit the camera
         self.recompute(wait=True)
         if not self.timeline.play.isChecked() and self.pipeline.num_frames > 1:
             self.timeline.play.setChecked(True)
         a = self.data.attributes if self.data is not None else {}
-        if "Phonon.Frequency" in a:
-            q = ", ".join(f"{x:g}" for x in a["Phonon.q"])
-            self.message(f"Phonon mode q = ({q}), band {a['Phonon.Band']}: {a['Phonon.Frequency']:.4g} THz "
-                         f"({a['Phonon.Wavenumber']:.4g} cm-1)")
+        if "PhononMode.Frequency" in a:
+            q = ", ".join(f"{x:g}" for x in a["PhononMode.q"])
+            self.message(f"Phonon mode q = ({q}), band {a['PhononMode.Band']}: {a['PhononMode.Frequency']:.4g} THz "
+                         f"({a['PhononMode.Wavenumber']:.4g} cm-1)")
 
     def _apply_element_defaults(self):
         table = prefs.apply_element_defaults(self.style, self.data, self.settings)

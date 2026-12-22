@@ -77,7 +77,7 @@ disp.modifiers.append(ExpressionSelection("Surface == 0"))   # keep only the voi
 disp.modifiers.append(DeleteSelected())
 disp.modifiers.append(ColorCoding("Displacement Magnitude", cmap="inferno"))
 for d in disp.frames(device=device):
-    print(f"  timestep {d.attributes['Timestep']:5d}: MSD = {d.attributes.get('MSD', 0):.4f} A^2, "
+    print(f"  timestep {d.attributes['Timestep']:5d}: MSD = {d.attributes.get('CalculateDisplacements.msd', 0):.4f} A^2, "
           f"surface atoms = {d.count}")
 disp.render(out / "cu_void_surface_displacement.png", frame=4, direction="iso", size=(1400, 1200),
             text="Void surface atoms colored by |displacement|")

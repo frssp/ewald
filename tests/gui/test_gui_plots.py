@@ -793,7 +793,7 @@ def test_plots_neb_profile_marks_image_and_jumps(app, vasp_dir):
     d = pipe.compute(2)
     panel.set_data(d)
     assert panel.figure.axes[0] is ax  # frame change moves the marker only
-    assert list(panel._marker.get_xdata()) == [d.attributes["NEB.Reaction Coordinate"]]
+    assert list(panel._marker.get_xdata()) == [d.attributes["NebEnergyProfile.Reaction Coordinate"]]
     assert panel.link.kind == "frames"  # linked by the table's Frame column
     jumps = []
     panel.frameRequested.connect(jumps.append)
@@ -1172,9 +1172,9 @@ def test_main_window_plays_phonon_mode(app):
     w = MainWindow()
     pipe = w.open_file(os.path.join(PHONON_DATA, "OUTCAR.phonon"))
     assert [type(m).__name__ for m in pipe.modifiers] == ["PhononMode"]  # added on open
-    assert w.data.attributes["Phonon.Band"] == 3 and "Phonon Displacement" in w.data.vectors
+    assert w.data.attributes["PhononMode.Band"] == 3 and "Phonon Displacement" in w.data.vectors
     w.play_phonon_mode(0, 9)
-    assert pipe.modifiers[0].band == 9 and w.data.attributes["Phonon.Band"] == 9
+    assert pipe.modifiers[0].band == 9 and w.data.attributes["PhononMode.Band"] == 9
     assert w.timeline.play.isChecked()
     w.timeline.play.setChecked(False)
     menu = {a.text(): a for a in w.viewport_menu().actions()}

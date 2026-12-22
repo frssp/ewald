@@ -123,11 +123,13 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   takes its units from its column names, not from `data.units`; the GUI's File › Open has no
   frame selection field (`load(..., frames=)` in the cell).
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
-  beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning; the
-  attribute prefixes still differ between steps (`WignerSeitz.`, `Voronoi.`,
-  `SelectExpression.`, OVITO's names; CLAUDE.md keeps OVITO's attribute names, so changing them
-  is the owner's call). The overwrite warning is checked inside trajectory-wide sweeps too
-  since 2026-12-21.
+  beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning. The
+  overwrite warning is checked inside trajectory-wide sweeps too since 2026-12-21.
+- Attribute names, left after D140: drop the old names (`data.RENAMED_ATTRIBUTE_PREFIXES`,
+  `RENAMED_ATTRIBUTES`, their use in `expression.py` and `overlays.format_label`) in 0.4. The
+  `ewald-plumed` plugin's `LoadColvar` still writes `Colvar.*` (and its tests read
+  `Phonon.Frequency` in `ewald-phonopy`, which reads through the alias); plugins have no alias
+  table of their own yet.
 - Unit labels, left after D105: covalent-radius bonds and `check_run` distances assume Å for
   non-Å styles; H5MD and MDAnalysis writers invent times; `[Time]` labels in text output carry
   no unit yet (`describe_frame` names the steps' units and the unit style); the

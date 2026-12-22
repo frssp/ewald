@@ -25,7 +25,7 @@ class VoronoiAnalysis(Modifier):
     face as (i, j, area, order).  ``tables['voronoi-coordination']`` counts the
     particles with each coordination number ('Coordination', 'Count', and
     'Count <type>' when there are several particle types).  Attributes:
-    'Voronoi.max_face_order' and 'Voronoi.volume_sum' (equals the cell volume
+    'VoronoiAnalysis.max_face_order' and 'VoronoiAnalysis.volume_sum' (equals the cell volume
     for a periodic system).
     """
 
@@ -128,8 +128,8 @@ class VoronoiAnalysis(Modifier):
         mfo = full("max_face_order", dtype=np.int32)
         data.particles["Max Face Order"] = mfo
         max_order = int(mfo.max()) if n_all else 0
-        data.attributes["Voronoi.max_face_order"] = max_order
-        data.attributes["Voronoi.volume_sum"] = float(data.particles["Atomic Volume"].sum())
+        data.attributes["VoronoiAnalysis.max_face_order"] = max_order
+        data.attributes["VoronoiAnalysis.volume_sum"] = float(data.particles["Atomic Volume"].sum())
         data.tables["voronoi-coordination"] = _coordination_table(data.particles["Coordination"], data.types, subset)
         from .. import choices
 

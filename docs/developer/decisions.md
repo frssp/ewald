@@ -1852,6 +1852,28 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   minimum image meets a sparse dump without flags (left open).
 - **Landed:** public PR #221.
 
+### D140. Steps name their attributes "<StepName>.<output>" (2026-12-22)
+
+- **Decision:** shown the two open choices left from the D102 library review (the attribute
+  prefixes that differed between steps, and a frame field in File › Open), with the
+  recommendation "새 규칙 `StepName.output`로 통일하고, 예전 이름은 한 버전 동안 deprecated
+  alias로 남기는" so that existing notebooks keep working, the owner answered "진행". Every
+  attribute a built-in step writes now starts with the step's class name:
+  `WignerSeitz.*` became `WignerSeitzAnalysis.*`, `Voronoi.*` `VoronoiAnalysis.*`,
+  `SelectExpression.*` `ExpressionSelection.*`, `NEB.*` `NebEnergyProfile.*`, `Phonon.*`
+  `PhononMode.*` and the bare `MSD` of `CalculateDisplacements` `CalculateDisplacements.msd`.
+  This sets aside the rule to keep OVITO's attribute names (CLAUDE.md): OVITO itself names
+  these after older class names.
+- **How:** the old names still read (`data.attributes[...]`, `in`, `.get`, selection
+  expressions, `[name]` in text overlays) with a DeprecationWarning, and stop working in 0.4;
+  `tests/test_attribute_names.py` fails when a step writes a prefix that is no step name.
+  Not renamed: readers' attributes (`NEB.Source`, `Energy`), the `ColorCoding.*` legend
+  channel that `VectorVis` and `GridSlice` also fill, the `<identifier>.*` names the user
+  chooses for isosurfaces and slices, and `TimeAveraging`'s `<name> (Average)`.
+- **Considered:** keeping OVITO's names (two spellings of one rule); renaming without aliases
+  (breaks saved notebooks at once).
+- **Landed:** public PR #N.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

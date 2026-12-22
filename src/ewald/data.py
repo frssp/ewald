@@ -307,14 +307,79 @@ def _as_table(name, columns: dict):
         return None
 
 
+# Steps name what they write into ``data.attributes`` "<StepName>.<output>" after their class
+# (D140). The names below are the ones steps wrote before that, mostly OVITO's; reading one still
+# finds the new attribute, with a DeprecationWarning, for one release (removed in 0.4).
+# Only prefixes of step outputs: the NEB reader's own "NEB.Source" stays as it is.
+RENAMED_ATTRIBUTE_PREFIXES = {
+    "WignerSeitz.": "WignerSeitzAnalysis.",
+    "Voronoi.": "VoronoiAnalysis.",
+    "SelectExpression.": "ExpressionSelection.",
+    "NEB.": "NebEnergyProfile.",
+    "Phonon.": "PhononMode.",
+}
+RENAMED_ATTRIBUTES = {"MSD": "CalculateDisplacements.msd"}
+ATTRIBUTE_ALIASES_REMOVED_IN = "0.4"
+
+
+def renamed_attribute(name) -> str | None:
+    """The current name of an attribute ``name`` that steps wrote before D140, or None."""
+    if not isinstance(name, str):
+        return None
+    if name in RENAMED_ATTRIBUTES:
+        return RENAMED_ATTRIBUTES[name]
+    for old, new in RENAMED_ATTRIBUTE_PREFIXES.items():
+        if name.startswith(old):
+            return new + name[len(old):]
+    return None
+
+
+def old_attribute_names(name) -> list[str]:
+    """The names before D140 of the attribute ``name`` (empty when it was not renamed)."""
+    old = [k for k, v in RENAMED_ATTRIBUTES.items() if v == name]
+    for o, n in RENAMED_ATTRIBUTE_PREFIXES.items():
+        if isinstance(name, str) and name.startswith(n):
+            old.append(o + name[len(n):])
+    return old
+
+
+def warn_renamed_attribute(old: str, new: str, stacklevel: int = 3) -> None:
+    import warnings
+
+    warnings.warn(f"attribute {old!r} is now {new!r} (steps name their outputs '<StepName>.<output>'); "
+                  f"the old name stops working in ewald {ATTRIBUTE_ALIASES_REMOVED_IN}",
+                  DeprecationWarning, stacklevel=stacklevel)
+
+
 class Attributes(dict):
     """``DataCollection.attributes``: a plain dict of global values, except that reading an
-    attribute the frame does not have names the ones it has."""
+    attribute the frame does not have names the ones it has, and that an attribute's name from
+    before D140 (``"WignerSeitz.vacancy_count"``) still reads the renamed one
+    (``"WignerSeitzAnalysis.vacancy_count"``) with a DeprecationWarning."""
 
     __slots__ = ()
 
+    def _renamed(self, name):
+        new = renamed_attribute(name)
+        if new is not None and dict.__contains__(self, new):
+            warn_renamed_attribute(name, new, stacklevel=4)
+            return new
+        return None
+
     def __missing__(self, name):
+        new = self._renamed(name)
+        if new is not None:
+            return dict.__getitem__(self, new)
         raise _no_such("attribute", name, self)
+
+    def __contains__(self, name):
+        return dict.__contains__(self, name) or self._renamed(name) is not None
+
+    def get(self, name, default=None):
+        if dict.__contains__(self, name):
+            return dict.__getitem__(self, name)
+        new = self._renamed(name)
+        return dict.__getitem__(self, new) if new is not None else default
 
 
 class DataCollection:

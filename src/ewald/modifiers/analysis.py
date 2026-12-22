@@ -108,7 +108,7 @@ class CalculateDisplacements(Modifier):
 
     Particles are matched by 'Particle Identifier' when present, otherwise by index.
     Writes 'Displacement' (vector) and 'Displacement Magnitude', and the attribute
-    'MSD' (mean squared displacement).
+    'CalculateDisplacements.msd' (mean squared displacement).
     """
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
@@ -142,4 +142,4 @@ class CalculateDisplacements(Modifier):
         data.particles["Displacement"] = disp
         mag = np.linalg.norm(disp, axis=1)
         data.particles["Displacement Magnitude"] = mag
-        data.attributes["MSD"] = float(np.mean(mag ** 2)) if len(mag) else 0.0
+        data.attributes["CalculateDisplacements.msd"] = float(np.mean(mag ** 2)) if len(mag) else 0.0

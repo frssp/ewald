@@ -40,7 +40,7 @@ class ExpressionSelection(Modifier):
             sel = np.zeros(data.count, dtype=bool)
             sel[candidates[order[:abs(top)]]] = True
         data.particles["Selection"] = sel.astype(np.int8)
-        data.attributes["SelectExpression.num_selected"] = int(sel.sum())
+        data.attributes["ExpressionSelection.num_selected"] = int(sel.sum())
 
 
 class SelectType(Modifier):

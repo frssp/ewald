@@ -22,10 +22,10 @@ class WignerSeitzAnalysis(Modifier):
     'Site Type', 'Site Index' and 'Site Identifier' (if the reference has ids).
     ``per_type_occupancies`` makes 'Occupancy' an (N, n_types) array, one
     column per particle type (sorted type names, listed in attribute
-    'WignerSeitz.occupancy_types').  ``affine_mapping="to_reference"`` maps
+    'WignerSeitzAnalysis.occupancy_types').  ``affine_mapping="to_reference"`` maps
     current positions into the reference cell first (for a deformed box).
 
-    Attributes: 'WignerSeitz.vacancy_count', 'WignerSeitz.interstitial_count'.
+    Attributes: 'WignerSeitzAnalysis.vacancy_count', 'WignerSeitzAnalysis.interstitial_count'.
     """
 
     def __init__(self, reference_frame: int = 0, output_current_config: bool = False,
@@ -77,8 +77,8 @@ class WignerSeitzAnalysis(Modifier):
             out.attributes.update(data.attributes)
             out.tables.update(data.tables)
             out.particles["Occupancy"] = occ
-        out.attributes["WignerSeitz.vacancy_count"] = vacancies
-        out.attributes["WignerSeitz.interstitial_count"] = interstitials
+        out.attributes["WignerSeitzAnalysis.vacancy_count"] = vacancies
+        out.attributes["WignerSeitzAnalysis.interstitial_count"] = interstitials
         if names is not None:
-            out.attributes["WignerSeitz.occupancy_types"] = names
+            out.attributes["WignerSeitzAnalysis.occupancy_types"] = names
         return out
