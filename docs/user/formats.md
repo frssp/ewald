@@ -238,7 +238,7 @@ The reaction coordinate uses the minimum image either way.
 ```python
 pipe = import_file("neb")                              # VASP NEB folder
 data = pipe.compute(0)
-data.attributes["NEB.Barrier"], data.attributes["NEB.Reverse Barrier"]   # eV, from the images
+data.attributes["NebEnergyProfile.Barrier"], data.attributes["NebEnergyProfile.Reverse Barrier"]   # eV, from the images
 data.tables["NEB"]                                     # Reaction Coordinate, Energy, Tangent Force, Image, Frame
 pipe = import_file("neb", energies=[-120.31, None, None, None, -120.12])  # endpoint energies by hand (None: from file)
 ```

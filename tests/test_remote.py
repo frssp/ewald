@@ -235,7 +235,7 @@ def test_neb_folders_over_ssh(server, vasp_dir, lammps_dir, tmp_path):
             a, b = pipe.compute(i), ref.compute(i)
             np.testing.assert_allclose(a.positions, b.positions)
             assert a.attributes.get("Energy") == b.attributes.get("Energy")
-        assert a.attributes["NEB.Barrier"] == pytest.approx(b.attributes["NEB.Barrier"])
+        assert a.attributes["NebEnergyProfile.Barrier"] == pytest.approx(b.attributes["NebEnergyProfile.Barrier"])
     pipe = import_file("hpc:/data/lneb/dump.neb.*", format="neb")  # wildcard, log.lammps found next to it
     assert pipe.num_frames == 7 and pipe.compute(3).attributes["Energy"] == ref.compute(3).attributes["Energy"]
 

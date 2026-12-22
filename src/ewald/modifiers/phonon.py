@@ -22,8 +22,8 @@ class PhononMode(Modifier):
     back), 'velocity' the velocity in this frame ('Phonon Velocity', A/ps, longest
     ``arrow_length`` A as an atom passes its rest position), or 'fixed' the mode pattern
     ('Phonon Mode', the displacement at phase 0, the same in every frame, as in a still
-    figure). 'Phonon Mode' is always set. Sets the attributes 'Phonon.Frequency' (THz),
-    'Phonon.Wavenumber' (cm^-1), 'Phonon.QPoint', 'Phonon.Band' and 'Phonon.q'.
+    figure). 'Phonon Mode' is always set. Sets the attributes 'PhononMode.Frequency' (THz),
+    'PhononMode.Wavenumber' (cm^-1), 'PhononMode.QPoint', 'PhononMode.Band' and 'PhononMode.q'.
     """
 
     category = "Phonons"
@@ -72,10 +72,10 @@ class PhononMode(Modifier):
         out.particles["Phonon Velocity"] = omega * now.imag  # d/dt Re(u e^{-i omega t})
         out.cell = cell_data.cell
         out.bonds = None
-        out.attributes.update({"Phonon.Frequency": float(f), "Phonon.Wavenumber": float(f * THZ_TO_CM),
-                               "Phonon.QPoint": q, "Phonon.Band": b,
-                               "Phonon.q": tuple(float(x) for x in modes.qpoints[q]),
-                               "Phonon.Supercell": tuple(int(x) for x in sc)})
+        out.attributes.update({"PhononMode.Frequency": float(f), "PhononMode.Wavenumber": float(f * THZ_TO_CM),
+                               "PhononMode.QPoint": q, "PhononMode.Band": b,
+                               "PhononMode.q": tuple(float(x) for x in modes.qpoints[q]),
+                               "PhononMode.Supercell": tuple(int(x) for x in sc)})
         if self.arrows and self.amplitude:
             from .vectors import VectorVis
 

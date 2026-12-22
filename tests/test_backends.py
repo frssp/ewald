@@ -195,4 +195,4 @@ def test_trajectory_msd_from_pipeline(rng, fake_gpu):
     # the per-frame reference MSD of CalculateDisplacements is lag t from frame 0
     pipe.modifiers.append(CalculateDisplacements(reference_frame=0))
     last = pipe.compute(1, device=fake_gpu)
-    np.testing.assert_allclose(last.attributes["MSD"], np.mean(np.sum((true[1] - true[0]) ** 2, -1)))
+    np.testing.assert_allclose(last.attributes["CalculateDisplacements.msd"], np.mean(np.sum((true[1] - true[0]) ** 2, -1)))

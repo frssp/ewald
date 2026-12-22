@@ -90,7 +90,7 @@ def test_voronoi_matches_ovito(name):
     np.testing.assert_array_equal(d["Max Face Order"], r("Max Face Order"))
     np.testing.assert_array_equal(d["Voronoi Index"], r("Voronoi Index"))
     if d.cell.pbc.all():
-        assert d.attributes["Voronoi.volume_sum"] == pytest.approx(d.cell.volume)
+        assert d.attributes["VoronoiAnalysis.volume_sum"] == pytest.approx(d.cell.volume)
 
 
 @pytest.mark.parametrize("tag,kw", [("site", {}), ("cur", {"output_current_config": True}),
@@ -101,7 +101,7 @@ def test_wigner_seitz_matches_ovito(tag, kw):
     frames = [DataCollection(REF["ws/ref"], types, cell), DataCollection(REF["ws/cur"], types, cell)]
     d = Pipeline(StaticSource(frames), [WignerSeitzAnalysis(**kw)]).compute(1)
     np.testing.assert_array_equal(d["Occupancy"], REF[f"ws/{tag}/Occupancy"])
-    assert [d.attributes["WignerSeitz.vacancy_count"], d.attributes["WignerSeitz.interstitial_count"]] == \
+    assert [d.attributes["WignerSeitzAnalysis.vacancy_count"], d.attributes["WignerSeitzAnalysis.interstitial_count"]] == \
         list(REF[f"ws/{tag}/counts"])
     if tag == "cur":
         np.testing.assert_array_equal(d["Site Index"], REF["ws/cur/Site Index"])
@@ -144,7 +144,7 @@ def test_voronoi_radical_and_faces():
     radical = run(VoronoiAnalysis(use_radii=True, compute_bonds=True), d)
     big = d.types == "Cs"
     assert radical["Atomic Volume"][big].mean() > plain["Atomic Volume"][big].mean()
-    assert radical.attributes["Voronoi.volume_sum"] == pytest.approx(d.cell.volume)
+    assert radical.attributes["VoronoiAnalysis.volume_sum"] == pytest.approx(d.cell.volume)
     faces = radical.tables["voronoi-faces"]
     assert len(faces["i"]) == radical["Coordination"].sum()
 

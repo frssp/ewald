@@ -1013,8 +1013,8 @@ class PlotsPanel(QtWidgets.QWidget):
         ax.set_xlabel("Reaction coordinate (Å)")
         ax.set_ylabel("Energy (eV)")
         a = self.data.attributes
-        lines = [f"{label} {a[k]:.3f} eV" for label, k in (("Ea →", "NEB.Barrier"), ("Ea ←", "NEB.Reverse Barrier"),
-                                                         ("ΔE", "NEB.Reaction Energy")) if k in a]
+        lines = [f"{label} {a[k]:.3f} eV" for label, k in (("Ea →", "NebEnergyProfile.Barrier"), ("Ea ←", "NebEnergyProfile.Reverse Barrier"),
+                                                         ("ΔE", "NebEnergyProfile.Reaction Energy")) if k in a]
         if lines:
             ax.text(0.03, 0.95, "\n".join(lines), transform=ax.transAxes, va="top", fontsize="small",
                     color=TOKENS["secondary"])
@@ -1525,16 +1525,16 @@ class PlotsPanel(QtWidgets.QWidget):
     def _place_marker(self):
         if _is_neb(self._table()):
             a = self.data.attributes
-            here = "NEB.Relative Energy" in a
+            here = "NebEnergyProfile.Relative Energy" in a
             self._marker.set_visible(here)
             if here:
-                self._marker.set_data([a["NEB.Reaction Coordinate"]], [a["NEB.Relative Energy"]])
+                self._marker.set_data([a["NebEnergyProfile.Reaction Coordinate"]], [a["NebEnergyProfile.Relative Energy"]])
             return
         if self._phonon is not None:
             modes, x = self._phonon
             a = self.data.attributes if self.data is not None else {}
-            if "Phonon.QPoint" in a and "Phonon.Band" in a:
-                q, b = int(a["Phonon.QPoint"]), int(a["Phonon.Band"])
+            if "PhononMode.QPoint" in a and "PhononMode.Band" in a:
+                q, b = int(a["PhononMode.QPoint"]), int(a["PhononMode.Band"])
                 xm = x[b] if modes.num_qpoints == 1 else x[q]
                 self._marker.set_data([xm], [modes.frequencies[q, b]])
             else:

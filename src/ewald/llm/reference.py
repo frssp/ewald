@@ -267,7 +267,7 @@ pipe.render("top.png", tab="Top")       # draws that tab (pipe.views["Top"]; sna
 ```
 
 A NEB folder (`load("neb/")`, images 00..NN as frames) comes with `UnwrapTrajectories`, `NebEnergyProfile` (tables
-"NEB", "NEB spline"; attributes `NEB.Barrier`, `NEB.Saddle Image`, ...) and `OverlayFrames` (the other images as
+"NEB", "NEB spline"; attributes `NebEnergyProfile.Barrier`, `NebEnergyProfile.Saddle Image`, ...) and `OverlayFrames` (the other images as
 see-through atoms). For lines along the band add `GenerateTrajectoryLines()` as above; `trajectory_trail=True` then
 grows them image by image with the timeline.
 
@@ -381,7 +381,7 @@ pipe = load("neb/")          # images 00..NN as frames; UnwrapTrajectories, NebE
 show(pipe, table="NEB")
 # %%
 data = pipe.compute(0)
-print(data.attributes["NEB.Barrier"], data.attributes["NEB.Saddle Image"])   # eV, image index
+print(data.attributes["NebEnergyProfile.Barrier"], data.attributes["NebEnergyProfile.Saddle Image"])   # eV, image index
 """),
     ("Charge density: isosurface and a lattice-plane slice", "CHGCAR", """\
 # %%

@@ -25,7 +25,7 @@ from ewald.modifiers import PhononMode
 pipe = import_file("band.yaml", frames=24)           # 24 frames = one period
 pipe.modifiers.append(PhononMode(qpoint=10, band=3, amplitude=0.3))
 data = pipe.compute(0)
-print(data.attributes["Phonon.Frequency"], "THz", data.attributes["Phonon.Supercell"])
+print(data.attributes["PhononMode.Frequency"], "THz", data.attributes["PhononMode.Supercell"])
 
 from ewald.render import render_animation
 render_animation(pipe, "mode.gif", fps=24)           # loops seamlessly
@@ -73,8 +73,8 @@ modulations.
 | `arrows`, `arrow_length`, `arrow_width`, `arrow_color` | draw one arrow per atom; at full swing the longest is `arrow_length` Å, the others in proportion |
 | `arrow_mode` | what the arrows show: `"displacement"` (default) this frame's displacement, property "Phonon Displacement", so an arrow shrinks, vanishes at the rest position and flips as the atom swings back; `"velocity"` this frame's velocity, "Phonon Velocity" in Å/ps, longest as an atom passes its rest position; `"fixed"` the mode pattern, "Phonon Mode" (the displacement at frame 0), the same in every frame, as in a still figure |
 
-It sets the attributes `Phonon.Frequency` (THz), `Phonon.Wavenumber` (cm⁻¹), `Phonon.QPoint`,
-`Phonon.Band`, `Phonon.q` and `Phonon.Supercell`, and the particle properties "Phonon Mode",
+It sets the attributes `PhononMode.Frequency` (THz), `PhononMode.Wavenumber` (cm⁻¹), `PhononMode.QPoint`,
+`PhononMode.Band`, `PhononMode.q` and `PhononMode.Supercell`, and the particle properties "Phonon Mode",
 "Phonon Displacement" and "Phonon Velocity" in every frame. The arrows are an ordinary
 `VectorVis` style, so every renderer draws them; for a still figure of a mode, use
 `arrow_mode="fixed"` (or frame 0, where both agree) with the ray tracer or as SVG/PDF.

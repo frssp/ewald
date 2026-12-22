@@ -68,7 +68,7 @@ pipe.add(PhononMode(qpoint=0, band=e2g, amplitude=0.15, supercell=(3, 3, 1)))
 
 # %%
 view(pipe, colors={"Mg": "#f2a33a", "B": "#3a6fd9"}, direction=[0, 0, 1], bonds=True,
-     text="E2g [Phonon.Wavenumber] cm^-1")
+     text="E2g [PhononMode.Wavenumber] cm^-1")
 
 # %% Band structure (bands sorted by frequency, so the red pair follows E2g only near Gamma and along Gamma-A)
 table = pipe.compute(0).tables["Phonon Bands"]

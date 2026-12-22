@@ -24,11 +24,12 @@ class NebEnergyProfile(Modifier):
 
     Writes ``tables['NEB']`` (``Reaction Coordinate``, ``Energy`` relative to the first
     image, ``Tangent Force``, ``Image``, ``Frame``), ``tables['NEB spline']`` (``spline_points``
-    points of the profile), the attributes ``NEB.Barrier`` (highest image minus the first),
-    ``NEB.Reverse Barrier`` (highest image minus the last), ``NEB.Reaction Energy`` (last
-    minus first), ``NEB.Spline Barrier`` (maximum of the spline), ``NEB.Saddle Image``,
-    ``NEB.Saddle Coordinate``, ``NEB.Path Length`` and ``NEB.Reference Energy``, and on
-    frames of the band ``NEB.Image``, ``NEB.Reaction Coordinate`` and ``NEB.Relative Energy``.
+    points of the profile), the attributes ``NebEnergyProfile.Barrier`` (highest image minus
+    the first), ``.Reverse Barrier`` (highest image minus the last), ``.Reaction Energy`` (last
+    minus first), ``.Spline Barrier`` (maximum of the spline), ``.Saddle Image``,
+    ``.Saddle Coordinate``, ``.Path Length`` and ``.Reference Energy``, and on frames of the
+    band ``NebEnergyProfile.Image``, ``.Reaction Coordinate`` and ``.Relative Energy`` (before
+    D140 they were named ``NEB.*``; those names still read, with a DeprecationWarning).
     The GUI's Plots tab draws the profile with the current image marked; clicking an image
     there jumps to its frame.
     """
@@ -60,11 +61,11 @@ class NebEnergyProfile(Modifier):
         hit = np.nonzero(table["Frame"] == frame)[0]
         if len(hit):
             i = int(hit[0])
-            data.attributes["NEB.Image"] = i
-            data.attributes["NEB.Reaction Coordinate"] = float(table["Reaction Coordinate"][i])
+            data.attributes["NebEnergyProfile.Image"] = i
+            data.attributes["NebEnergyProfile.Reaction Coordinate"] = float(table["Reaction Coordinate"][i])
             e = float(table["Energy"][i])
             if e == e:
-                data.attributes["NEB.Relative Energy"] = e
+                data.attributes["NebEnergyProfile.Relative Energy"] = e
 
     def _energy(self, d) -> float:
         names = (self.energy,) + (_ENERGY_NAMES if self.energy == "Energy" else ())
@@ -107,18 +108,19 @@ class NebEnergyProfile(Modifier):
                  "Image": np.arange(len(pos)), "Frame": np.asarray(list(frames))}
         ok = ~np.isnan(rel)
         top = int(np.nanargmax(rel))
-        attrs = {"NEB.Barrier": float(rel[top]), "NEB.Saddle Image": top, "NEB.Path Length": float(s[-1]),
-                 "NEB.Reference Energy": float(ref), "NEB.Saddle Coordinate": float(s[top])}
+        p = "NebEnergyProfile."
+        attrs = {p + "Barrier": float(rel[top]), p + "Saddle Image": top, p + "Path Length": float(s[-1]),
+                 p + "Reference Energy": float(ref), p + "Saddle Coordinate": float(s[top])}
         if ok[-1]:
-            attrs["NEB.Reverse Barrier"] = float(rel[top] - rel[-1])
-            attrs["NEB.Reaction Energy"] = float(rel[-1])
+            attrs["NebEnergyProfile.Reverse Barrier"] = float(rel[top] - rel[-1])
+            attrs["NebEnergyProfile.Reaction Energy"] = float(rel[-1])
         spline = None
         if ok.sum() >= 2 and self.spline_points >= 2 and s[-1] > 0:
             xs, ys = _spline(s[ok], rel[ok], f_par[ok], self.spline_points)
             spline = {"Reaction Coordinate": xs, "Energy": ys}
             j = int(np.argmax(ys))
-            attrs["NEB.Spline Barrier"] = float(ys[j])
-            attrs["NEB.Saddle Coordinate"] = float(xs[j])
+            attrs["NebEnergyProfile.Spline Barrier"] = float(ys[j])
+            attrs["NebEnergyProfile.Saddle Coordinate"] = float(xs[j])
         return table, spline, attrs
 
 

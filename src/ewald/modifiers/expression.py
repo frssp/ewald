@@ -391,8 +391,24 @@ _SPACED_NAME = re.compile(r"[A-Za-z][\w.]*( +[\w.]+)+")
 _ENTITY = re.compile(r"&(?:lt|gt|amp|quot|#39);")
 
 
+def _renamed_attributes(expr: str, data, ns: dict) -> None:
+    """Attribute names from before D140 that ``expr`` uses ("WignerSeitz.vacancy_count"): put
+    into ``ns`` with the renamed attribute's value, with a DeprecationWarning."""
+    from ..data import old_attribute_names, warn_renamed_attribute
+
+    for k, v in data.attributes.items():
+        if not np.isscalar(v):
+            continue
+        for old in old_attribute_names(k):
+            key = old.replace(" ", "")
+            if key not in ns and re.search(r"(?<![\w.])" + re.escape(key) + r"(?![\w])", expr.replace(old, key)):
+                warn_renamed_attribute(old, k, stacklevel=4)
+                ns[key] = v
+
+
 def evaluate(expr: str, data, frame=None):
     ns = namespace(data, frame)
+    _renamed_attributes(expr, data, ns)
     if "&" in expr and _ENTITY.search(expr):   # "ParticleIndex &lt; 3": HTML-escaped by a model
         expr = html.unescape(expr)
     if expr.strip() in data.particles and _key(expr.strip()) in ns:   # a property as named: "SqDisp (Average)"

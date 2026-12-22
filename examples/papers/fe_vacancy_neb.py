@@ -38,10 +38,10 @@ print(pipe.num_frames, "images:", [m.__class__.__name__ for m in pipe.modifiers]
 
 # %% The barrier, against pymatgen's NEBAnalysis
 a = pipe.compute(0).attributes
-saddle = a["NEB.Saddle Coordinate"] / a["NEB.Path Length"]
-print(f"barrier {a['NEB.Barrier'] * 1000:.1f} meV (spline {a['NEB.Spline Barrier'] * 1000:.1f} meV), "
-      f"reverse {a['NEB.Reverse Barrier'] * 1000:.1f} meV, saddle at image {a['NEB.Saddle Image']} = "
-      f"{saddle:.3f} of a {a['NEB.Path Length']:.3f} A path")
+saddle = a["NebEnergyProfile.Saddle Coordinate"] / a["NebEnergyProfile.Path Length"]
+print(f"barrier {a['NebEnergyProfile.Barrier'] * 1000:.1f} meV (spline {a['NebEnergyProfile.Spline Barrier'] * 1000:.1f} meV), "
+      f"reverse {a['NebEnergyProfile.Reverse Barrier'] * 1000:.1f} meV, saddle at image {a['NebEnergyProfile.Saddle Image']} = "
+      f"{saddle:.3f} of a {a['NebEnergyProfile.Path Length']:.3f} A path")
 print("pymatgen NEBAnalysis: 325.2 meV at 0.500 of the path")
 
 # %% Which atom hops, how far, and into what: the endpoints without the overlay copies
@@ -60,8 +60,8 @@ print(f"atom {hop} hops {np.linalg.norm(step[hop]):.2f} A (nearest-neighbour dis
 # %% The saddle image, with the hopping atom's trail from the other images (OverlayFrames) and its path as a
 # line that grows image by image (GenerateTrajectoryLines; the trajectory_* view settings only style its lines)
 pipe.add(GenerateTrajectoryLines())
-view(pipe, frame=int(a["NEB.Saddle Image"]), direction=[1, 1, 0], colors={"Fe": "#b07a4f"}, bonds=False,
-     trajectory_trail=True, trajectory_width=3, text="image [NEB.Image]: [NEB.Relative Energy] eV")
+view(pipe, frame=int(a["NebEnergyProfile.Saddle Image"]), direction=[1, 1, 0], colors={"Fe": "#b07a4f"}, bonds=False,
+     trajectory_trail=True, trajectory_width=3, text="image [NebEnergyProfile.Image]: [NebEnergyProfile.Relative Energy] eV")
 
 # %% Energy profile
 neb, spline = pipe.compute(0).tables["NEB"], pipe.compute(0).tables["NEB spline"]

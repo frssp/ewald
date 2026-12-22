@@ -272,7 +272,9 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   CUDA path. No GPU in CI or in the cloud container; `tests/test_cuda_kernel.py` compiles the CUDA C
   source with g++ behind a shim. Keep backends pluggable (Apple Metal may come later).
 - Follow OVITO for property names ("Position", "Particle Type", "Structure Type", ...), structure
-  type ids, colors and attribute names. Ported analyses are tested against OVITO results stored in
+  type ids and colors. Attributes a step writes are named "<StepName>.<output>" after the step's
+  class (D140; `tests/test_attribute_names.py`); renamed ones keep their old name as an alias in
+  `data.RENAMED_ATTRIBUTE_PREFIXES` until 0.4. Ported analyses are tested against OVITO results stored in
   `tests/data/ovito_reference.npz` and `ovito_cluster_reference.npz`; regenerate them with
   `tests/data/make_ovito_reference.py` (needs `pip install ovito`), never by hand. Statistics,
   bond-network and Steinhardt references (OVITO + freud) are in `analysis_reference.npz`, from

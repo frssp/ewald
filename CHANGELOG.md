@@ -334,6 +334,13 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Changed
 
+- Steps name the attributes they write "<StepName>.<output>" after their class (D140):
+  `WignerSeitz.*` is now `WignerSeitzAnalysis.*`, `Voronoi.*` `VoronoiAnalysis.*`,
+  `SelectExpression.num_selected` `ExpressionSelection.num_selected`, `NEB.*` (of
+  `NebEnergyProfile`) `NebEnergyProfile.*`, `Phonon.*` (of `PhononMode`) `PhononMode.*`, and
+  `CalculateDisplacements`' `MSD` `CalculateDisplacements.msd`. The old names still read, in
+  `data.attributes`, selection expressions and text overlays, with a DeprecationWarning;
+  **deprecated**, they stop working in 0.4. The NEB reader's `NEB.Source` keeps its name.
 - MSD and the other trajectory steps (VACF from positions, NonGaussianParameter, Van Hove,
   SelfIntermediateScattering, IonicConductivity, trajectory lines, ...) unwrap with a LAMMPS
   dump's image flags `ix iy iz` when the dump has them, exactly however far apart the stored

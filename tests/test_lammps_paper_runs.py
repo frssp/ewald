@@ -155,8 +155,8 @@ def test_wigner_seitz_counts_carry_the_frame_time(tmp_path, current):
     pipe.add(WignerSeitzAnalysis(output_current_config=current))
     a = pipe.compute(2).attributes
     assert (a["Time"], a["Timestep"], a["SourceFrame"]) == (pytest.approx(0.27), 250, 2)
-    assert a["WignerSeitz.vacancy_count"] == 1 and a["WignerSeitz.interstitial_count"] == 1
-    assert pipe.compute(1).attributes["WignerSeitz.vacancy_count"] == 0
+    assert a["WignerSeitzAnalysis.vacancy_count"] == 1 and a["WignerSeitzAnalysis.interstitial_count"] == 1
+    assert pipe.compute(1).attributes["WignerSeitzAnalysis.vacancy_count"] == 0
 
 
 def test_powder_peak_of_a_hot_supercell_is_named_by_the_reflections_that_carry_it():

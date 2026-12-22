@@ -30,14 +30,14 @@ def test_vasp_neb_folder(vasp_dir):
     assert [p.split("/")[-2:] for p in reader.files] == [["00", "OUTCAR"], ["01", "OUTCAR"], ["02", "OUTCAR"],
                                                         ["03", "OUTCAR"], ["04", "POSCAR"]]
     d = pipe.compute(2)
-    assert d.attributes["Timestep"] == 2 and d.attributes["NEB.Image"] == 2
+    assert d.attributes["Timestep"] == 2 and d.attributes["NebEnergyProfile.Image"] == 2
     e = np.array([_outcar_energy(folder / f"{i:02d}" / "OUTCAR") for i in range(4)])
     table = d.tables["NEB"]
     np.testing.assert_allclose(table["Energy"][:4], e - e[0])
     assert np.isnan(table["Energy"][4])  # endpoint with only a POSCAR
-    assert d.attributes["NEB.Barrier"] == pytest.approx(e.max() - e[0])
-    assert d.attributes["NEB.Saddle Image"] == 2
-    assert "NEB.Reverse Barrier" not in d.attributes and "Energy" not in pipe.compute(4).attributes
+    assert d.attributes["NebEnergyProfile.Barrier"] == pytest.approx(e.max() - e[0])
+    assert d.attributes["NebEnergyProfile.Saddle Image"] == 2
+    assert "NebEnergyProfile.Reverse Barrier" not in d.attributes and "Energy" not in pipe.compute(4).attributes
     # reaction coordinate: summed minimum-image distances between images, as ASE computes them
     from ase.geometry import find_mic
 
@@ -50,11 +50,11 @@ def test_vasp_neb_folder(vasp_dir):
     assert abs(f[2]) < 1e-6 and f[1] < -0.5 and f[1] == pytest.approx(-f[3], rel=0.05)
     spline = d.tables["NEB spline"]
     assert len(spline["Energy"]) == 200 and spline["Reaction Coordinate"][-1] == pytest.approx(table["Reaction Coordinate"][3])
-    assert d.attributes["NEB.Spline Barrier"] == pytest.approx(d.attributes["NEB.Barrier"], abs=1e-3)
+    assert d.attributes["NebEnergyProfile.Spline Barrier"] == pytest.approx(d.attributes["NebEnergyProfile.Barrier"], abs=1e-3)
     # the missing endpoint energy can be given
     full = import_file(folder, energies=[None] * 4 + [e[0]]).compute(0)  # None: the OUTCAR's
-    assert full.attributes["NEB.Reverse Barrier"] == pytest.approx(full.attributes["NEB.Barrier"])
-    assert full.attributes["NEB.Reaction Energy"] == pytest.approx(0)
+    assert full.attributes["NebEnergyProfile.Reverse Barrier"] == pytest.approx(full.attributes["NebEnergyProfile.Barrier"])
+    assert full.attributes["NebEnergyProfile.Reaction Energy"] == pytest.approx(0)
 
 
 def test_lammps_neb_run(lammps_dir):
@@ -70,9 +70,9 @@ def test_lammps_neb_run(lammps_dir):
         rdt = _last_row(folder)["RDT"]
         np.testing.assert_allclose(table["Reaction Coordinate"], log["Reaction Coordinate"] * rdt, atol=1e-4)
         row = _last_row(folder)
-        assert d.attributes["NEB.Barrier"] == pytest.approx(row["EBF"], abs=1e-5)
-        assert d.attributes["NEB.Reverse Barrier"] == pytest.approx(row["EBR"], abs=1e-5)
-        assert d.attributes["NEB.Saddle Image"] == 3 and not np.isnan(table["Tangent Force"]).any()
+        assert d.attributes["NebEnergyProfile.Barrier"] == pytest.approx(row["EBF"], abs=1e-5)
+        assert d.attributes["NebEnergyProfile.Reverse Barrier"] == pytest.approx(row["EBR"], abs=1e-5)
+        assert d.attributes["NebEnergyProfile.Saddle Image"] == 3 and not np.isnan(table["Tangent Force"]).any()
     files = pipe.source.readers[0].files
     assert [f.rsplit(".", 1)[1] for f in files] == [str(i) for i in range(1, 8)]
     # a wildcard without format="neb" stays one trajectory over all files
@@ -126,14 +126,14 @@ def test_profile_of_ase_neb_trajectory_matches_ase():
     d = pipe.compute(len(history) - 1)
     table = d.tables["NEB"]
     np.testing.assert_array_equal(table["Frame"], np.arange(5, 10))
-    assert d.attributes["NEB.Image"] == 4 and "NEB.Image" not in pipe.compute(0).attributes
+    assert d.attributes["NebEnergyProfile.Image"] == 4 and "NebEnergyProfile.Image" not in pipe.compute(0).attributes
     fit = fit_images(images)
     np.testing.assert_allclose(table["Reaction Coordinate"], fit.path, atol=1e-8)
     np.testing.assert_allclose(table["Energy"], fit.energies, atol=1e-8)
     barrier, delta = NEBTools(images).get_barrier(fit=False)
-    assert d.attributes["NEB.Barrier"] == pytest.approx(barrier)
-    assert d.attributes["NEB.Reaction Energy"] == pytest.approx(delta)
-    assert d.attributes["NEB.Spline Barrier"] == pytest.approx(NEBTools(images).get_barrier()[0], abs=5e-3)
+    assert d.attributes["NebEnergyProfile.Barrier"] == pytest.approx(barrier)
+    assert d.attributes["NebEnergyProfile.Reaction Energy"] == pytest.approx(delta)
+    assert d.attributes["NebEnergyProfile.Spline Barrier"] == pytest.approx(NEBTools(images).get_barrier()[0], abs=5e-3)
     with pytest.raises(ValueError, match="images=11"):
         Pipeline(StaticSource(history), [mods.NebEnergyProfile(images=11)]).compute(0, errors="raise")
 
@@ -154,8 +154,8 @@ def test_profile_without_forces_or_energies():
     d = Pipeline(StaticSource(cell_frames), [mods.NebEnergyProfile()]).compute(1)
     np.testing.assert_allclose(d.tables["NEB"]["Reaction Coordinate"], [0, 0.5, 1, 1.5, 2])
     assert np.isnan(d.tables["NEB"]["Tangent Force"]).all()
-    assert d.attributes["NEB.Barrier"] == pytest.approx(1) and d.attributes["NEB.Saddle Image"] == 2
-    assert d.attributes["NEB.Spline Barrier"] == pytest.approx(1, abs=0.02)  # natural cubic spline
+    assert d.attributes["NebEnergyProfile.Barrier"] == pytest.approx(1) and d.attributes["NebEnergyProfile.Saddle Image"] == 2
+    assert d.attributes["NebEnergyProfile.Spline Barrier"] == pytest.approx(1, abs=0.02)  # natural cubic spline
     for f in cell_frames:
         f.attributes.clear()
     with pytest.raises(ValueError, match="no image has an energy"):
