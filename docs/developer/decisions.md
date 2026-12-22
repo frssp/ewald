@@ -1874,6 +1874,18 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   (breaks saved notebooks at once).
 - **Landed:** public PR #224.
 
+### D141. File › Open has a Frames field, in Qt's own file dialog (2026-12-22)
+
+- **Decision:** shown the recommendation to wire File › Open to the existing `load(frames=)`
+  so a long trajectory need not be read whole, the owner answered "진행". The system's file
+  dialog cannot hold an extra field, so a decision card offered the field inside Qt's own file
+  dialog (the same on every platform, without Windows Explorer's quick access, OneDrive and
+  previews) or the native dialog followed by a small question only for trajectories over 1000
+  frames; the owner picked "Qt dialog 안에 Frames 칸".
+- **Considered:** the native dialog plus the question (one more click for every long file,
+  and the frames have to be counted first).
+- **Landed:** public PR #225.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
