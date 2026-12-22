@@ -10,6 +10,9 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- File › Open has a *Frames* field: `::10`, `100:`, `-1` or `0, 5, 10` open only those frames of a
+  trajectory, and the notebook's `load()` cell gets the same `frames=`. The dialog is Qt's own on
+  every platform, since the system's file dialog cannot hold the field. (D141)
 - The contour map of a `GridSlice` table is clipped to the section's outline (the table's
   `outline` attribute), so an oblique cell's edge is straight instead of a staircase at the mesh
   step, and its values carry their unit (e/Å$^3$ for VASP charge densities, eV for LOCPOT).

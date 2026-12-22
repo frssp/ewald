@@ -142,7 +142,7 @@ def test_open_several_files_as_one_trajectory(app, tmp_path, monkeypatch):
     nb_path = tmp_path / "other.py"
     nb_path.write_text("# %%\nx = 1\n")
     chosen = [str(tmp_path / "dump.1000"), str(tmp_path / "dump.200")]
-    monkeypatch.setattr(QtWidgets.QFileDialog, "getOpenFileNames", lambda *a, **k: (chosen, ""))
+    monkeypatch.setattr("ewald.gui.open_dialog.ask_open", lambda *a, **k: (chosen, None))
     monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("", False))
     asked = []
 
@@ -1578,3 +1578,57 @@ def test_session_question_names_code_in_nested_steps(app, tmp_path, vasp_dir, mo
         assert len(asked) == 1 and "inner code" in asked[0]
     finally:
         w.close()
+
+
+def test_open_dialog_frames_field_parses_like_load(app):
+    """File › Open's Frames field takes what load(frames=) takes; a wrong value keeps the dialog open."""
+    from ewald.gui.open_dialog import OpenDialog, parse_frames
+
+    assert parse_frames("") is None and parse_frames(" all ") is None and parse_frames("::") is None
+    assert parse_frames("::10") == "::10" and parse_frames(" 100 : ") == "100:" and parse_frames("-1") == "-1"
+    assert parse_frames("0, 5,10") == [0, 5, 10]
+    for bad in ("1:2:3:4", "a:b", "::0", "1, x"):
+        with pytest.raises(ValueError):
+            parse_frames(bad)
+    dlg = OpenDialog(None, "All files (*)")
+    assert dlg.testOption(QtWidgets.QFileDialog.DontUseNativeDialog)   # Qt's dialog: it has the field
+    assert dlg.findChild(QtWidgets.QLineEdit, "openFrames") is dlg.frames_edit
+    dlg.frames_edit.setText("1:2:3:4")
+    assert dlg.frames_error.text() and not dlg.frames_error.isHidden()
+    dlg.accept()
+    assert dlg.result() != QtWidgets.QDialog.Accepted    # not closed with a wrong value
+    dlg.frames_edit.setText("::2")
+    assert dlg.frames_error.isHidden() and dlg.frames() == "::2"
+    # the side bar holds the drives (C:\, D:\ on Windows; / here) besides the home folder
+    roots = {QtCore.QDir(d.absolutePath()).absolutePath() for d in QtCore.QDir.drives()}
+    assert roots <= {QtCore.QDir(u.toLocalFile()).absolutePath() for u in dlg.sidebarUrls()}
+    dlg.deleteLater()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="main window needs an X display with OpenGL (xvfb-run)")
+def test_open_dialog_frames_reach_load(app, tmp_path, monkeypatch):
+    """Frames typed in File › Open open only those frames, and the load() cell says frames=."""
+    from ewald.data import Cell, DataCollection
+    from ewald.gui.app import MainWindow
+    from ewald.io import write_lammps_dump
+
+    def frame(step):
+        data = DataCollection(np.random.default_rng(step).random((4, 3)) * 5, cell=Cell(np.eye(3) * 5))
+        data.particles["Particle Identifier"] = np.arange(1, 5)
+        data.particles["Particle Type"] = np.array(["1"] * 4)
+        data.attributes["Timestep"] = step
+        return data
+
+    path = str(tmp_path / "dump.lammpstrj")
+    write_lammps_dump(path, [frame(s) for s in range(0, 1000, 100)])
+    monkeypatch.setattr(QtWidgets.QInputDialog, "getText", lambda *a, **k: ("", False))   # LAMMPS type map: none
+    monkeypatch.setattr("ewald.gui.open_dialog.ask_open", lambda *a, **k: ([path], "::3"))
+    w = MainWindow()
+    w.open_dialog()
+    pipe = w.pipeline
+    assert [pipe.compute(i).attributes["Timestep"] for i in range(pipe.num_frames)] == [0, 300, 600, 900]
+    assert "frames='::3'" in w.panel.notebook.to_py()
+    monkeypatch.setattr("ewald.gui.open_dialog.ask_open", lambda *a, **k: None)   # cancelled: nothing opens
+    w.open_dialog()
+    assert w.pipeline is pipe
+    w.close()

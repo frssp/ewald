@@ -120,8 +120,7 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   there), only CP2K `-pos-1.xyz` frames carry the MD step.
 - Library API, rest of the audit: `ColorCoding.property`/`.cmap`/`.range` are still attributes
   (`Color.rule` moved to `data.color_rule`); a table read as `verbs.Table` from `data.tables`
-  takes its units from its column names, not from `data.units`; the GUI's File › Open has no
-  frame selection field (`load(..., frames=)` in the cell).
+  takes its units from its column names, not from `data.units`.
 - Step output names, left after D106: verbs keep what earlier steps wrote (their table goes
   beside as "<table> (<verb>)") while `pipe.add` lets the later step win with a warning. The
   overwrite warning is checked inside trajectory-wide sweeps too since 2026-12-21.
@@ -926,6 +925,11 @@ From the feature-ideas review (2026-10-19), after the four in progress above.
   `vaspout.h5` `/results/partial_charges` (PARCHG).
 
 ## Verify outside the cloud container
+
+- File › Open's Qt file dialog with the Frames field (D141): seen under xvfb only. Check on
+  Windows at 200% scaling that the side bar lists the drives and the user folders, that long
+  paths and OneDrive folders open, and that the dialog follows the theme; on macOS that it opens
+  as a sheet-free window and lists /Volumes.
 
 - Help › Check for updates (D136): tested in the container on Linux (a git checkout
   fast-forwarded from GitHub, a wheel built from the source archive, the helper restarting

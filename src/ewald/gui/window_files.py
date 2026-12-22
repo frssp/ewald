@@ -159,26 +159,35 @@ class FilesMixin:
             self.message(f"Skipped reading the run files of {name}")
 
     def open_dialog(self):
-        """File › Open: one file, or several (notebooks open in tabs, data files as one trajectory)."""
-        paths, _ = QtWidgets.QFileDialog.getOpenFileNames(self, "Open", "", file_filter())
-        if len(paths) == 1:
-            self.open_any(paths[0])
-        elif paths:
-            self.open_dropped(paths)
+        """File › Open: one file, or several (notebooks open in tabs, data files as one trajectory).
+        The dialog's Frames field opens only some frames of a trajectory (``load(frames=)``)."""
+        from . import open_dialog
 
-    def open_any(self, path, ask_types: bool = True, **kwargs):
-        """A session, a notebook (.ewd, .ipynb, .py) or a data file."""
+        chosen = open_dialog.ask_open(self, file_filter())
+        if not chosen:
+            return
+        paths, frames = chosen
+        if len(paths) == 1:
+            self.open_any(paths[0], frames=frames)
+        elif paths:
+            self.open_dropped(paths, frames=frames)
+
+    def open_any(self, path, ask_types: bool = True, frames=None, **kwargs):
+        """A session, a notebook (.ewd, .ipynb, .py) or a data file; ``frames`` (``load(frames=)``)
+        keeps some frames of a data file and is ignored for sessions and notebooks."""
         from ..session import is_session_file
+        if frames is not None:
+            kwargs["frames"] = frames
         if is_session_file(path):
             self.load_session(path)
         elif str(path).lower().endswith(NOTEBOOK_EXTENSIONS) and os.path.isfile(path):
             self.open_notebook(path)
         elif not kwargs and (run := self._neb_run_to_open(path)):
             self.open_neb(run)
-        elif kwargs or not ask_types:
+        elif not ask_types or set(kwargs) - {"frames"}:
             self.open_file(path, **kwargs)
         else:
-            self._open_asking_types(path)
+            self._open_asking_types(path, **kwargs)
 
     def _neb_run_to_open(self, path) -> str | None:
         """The NEB run folder to open instead of ``path`` when it is one image of a NEB
@@ -210,7 +219,7 @@ class FilesMixin:
         # open after the drop returns, so the source app is not blocked by dialogs
         QtCore.QTimer.singleShot(0, self, lambda: self.open_dropped(paths))
 
-    def open_dropped(self, paths):
+    def open_dropped(self, paths, frames=None):
         """Open dropped (or several chosen) paths: notebooks each in a tab; several data files
         as one trajectory (``load([...], join=...)``), after a dialog that shows them in natural
         order (``dump.200`` before ``dump.1000``) to reorder and asks how to join them
@@ -229,14 +238,15 @@ class FilesMixin:
 
             chosen = ask_join(self, sorted(files, key=natural_key))
             if chosen is not None:
-                self._open_asking_types(chosen[0], join=chosen[1])
+                self._open_asking_types(chosen[0], join=chosen[1],
+                                        **({} if frames is None else {"frames": frames}))
         elif rest:
             if os.path.isdir(rest[0]) and _is_neb(rest[0]):
                 self.open_neb(rest[0])
             elif os.path.isdir(rest[0]):   # a folder of calculations: one notebook, a load() per step
                 self.open_workflow(rest[0])
             else:
-                self.open_any(rest[0])
+                self.open_any(rest[0], frames=frames)
 
     # ---------------------------------------------------------------- notebooks
     def open_notebook(self, path, run: bool | None = None):

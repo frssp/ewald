@@ -434,7 +434,11 @@ with ewald. File › Open opens any format ewald can read ([File formats](format
 formats added by [reader plugins](../plugins/readers.md). Its file filter starts at All supported files,
 which lists every format at once, extensionless VASP names (`POSCAR`, `CONTCAR`, `XDATCAR`, `OUTCAR`,
 `CHGCAR`, ...) and notebooks and sessions included; the groups, one filter per format and All files
-follow it. LAMMPS dumps with numeric types ask for an
+follow it. The *Frames* field under the file type opens only some frames of a trajectory, as
+`load(frames=...)` does: `::10` every tenth frame, `100:` from frame 100 on, `-1` the last one,
+`0, 5, 10` those three; empty opens every frame, and the notebook's `load()` cell gets the same
+`frames=`. The dialog is Qt's own on every platform, since the system's file dialog cannot hold
+the field. LAMMPS dumps with numeric types ask for an
 optional type-to-element map (Preferences › Codes › LAMMPS › *Type names* turns the question off). File › Open from › NEB folder opens a
 VASP NEB folder (`00 .. NN`) or a LAMMPS NEB run folder with one frame per image
 ([NEB runs](formats.md#neb-runs)); opening a single image file of such a run asks whether to
