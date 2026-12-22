@@ -331,7 +331,7 @@ QLabel#viewLabel {{ color: {secondary}; }}
 QLabel#viewLabel[set="true"] {{ color: {accent}; font-weight: 600; }}
 QGroupBox[set="true"]::title {{ color: {accent}; }}
 QLabel#viewValue {{ color: {text}; }}
-QLabel#viewError {{ color: {error}; }}
+QLabel#viewError, QLabel#openFramesError {{ color: {error}; }}
 QLineEdit[invalid="true"] {{ border: 1px solid {error}; }}
 QPushButton#viewAdd::menu-indicator {{ image: none; width: 0; }}
 
