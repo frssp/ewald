@@ -18,6 +18,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 - `ewald eval` reports, per task, the steps its reference solution uses and whether the model's
   notebook used them (`expected_steps`), and counts `reinvented_lines` and `probing` (`hasattr`,
   `.keys()` lookups) in the code report. (D143)
+- `import ewald.modifiers` and the desktop app's main module no longer import numba (D142): the
+  neighbor list, kNN, planar-fault and bond-stick kernels compile on first use, as the parser's
+  already did. `import ewald.modifiers` takes 0.22 s instead of 0.41 s in the container, and the
+  window comes up about 0.1 s sooner.
 - A large vasprun.xml opens again without being searched (D142): where each ionic step's
   structure, forces and stress start, its energies and stress, and where the DOS and bands start
   are kept in the cache folder as an OUTCAR's are (files of 32 MB or more, same size and

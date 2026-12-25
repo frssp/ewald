@@ -10,10 +10,10 @@ layouts match OVITO.
 from __future__ import annotations
 
 import numpy as np
-from numba import njit
 
 from ..bonds import Bonds, minimum_images
 from ..colors import to_rgb as _to_rgb
+from ..numba_guard import lazy_jit
 from ..outputs import Output
 from ..pipeline import Modifier
 from ._knn import nearest_neighbors
@@ -288,7 +288,7 @@ PLANAR_FAULT_NAMES = ["Non-hcp", "Indeterminate hcp-like", "Intrinsic stacking f
 NONHCP, FAULT_OTHER, ISF, TWIN, MULTI = range(5)
 
 
-@njit(cache=True)
+@lazy_jit(cache=True)   # compiled on first use: importing this module does not import numba
 def _classify_planar_faults(hcp, nbr, is_hcp, is_fcc, layer):
     """OVITO's two-pass classification. nbr: (n_hcp, 12) global indices in PTM template order;
     is_hcp/is_fcc: per-particle flags; layer: -1/0/+1 of each template neighbor."""

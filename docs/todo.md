@@ -273,9 +273,12 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   window's widgets (0.55 s) and the console (0.2 s). The review's "Render page 0.35-0.44 s" was
   the GUI thread waiting for the interpreter lock while the import thread loaded VTK, not the
   page (0.07 s alone). Letting the import thread step back while the window is built brought the
-  window up 0.3 s sooner and the 3D view 0.3 s later, so it was not kept. Open: numba imported
-  only when a kernel compiles (it is imported at module level in `neighbors`, `raytrace`,
-  `modifiers/crystal`, `modifiers/_knn`); the same benchmark on the owner's Windows machine,
+  window up 0.3 s sooner and the 3D view 0.3 s later, so it was not kept. Since D142 numba is
+  imported only when a kernel compiles (the neighbor list, kNN, planar-fault and stick kernels went
+  through `numba_guard.lazy_jit` too; only `raytrace` still imports it, when a picture is ray
+  traced): `import ewald.modifiers` 0.41 s, now 0.22 s; `import ewald.gui.app` 0.6, now 0.46 s,
+  `MainWindow()` returns about 0.1 s sooner (interleaved runs), and the warm-up thread loads numba
+  after the window shows. Open: the same benchmark on the owner's Windows machine,
   where the imports wait for the disk and the matplotlib import no longer holds the GUI thread;
   (E) done (D138): `SelfIntermediateScattering` 8.2-9.9 s, now 1.5-1.7 s (phases in a compiled
   loop, scipy's transforms on every core, one inverse transform per q) and `NonGaussianParameter`
@@ -1271,7 +1274,8 @@ From the 2026-10-19 review (expression sandbox, session classes, Forge consent a
   160 MB and 18 packages (kept in core, D79), SciPy 112 MB. imageio-ffmpeg and mcp became the
   `movie` and `mcp` extras (D98, about 180 MB and 13 packages less in the core).
   `import ewald` no longer imports numba (2026-12: the parser, bond and unwrap kernels compile
-  on first use through `numba_guard.lazy_jit`), about 0.13 s less of its 0.4 s here.
+  on first use through `numba_guard.lazy_jit`), about 0.13 s less of its 0.4 s here, and since
+  D142 neither do `import ewald.modifiers` and the GUI's main module.
 - GitHub Actions minutes ran out on 2026-10-19, so every workflow now runs only on manual
   dispatch and pull requests are verified locally (`xvfb-run -a python -m pytest -q`,
   `mkdocs build --strict`). Restore the `push`/`pull_request`/tag triggers once minutes are

@@ -20,7 +20,6 @@ skip_pyside_feature_scan()  # before the heavy imports below and the 3D view's
 
 from .. import modifiers as mods
 from ..deeplink import is_deep_link
-from ..raytrace import RenderCancelled
 from ..render import camera_state, opengl_available, render
 from .busy import busy, finish_orphans
 from .ask_panel import AskPanel, agent_from_settings, code_cells_mode, related_steps, run_cells
@@ -775,6 +774,8 @@ class MainWindow(MenusMixin, PluginPanelsMixin, FilesMixin, ViewportMenuMixin, L
             self._render_worker.wait()
         self._render_worker = None
         self.render_page.set_busy("")
+        from ..raytrace import RenderCancelled   # here: the ray tracer's module imports numba
+
         if isinstance(error, RenderCancelled):
             self.message("Ray trace cancelled")
             return
