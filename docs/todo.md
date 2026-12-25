@@ -84,10 +84,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 ## Next
 
 - Left from the LAMMPS follow-ups (D139): MSD and VACF resample frames unevenly spaced in time
-  (`frame_times=`, passed on by the verbs); the other lag steps (`NonGaussianParameter`,
-  `SelfIntermediateScattering`, `VanHove`, `IonicConductivity`, `LindemannIndex`) still count
-  frames there. Linear resampling smooths the shortest lags when the stored frames are far
-  apart; binning lags by time would not.
+  linearly, which shrinks the shortest lags (Brownian motion stored 0.1-3 mean spacings apart:
+  half the true MSD at the first lag, 0.94 at the tenth; the slope, so D, is kept). The other lag
+  steps bin pairs of frames by time instead (within 1 % there); MSD could do the same
+  (`kernels.msd_binned`). They have no verb, so `frame_times=` is passed by hand, and binned
+  averages of large runs are not compiled (numpy, up to 200 time origins).
 
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): measured 2026-12-11 (docs/developer/ai-eval.md).
   Write analysis cells is on by default since D130. Left: try the agent skill in Codex (not

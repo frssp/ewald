@@ -561,6 +561,104 @@ def resample_even(times, values, step: float):
     return grid, v[i] * (1.0 - w) + v[i + 1] * w
 
 
+def lag_pairs(times, step: float, lags, max_pairs: int | None = None):
+    """For each lag ``m`` of ``lags`` the pairs of frames whose times are ``m * step`` apart, to
+    within half a ``step``: ``[(origins, ends), ...]``, evenly thinned to ``max_pairs``. Lag 0 is
+    every frame with itself. For frames unevenly spaced in time, where a lag is no fixed number
+    of frames."""
+    t = np.asarray(times, dtype=float)
+    out = []
+    for m in lags:
+        if m == 0:
+            o = e = np.arange(len(t))
+        else:
+            lo = np.maximum(np.searchsorted(t, t + (m - 0.5) * step), np.arange(len(t)) + 1)
+            n = np.maximum(np.searchsorted(t, t + (m + 0.5) * step) - lo, 0)
+            o = np.repeat(np.arange(len(t)), n)
+            e = np.arange(len(o)) - np.repeat(np.cumsum(n) - n, n) + np.repeat(lo, n)
+        pick = _origins(len(o) - 1, max_pairs)
+        out.append((o[pick], e[pick]))
+    return out
+
+
+def binned_lags(times, step: float, origins, values):
+    """Averages over pairs of frames binned by their time difference, in bins ``step`` wide
+    around its multiples (lag 0: a frame with itself only). ``values(o)`` gives the quantities
+    of frame ``o`` with every frame from ``o`` on, ``(columns, T - o)``.
+
+    Returns ``(time, averages)``: the mean time difference of the pairs in each bin and the
+    ``(columns, bins)`` averages; bins without a pair are left out."""
+    t = np.asarray(times, dtype=float)
+    size = int(np.rint((t[-1] - t[0]) / step)) + 1
+    count, lag, total = np.zeros(size), np.zeros(size), None
+    for o in origins:
+        dt = t[o:] - t[o]
+        b = np.rint(dt / step).astype(int)
+        keep = b > 0        # two frames closer than half a bin are not lag 0
+        keep[0] = True
+        rows = np.atleast_2d(values(int(o)))[:, keep]
+        b = b[keep]
+        if total is None:
+            total = np.zeros((len(rows), size))
+        count += np.bincount(b, minlength=size)
+        lag += np.bincount(b, dt[keep], minlength=size)
+        for acc, row in zip(total, rows):
+            acc += np.bincount(b, row, minlength=size)
+    have = count > 0
+    return lag[have] / count[have], total[:, have] / count[have]
+
+
+def msd_binned(unwrapped, times, step: float, backend=None):
+    """Mean squared displacement (averaged over atoms, every frame a time origin) of frames
+    unevenly spaced in time: ``(time, msd)`` with the lags of :func:`binned_lags`."""
+    be = get_backend(backend)
+    xp = be.xp
+    x = xp.asarray(unwrapped, dtype=xp.float64)
+    T, n = x.shape[0], x.shape[1]
+    x = (x - x[:1]).reshape(T, -1)
+    square = be.to_numpy((x * x).sum(axis=1))
+    block, held = 256, {}
+
+    def row(o):   # |a - b|^2 = a^2 + b^2 - 2 a.b, the products of a block of origins at once
+        a = o - o % block
+        if held.get("at") != a:
+            held.update(at=a, dot=be.to_numpy(xp.matmul(x[a:a + block], x[a:].T)))
+        return np.maximum(square[o] + square[o:] - 2.0 * held["dot"][o - a, o - a:], 0.0) / max(n, 1)
+
+    time, out = binned_lags(times, step, range(T), row)
+    return time, out[0]
+
+
+def displacement_moments_binned(unwrapped, times, step: float, max_origins: int | None = 200, backend=None):
+    """:func:`displacement_moments` of frames unevenly spaced in time:
+    ``(time, <|dr|^2>, <|dr|^4>)`` with the lags of :func:`binned_lags`."""
+    be = get_backend(backend)
+    x = be.xp.asarray(unwrapped, dtype=be.xp.float64)
+
+    def row(o):
+        d2 = ((x[o:] - x[o][None]) ** 2).sum(-1)
+        return np.stack([be.to_numpy(d2.mean(1)), be.to_numpy((d2 * d2).mean(1))])
+
+    time, (r2, r4) = binned_lags(times, step, _origins(len(x) - 1, max_origins), row)
+    return time, r2, r4
+
+
+def self_scattering_binned(unwrapped, q, times, step: float, max_origins: int | None = 200, backend=None):
+    """:func:`self_intermediate_scattering` of frames unevenly spaced in time:
+    ``(time, F)`` with the lags of :func:`binned_lags` and ``F`` of shape ``(len(q), lags)``. The
+    average over the orientations of ``q`` is the exact one, ``sin(q r) / (q r)``."""
+    be = get_backend(backend)
+    xp = be.xp
+    x = xp.asarray(unwrapped, dtype=xp.float64)
+    qs = np.atleast_1d(np.asarray(q, dtype=float))
+
+    def row(o):
+        r = xp.sqrt(((x[o:] - x[o][None]) ** 2).sum(-1))
+        return np.stack([be.to_numpy(xp.sinc(r * (float(v) / np.pi)).mean(1)) for v in qs])
+
+    return binned_lags(times, step, _origins(len(x) - 1, max_origins), row)
+
+
 def unwrap_unless(positions, cells, pbc, unwrapped: bool, backend=None, who: str = "this step", images=None):
     """:func:`unwrap` the trajectory, or with ``unwrapped`` take the positions as they are,
     unless they jump across the cell between frames (:func:`wrapped_jumps`): then they are
@@ -1187,12 +1285,13 @@ def _origins(last: int, max_origins: int | None):
 
 
 def van_hove_self(unwrapped, lags, r_max: float, nbins: int = 100, max_origins: int | None = 100,
-                  backend=None):
+                  backend=None, pairs=None):
     """Self part of the van Hove function for each lag (frames) in ``lags``.
 
     Returns ``(r, P)`` with bin centers ``r`` and ``P`` of shape ``(len(lags), nbins)``: the
     radial probability density ``4 pi r^2 G_s(r, t)`` of the displacement length, normalized
     so its integral up to ``r_max`` is the fraction of displacements shorter than ``r_max``.
+    ``pairs`` gives the ``(origins, ends)`` frames of each lag instead (:func:`lag_pairs`).
     """
     be = get_backend(backend)
     xp = be.xp
@@ -1203,25 +1302,26 @@ def van_hove_self(unwrapped, lags, r_max: float, nbins: int = 100, max_origins: 
     out = np.zeros((len(lags), nbins))
     for row, m in enumerate(lags):
         m = int(m)
-        if m >= T or n == 0:
+        origins = _origins(T - 1 - m, max_origins) if pairs is None else pairs[row][0]
+        if len(origins) == 0 or n == 0:
             out[row] = np.nan
             continue
-        origins = _origins(T - 1 - m, max_origins)
-        o = xp.asarray(origins)
-        d = xp.sqrt(((x[o + m] - x[o]) ** 2).sum(-1)).ravel()
+        o, e = xp.asarray(origins), xp.asarray(origins + m if pairs is None else pairs[row][1])
+        d = xp.sqrt(((x[e] - x[o]) ** 2).sum(-1)).ravel()
         h = xp.histogram(d, bins=xp.asarray(edges))[0]
         out[row] = be.to_numpy(h) / (len(origins) * n * dr)
     return 0.5 * (edges[1:] + edges[:-1]), out
 
 
 def van_hove_distinct(positions, cells, pbc, lags, r_max: float, nbins: int = 100,
-                      max_origins: int | None = 20, backend=None):
+                      max_origins: int | None = 20, backend=None, pairs=None):
     """Distinct part ``G_d(r, t)`` for each lag in ``lags``, normalized like g(r)
     (``G_d(r, 0) = g(r)``, tending to 1 at large r).
 
     ``positions`` is a wrapped or unwrapped trajectory ``(T, N, 3)`` (minimum image is taken in
     the cell of the origin frame); ``r_max`` is clipped to half the narrowest periodic width.
-    Returns ``(r, G)`` with ``G`` of shape ``(len(lags), nbins)``.
+    Returns ``(r, G)`` with ``G`` of shape ``(len(lags), nbins)``. ``pairs`` gives the
+    ``(origins, ends)`` frames of each lag instead (:func:`lag_pairs`).
     """
     be = get_backend(backend)
     x = np.asarray(positions, dtype=float)
@@ -1234,14 +1334,15 @@ def van_hove_distinct(positions, cells, pbc, lags, r_max: float, nbins: int = 10
     out = np.zeros((len(lags), nbins))
     for row, m in enumerate(lags):
         m = int(m)
-        if m >= T or n < 2:
+        origins = _origins(T - 1 - m, max_origins) if pairs is None else pairs[row][0]
+        if len(origins) == 0 or n < 2:
             out[row] = np.nan
             continue
+        ends = origins + m if pairs is None else pairs[row][1]
         hist = np.zeros(nbins)
-        origins = _origins(T - 1 - m, max_origins)
         volume = 0.0
-        for o in origins:
-            hist += _cross_histogram(x[o], x[o + m], cells[o], pbc, r_max, nbins, be)
+        for o, e in zip(origins, ends):
+            hist += _cross_histogram(x[o], x[e], cells[o], pbc, r_max, nbins, be)
             volume += abs(np.linalg.det(cells[o]))
         rho = (n - 1) / (volume / len(origins))       # n (n - 1) ordered pairs, as in rdf()
         out[row] = hist / (len(origins) * n * rho * shell)

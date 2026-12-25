@@ -530,8 +530,8 @@ def _dump_timing(info: RunInfo, pipe, n: int) -> bool:
                           "by the dump's ITEM: TIME (a variable time step, fix dt/reset): no one time per frame; "
                           "frame_times has each frame's time, which the msd and vacf verbs pass on "
                           "(MeanSquaredDisplacement/VelocityAutocorrelation(frame_times=...) resample "
-                          "onto even times; other lag analyses count frames; dump_modify every/time "
-                          "writes evenly spaced frames)")
+                          "onto even times; the other lag analyses take it as frame_times= too; "
+                          "dump_modify every/time writes evenly spaced frames)")
         return False
     # evenly spaced: the mean over the whole run, not the first two frames (every/time jitters by a step)
     dtime = float(times[-1] - times[0]) / (len(times) - 1) if np.all(gaps > 0) else float(t1) - float(t0)
@@ -797,8 +797,8 @@ def _check_run(pipe, close_contact: float) -> RunCheck:
         add(Finding("warning", "Frames not evenly spaced in time",
                     "a variable time step (fix dt/reset) with a dump every N steps: lag analyses count frames, "
                     "not time, unless given the frames' times; the msd and vacf verbs pass "
-                    "run_info(pipe).frame_times on (frame_times=, resampled onto even times), the other lag "
-                    "steps do not (dump_modify every/time would write evenly spaced frames)"))
+                    "run_info(pipe).frame_times on, the other lag steps (NonGaussianParameter, SiteHopping, ...) "
+                    "take them as frame_times= (dump_modify every/time would write evenly spaced frames)"))
     incomplete = list(getattr(src, "incomplete", []) or [])
     if incomplete:
         add(Finding("warning", "Files still being written or cut off", "; ".join(incomplete)))

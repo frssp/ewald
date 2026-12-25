@@ -40,6 +40,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   unevenly spaced in time (a LAMMPS variable time step, `fix dt/reset`, with a dump every N
   steps) are resampled linearly onto even times, so lags are times, not frame counts; the
   `msd` and `vacf` verbs pass `run_info().frame_times` on and say so in `.choices`.
+- `frame_times=` on `IonicConductivity`, `VanHoveCorrelation`, `SelfIntermediateScattering` and
+  `NonGaussianParameter`: pairs of frames unevenly spaced in time are averaged by their time
+  difference, in bins of the mean spacing; on `SiteHopping` and `LindemannIndex`: hops, stays,
+  rates and blocks at each frame's own time. They counted frames.
 - Minimum-image unwrapping (MSD, VACF, `UnwrapTrajectories` without `ix iy iz`) warns when
   atoms moved more than a third of the cell between stored frames (a sparse dump):
   `kernels.long_steps`.

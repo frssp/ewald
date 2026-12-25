@@ -154,18 +154,40 @@ class _TrajectoryModifier(Modifier):
         tpf = self._tpf()
         return (tpf * self.step, True) if tpf > 0 else (float(self.step), False)
 
-    def _even(self, ctx, values, backend=None):
-        """``values`` (one row per analyzed frame) resampled onto evenly spaced times when the
-        step has ``frame_times`` (:func:`ewald.kernels.resample_even`, linear between stored
-        frames): lags in time, not in frames, for a variable time step. As they are otherwise."""
+    def _uneven(self, ctx):
+        """The time of every analyzed frame from ``frame_times``, or None when the step has none
+        (or a ``time_per_frame``, which goes first)."""
         times = getattr(self, "frame_times", None)
         if times is None or (getattr(self, "time_per_frame", 0.0) or 0.0) > 0:
-            return values
+            return None
         frames = list(self._frames(ctx))
         if len(times) <= frames[-1]:
             raise ValueError(f"{type(self).__name__}: frame_times has {len(times)} times, the trajectory "
                              f"is read up to frame {frames[-1]}")
         t = np.asarray(times, dtype=float)[frames]
+        if np.any(np.diff(t) <= 0):
+            raise ValueError(f"{type(self).__name__}: frame_times must increase from frame to frame")
+        return t if len(t) > 1 else None
+
+    def _clock(self, ctx):
+        """The time of every analyzed frame after the first one: its own with ``frame_times``."""
+        t = self._uneven(ctx)
+        return np.arange(len(self._frames(ctx))) * self._dt()[0] if t is None else t - t[0]
+
+    def _binned_note(self, ctx) -> str:
+        """The ``.choices`` line of lags binned by time (empty without ``frame_times``)."""
+        if self._uneven(ctx) is None:
+            return ""
+        return (f"frames unevenly spaced in time (frame_times): pairs of frames binned by their time "
+                f"difference, bins {self._dt()[0]:.4g} wide (the mean spacing)")
+
+    def _even(self, ctx, values, backend=None):
+        """``values`` (one row per analyzed frame) resampled onto evenly spaced times when the
+        step has ``frame_times`` (:func:`ewald.kernels.resample_even`, linear between stored
+        frames): lags in time, not in frames, for a variable time step. As they are otherwise."""
+        t = self._uneven(ctx)
+        if t is None:
+            return values
         host = backend.to_numpy(values) if backend is not None else np.asarray(values)
         _, out = resample_even(t, host, self._dt()[0])
         return backend.xp.asarray(out) if backend is not None else out

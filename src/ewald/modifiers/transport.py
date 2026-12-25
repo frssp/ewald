@@ -11,8 +11,9 @@ from __future__ import annotations
 import numpy as np
 
 from ..backend import get_backend
-from ..kernels import (conductivity_from_slope, decay_time, diffusion_fit, displacement_moments, lindemann_index,
-                       msd_fft, non_gaussian_parameter, self_intermediate_scattering, unwrap_unless,
+from ..kernels import (conductivity_from_slope, decay_time, diffusion_fit, displacement_moments,
+                       displacement_moments_binned, lag_pairs, lindemann_index, msd_binned, msd_fft,
+                       non_gaussian_parameter, self_intermediate_scattering, self_scattering_binned, unwrap_unless,
                        van_hove_distinct, van_hove_self)
 from ..neighbors import find_pairs
 from ..outputs import Output
@@ -51,6 +52,9 @@ def _masses(types):
     return out
 
 
+#: the ``.choices`` line of steps that take each frame's own time (:class:`LindemannIndex`, :class:`SiteHopping`)
+OWN_TIMES = "frames unevenly spaced in time: each frame's own time (frame_times)"
+
 #: the unit styles :class:`IonicConductivity` can give S/cm in (Å, e; ewald's times in ps)
 CONDUCTIVITY_STYLES = (None, "metal", "real")
 
@@ -74,6 +78,9 @@ class IonicConductivity(_TrajectoryModifier):
     ``.nernst_einstein_conductivity`` (S/cm, NaN without ``time_per_frame`` in ps),
     ``.haven_ratio``, ``.volume`` (A^3, mean over frames), ``.temperature`` (K) and ``.choices``
     (the charges and where they came from, the fit window; :mod:`ewald.choices`).
+    ``frame_times`` (the time of every stored frame from frame 0, for frames unevenly spaced in
+    time: :func:`ewald.run_info` gives them) averages pairs of frames
+    binned by their time difference, in bins of the mean spacing.
     """
 
     outputs = (
@@ -91,7 +98,7 @@ class IonicConductivity(_TrajectoryModifier):
     def __init__(self, temperature: float = 300.0, time_per_frame: float = 0.0, charges: dict | None = None,
                  start: int = 0, stop: int | None = None, step: int = 1, fit_range: tuple = (0.2, 0.8),
                  unwrapped: bool = False, subtract_drift: bool = True, only_selected: bool = False,
-                 fit_time: tuple | None = None):
+                 fit_time: tuple | None = None, frame_times: list | None = None):
         self.temperature = temperature
         self.time_per_frame = time_per_frame
         self.charges = charges
@@ -103,6 +110,7 @@ class IonicConductivity(_TrajectoryModifier):
         self.subtract_drift = subtract_drift
         self.only_selected = only_selected
         self.fit_time = fit_time
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
         table, attrs = self._cached(ctx, lambda: self._compute(ctx))
@@ -163,10 +171,15 @@ class IonicConductivity(_TrajectoryModifier):
         sel = _selected(traj, self.only_selected)
         xs, qs = x[:, xp.asarray(np.nonzero(sel)[0])], xp.asarray(q[sel])
         dt, real_time = self._dt()
-        t = np.arange(x.shape[0]) * dt
         total = (xs * qs[None, :, None]).sum(axis=1)[:, None, :]       # (T, 1, 3) charge displacement
-        charge_msd = msd_fft(total, be)
-        ne_msd = msd_fft(xs * qs[None, :, None], be) * int(sel.sum())
+        times = self._uneven(ctx)
+        if times is None:
+            t = np.arange(x.shape[0]) * dt
+            charge_msd, ne_msd = msd_fft(total, be), msd_fft(xs * qs[None, :, None], be)
+        else:
+            t, charge_msd = msd_binned(total, times, dt, be)
+            _, ne_msd = msd_binned(xs * qs[None, :, None], times, dt, be)
+        ne_msd = ne_msd * int(sel.sum())
         fit_time = getattr(self, "fit_time", None)
         d_sigma, icpt, (t0, t1) = diffusion_fit(t, charge_msd, self.fit_range, fit_time=fit_time)
         d_ne, _, _ = diffusion_fit(t, ne_msd, self.fit_range, fit_time=fit_time)
@@ -187,8 +200,9 @@ class IonicConductivity(_TrajectoryModifier):
         from ..units import time_unit
 
         choices.note(attrs, "IonicConductivity", self._charge_note(traj, q),
-                     choices.window(t0, t1, time_unit(self.time_per_frame), choices.fit_how(self.fit_range, fit_time)),
-                     f"temperature {self.temperature:g} K (given)", choices.time_per_frame(self.time_per_frame))
+                     choices.window(t0, t1, time_unit(self._tpf()), choices.fit_how(self.fit_range, fit_time)),
+                     f"temperature {self.temperature:g} K (given)",
+                     self._binned_note(ctx) or choices.time_per_frame(self.time_per_frame))
         return table, attrs
 
     def _charge_note(self, traj, q) -> str:
@@ -217,6 +231,9 @@ class VanHoveCorrelation(_TrajectoryModifier):
     Time labels are in units of ``time_per_frame`` (frames when it is 0). Displacements use
     up to ``max_origins`` time origins; the distinct part, which needs a pair search per
     origin, uses up to a fifth of them. ``only_selected`` uses the particles selected at ``start``.
+    ``frame_times`` (the time of every stored frame from frame 0, for frames unevenly spaced in
+    time: :func:`ewald.run_info` gives them) makes ``times`` multiples
+    of the mean spacing: a lag takes the pairs of frames that far apart to within half of it.
     """
 
     outputs = (
@@ -230,7 +247,8 @@ class VanHoveCorrelation(_TrajectoryModifier):
 
     def __init__(self, times: tuple | None = None, part: str = "self", r_max: float = 6.0, bins: int = 120,
                  time_per_frame: float = 0.0, start: int = 0, stop: int | None = None, step: int = 1,
-                 max_origins: int = 100, unwrapped: bool = False, only_selected: bool = False):
+                 max_origins: int = 100, unwrapped: bool = False, only_selected: bool = False,
+                 frame_times: list | None = None):
         self.times = times
         self.part = part
         self.r_max = r_max
@@ -242,9 +260,13 @@ class VanHoveCorrelation(_TrajectoryModifier):
         self.max_origins = max_origins
         self.unwrapped = unwrapped
         self.only_selected = only_selected
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
+        from .. import choices
+
         data.tables["van-hove"] = dict(self._cached(ctx, lambda: self._compute(ctx)))
+        choices.note(data.attributes, "VanHoveCorrelation", self._binned_note(ctx))
 
     def _compute(self, ctx):
         if self.part not in ("self", "distinct", "both"):
@@ -254,11 +276,16 @@ class VanHoveCorrelation(_TrajectoryModifier):
         x = traj["Position"]
         lags = _lags(self.times, x.shape[0])
         dt, _ = self._dt()
+        times = self._uneven(ctx)
+
+        def pairs(lags, most):
+            return None if times is None else lag_pairs(times, dt, lags, most)
+
         table = {}
         if self.part in ("self", "both"):
             u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
                           images=traj.get("Periodic Image"))
-            r, p = van_hove_self(u, lags, self.r_max, self.bins, self.max_origins, be)
+            r, p = van_hove_self(u, lags, self.r_max, self.bins, self.max_origins, be, pairs(lags, self.max_origins))
             table["r"] = r
             with np.errstate(divide="ignore", invalid="ignore"):
                 for m, row in zip(lags, p):
@@ -270,10 +297,11 @@ class VanHoveCorrelation(_TrajectoryModifier):
             if "r" in table and r_max < self.r_max:
                 raise ValueError(f"r_max={self.r_max} is more than half the cell width ({2 * r_max:.3g}); "
                                  f"lower it for part='both'")
-            r, g = van_hove_distinct(x, traj["cells"], traj["pbc"], [0] + [m for m in lags if m != 0], r_max,
-                                     self.bins, max(1, self.max_origins // 5), be)
+            lags, most = [0] + [m for m in lags if m != 0], max(1, self.max_origins // 5)
+            r, g = van_hove_distinct(x, traj["cells"], traj["pbc"], lags, r_max, self.bins, most, be,
+                                     pairs(lags, most))
             table.setdefault("r", r)
-            for m, row in zip([0] + [m for m in lags if m != 0], g):
+            for m, row in zip(lags, g):
                 table[f"Gd(t={m * dt:g})"] = row
         return table
 
@@ -295,6 +323,10 @@ class SelfIntermediateScattering(_TrajectoryModifier):
     ``Fs(q=...)`` per q) and ``SelfIntermediateScattering.relaxation_time`` (time at which F_s
     of the first q drops below 1/e; ``.relaxation_time.<i>`` for the i-th q when there are
     several) and ``.q``. ``only_selected`` uses the particles selected at ``start``.
+    ``frame_times`` (the time of every stored frame from frame 0, for frames unevenly spaced in
+    time: :func:`ewald.run_info` gives them) averages pairs of frames
+    binned by their time difference, in bins of the mean spacing, over up to 200 time origins and
+    every orientation of q (``sin(q r) / (q r)``, without ``directions``).
     """
 
     outputs = (
@@ -307,7 +339,8 @@ class SelfIntermediateScattering(_TrajectoryModifier):
     reads_only = True
 
     def __init__(self, q=None, directions: int = 16, time_per_frame: float = 0.0, start: int = 0,
-                 stop: int | None = None, step: int = 1, unwrapped: bool = False, only_selected: bool = False):
+                 stop: int | None = None, step: int = 1, unwrapped: bool = False, only_selected: bool = False,
+                 frame_times: list | None = None):
         self.q = q
         self.directions = directions
         self.time_per_frame = time_per_frame
@@ -316,11 +349,15 @@ class SelfIntermediateScattering(_TrajectoryModifier):
         self.step = step
         self.unwrapped = unwrapped
         self.only_selected = only_selected
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
+        from .. import choices
+
         table, attrs = self._cached(ctx, lambda: self._compute(ctx))
         data.tables["intermediate-scattering"] = dict(table)
         data.attributes.update(attrs)
+        choices.note(data.attributes, "SelfIntermediateScattering", self._binned_note(ctx))
         self._label_units(data, ["intermediate-scattering"], [a for a in attrs if ".relaxation_time" in a])
 
     def _compute(self, ctx):
@@ -334,9 +371,12 @@ class SelfIntermediateScattering(_TrajectoryModifier):
             qs = [float(v) for v in np.atleast_1d(self.q)]
         u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
                           images=traj.get("Periodic Image"))
-        fs = self_intermediate_scattering(u, qs, self.directions, be)
         dt, _ = self._dt()
-        t = np.arange(x.shape[0]) * dt
+        times = self._uneven(ctx)
+        if times is None:
+            t, fs = np.arange(x.shape[0]) * dt, self_intermediate_scattering(u, qs, self.directions, be)
+        else:
+            t, fs = self_scattering_binned(u, qs, times, dt, backend=be)
         table = {"Time": t}
         name = "SelfIntermediateScattering."
         attrs = {name + "q": qs[0]}
@@ -358,6 +398,10 @@ class NonGaussianParameter(_TrajectoryModifier):
     ``tables['non-gaussian']`` (``Time``, ``MSD``, ``MQD`` = <dr^4>, ``alpha2``) and attributes
     ``NonGaussianParameter.max`` and ``.peak_time``. ``only_selected`` uses the particles
     selected at ``start``.
+    ``frame_times`` (the time of every stored frame from frame 0, for frames unevenly spaced in
+    time: :func:`ewald.run_info` gives them) averages pairs of frames
+    binned by their time difference, in bins of the mean spacing. The spread of times within a
+    bin adds a little to ``alpha2`` at the shortest lags (below 0.1 at the first one).
     """
 
     outputs = (
@@ -369,7 +413,8 @@ class NonGaussianParameter(_TrajectoryModifier):
     reads_only = True
 
     def __init__(self, time_per_frame: float = 0.0, start: int = 0, stop: int | None = None, step: int = 1,
-                 max_origins: int = 200, unwrapped: bool = False, only_selected: bool = False):
+                 max_origins: int = 200, unwrapped: bool = False, only_selected: bool = False,
+                 frame_times: list | None = None):
         self.time_per_frame = time_per_frame
         self.start = start
         self.stop = stop
@@ -377,11 +422,15 @@ class NonGaussianParameter(_TrajectoryModifier):
         self.max_origins = max_origins
         self.unwrapped = unwrapped
         self.only_selected = only_selected
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
+        from .. import choices
+
         table, attrs = self._cached(ctx, lambda: self._compute(ctx))
         data.tables["non-gaussian"] = dict(table)
         data.attributes.update(attrs)
+        choices.note(data.attributes, "NonGaussianParameter", self._binned_note(ctx))
         self._label_units(data, ["non-gaussian"], ["NonGaussianParameter.peak_time"])
 
     def _compute(self, ctx):
@@ -390,10 +439,14 @@ class NonGaussianParameter(_TrajectoryModifier):
         x = traj["Position"]
         u = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
                           images=traj.get("Periodic Image"))
-        r2, r4 = displacement_moments(u, self.max_origins, be)
-        a2 = non_gaussian_parameter(r2, r4)
         dt, _ = self._dt()
-        t = np.arange(len(r2)) * dt
+        times = self._uneven(ctx)
+        if times is None:
+            r2, r4 = displacement_moments(u, self.max_origins, be)
+            t = np.arange(len(r2)) * dt
+        else:
+            t, r2, r4 = displacement_moments_binned(u, times, dt, self.max_origins, be)
+        a2 = non_gaussian_parameter(r2, r4)
         table = {"Time": t, "MSD": r2, "MQD": r4, "alpha2": a2}
         ok = np.isfinite(a2)
         k = int(np.nanargmax(np.where(ok, a2, -np.inf))) if ok.any() else 0
@@ -420,6 +473,9 @@ class LindemannIndex(_TrajectoryModifier):
     attributes ``LindemannIndex.value`` (that block's mean) and ``LindemannIndex.cutoff``, and
     ``LindemannIndex.choices`` (:mod:`ewald.choices`: the cutoff and how it was picked, the
     blocks, the time per frame). ``only_selected`` uses the particles selected at ``start``.
+    ``frame_times`` (the time of every stored frame from frame 0, for frames unevenly spaced in
+    time: :func:`ewald.run_info` gives them) puts each block at its own
+    time; ``window`` still counts frames and every frame weighs the same.
     """
 
     outputs = (
@@ -433,7 +489,8 @@ class LindemannIndex(_TrajectoryModifier):
     reads_only = True
 
     def __init__(self, window: int = 0, cutoff: float = 0.0, time_per_frame: float = 0.0, start: int = 0,
-                 stop: int | None = None, step: int = 1, only_selected: bool = False):
+                 stop: int | None = None, step: int = 1, only_selected: bool = False,
+                 frame_times: list | None = None):
         self.window = window
         self.cutoff = cutoff
         self.time_per_frame = time_per_frame
@@ -441,6 +498,7 @@ class LindemannIndex(_TrajectoryModifier):
         self.stop = stop
         self.step = step
         self.only_selected = only_selected
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
         table, per_atom, starts, cutoff, traj, steps = self._cached(ctx, lambda: self._compute(ctx))
@@ -459,12 +517,12 @@ class LindemannIndex(_TrajectoryModifier):
         data.attributes["LindemannIndex.value"] = float(table["Lindemann Index"][block]) if block is not None \
             else float("nan")
         data.attributes["LindemannIndex.cutoff"] = cutoff
-        self._note_choices(data, cutoff, traj)
+        self._note_choices(data, cutoff, traj, self._uneven(ctx) is not None)
         self._label_units(data, ["lindemann"])
         if temp is not None:
             data.units[("lindemann", temp[0])] = "K"
 
-    def _note_choices(self, data, cutoff, traj):
+    def _note_choices(self, data, cutoff, traj, own_times: bool = False):
         """Record the cutoff and block length this step picked itself (:mod:`ewald.choices`)."""
         from .. import choices
 
@@ -478,7 +536,7 @@ class LindemannIndex(_TrajectoryModifier):
         else:
             block = f"one block of all {n} frames (window=0)"
         choices.note(data.attributes, "LindemannIndex", picked, block,
-                     choices.time_per_frame(self.time_per_frame, self._time_unit(data)))
+                     OWN_TIMES if own_times else choices.time_per_frame(self.time_per_frame, self._time_unit(data)))
 
     def _temperatures(self, data, steps, starts):
         """Mean thermo temperature over each block's steps, or None without a thermo table."""
@@ -510,11 +568,11 @@ class LindemannIndex(_TrajectoryModifier):
             cutoff = _auto_cutoff(x[0], traj["cells"][0], traj["pbc"], be)
         window = int(self.window) if self.window and self.window > 0 else len(u)
         starts, per_atom = lindemann_index(u, traj["cells"], traj["pbc"], cutoff, window, be)
-        dt, _ = self._dt()
+        clock = self._clock(ctx)
         ends = np.minimum(starts + window, len(u))
         with np.errstate(invalid="ignore"):
             mean = np.array([np.nanmean(row) if np.isfinite(row).any() else np.nan for row in per_atom])
-        table = {"Time": 0.5 * (starts + ends - 1) * dt, "Lindemann Index": mean}
+        table = {"Time": 0.5 * (clock[starts] + clock[ends - 1]), "Lindemann Index": mean}
         return table, per_atom, starts, cutoff, traj, np.asarray(traj["Timestep"])
 
 
@@ -536,17 +594,20 @@ def _auto_cutoff(positions, cell, pbc, backend) -> float:
     raise ValueError("LindemannIndex: no neighbors within 16 A; pass cutoff=")
 
 
-def _drop_short_visits(seq, frames: int):
-    """``seq`` (one ion's site per frame) with every stay shorter than ``frames`` after the first
-    one counted at the site before it."""
-    if frames <= 1 or len(seq) < 2:
+def _drop_short_visits(seq, stay, edges=None):
+    """``seq`` (one ion's site per frame) with every stay shorter than ``stay`` after the first
+    one counted at the site before it. ``stay`` is in frames, or in the units of ``edges``: the
+    time each frame starts, and the end of the last one."""
+    if len(seq) < 2 or (edges is None and stay <= 1):
         return seq
+    if edges is None:
+        edges = np.arange(len(seq) + 1)
     out = seq.copy()
     change = np.flatnonzero(np.diff(seq)) + 1
     starts, ends = np.r_[0, change], np.r_[change, len(seq)]
     current = seq[0]
     for a, b in zip(starts[1:], ends[1:]):
-        if b - a >= frames:
+        if edges[b] - edges[a] >= stay * (1 - 1e-9):
             current = seq[a]
         out[a:b] = current
     return out
@@ -618,6 +679,9 @@ class SiteHopping(_TrajectoryModifier):
     (6 N t), the uncorrelated random-walk D to compare with the tracer D for the correlation
     factor; A^2 per unit of ``time_per_frame``) and ``.choices``: how sites and hops were defined, in
     words (:mod:`ewald.choices`).
+    ``frame_times`` (the time of every stored frame from frame 0, for frames unevenly spaced in
+    time: :func:`ewald.run_info` gives them) times hops, stays and rates by
+    each frame's own time; ``Occupancy`` stays a fraction of the frames.
     """
 
     outputs = (
@@ -641,7 +705,8 @@ class SiteHopping(_TrajectoryModifier):
 
     def __init__(self, sites=None, site_type: str = "", site_radius: float = 0.0, time_per_frame: float = 0.0,
                  start: int = 0, stop: int | None = None, step: int = 1, only_selected: bool = False,
-                 bins: int = 50, min_stay: float = 0.0, min_site_distance: float = 1.5):
+                 bins: int = 50, min_stay: float = 0.0, min_site_distance: float = 1.5,
+                 frame_times: list | None = None):
         self.sites = sites
         self.site_type = site_type
         self.site_radius = site_radius
@@ -653,6 +718,7 @@ class SiteHopping(_TrajectoryModifier):
         self.step = step
         self.only_selected = only_selected
         self.bins = bins
+        self.frame_times = frame_times
 
     def modify(self, data, ctx):
         res = self._cached(ctx, lambda: self._compute(ctx))
@@ -688,7 +754,7 @@ class SiteHopping(_TrajectoryModifier):
         pos = np.asarray(self.sites, float).reshape(-1, 3)
         return pos
 
-    def _choices(self, sites: int, dt: float) -> str:
+    def _choices(self, sites: int, own_times: bool = False) -> str:
         """How sites and hops were defined, in words (:mod:`ewald.choices`)."""
         from .. import choices
         from ..units import time_unit
@@ -705,11 +771,12 @@ class SiteHopping(_TrajectoryModifier):
         radius = (f"an ion changes site within {self.site_radius:g} Å of a new one" if self.site_radius > 0
                   else "an ion belongs to its nearest site (site_radius 0: rattling at a boundary counts as hops)")
         stay = getattr(self, "min_stay", 0.0) or 0.0
-        unit = time_unit(self.time_per_frame)
+        unit = time_unit(self._tpf())
         kept = (f"a hop counts after a stay of {stay:g} {unit}" if stay > 0
                 else "every change of site is a hop (min_stay 0)")
         out = {}
-        choices.note(out, "SiteHopping", where, radius, kept, choices.time_per_frame(self.time_per_frame))
+        choices.note(out, "SiteHopping", where, radius, kept,
+                     OWN_TIMES if own_times else choices.time_per_frame(self.time_per_frame))
         return out["SiteHopping.choices"]
 
     def _compute(self, ctx):
@@ -740,10 +807,11 @@ class SiteHopping(_TrajectoryModifier):
             assign[k] = near
         dt, _ = self._dt()
         min_stay = getattr(self, "min_stay", 0.0) or 0.0
-        if min_stay > 0:
-            frames_needed = int(np.ceil(min_stay / dt - 1e-9))
-            assign = np.stack([_drop_short_visits(assign[:, i], frames_needed) for i in range(n)], axis=1) \
-                if n else assign
+        clock, own_times = self._clock(ctx), self._uneven(ctx) is not None
+        if min_stay > 0 and n:
+            stay, edges = (min_stay, np.r_[clock, clock[-1] + dt]) if own_times else \
+                (int(np.ceil(min_stay / dt - 1e-9)), None)
+            assign = np.stack([_drop_short_visits(assign[:, i], stay, edges) for i in range(n)], axis=1)
         frames = np.asarray(list(self._frames(ctx)))
         moved = assign[1:] != assign[:-1]                       # (T-1, n)
         step_k, ion_k = np.nonzero(moved)
@@ -753,27 +821,27 @@ class SiteHopping(_TrajectoryModifier):
         length = np.linalg.norm(d @ cells[0], axis=1)
         ids = traj["Particle Identifier"]
         pid = (ids[ions] if ids is not None else np.asarray(traj["Index"])[ions])[ion_k]
-        hops = {"Frame": frames[step_k + 1], "Time": (step_k + 1) * dt, "Particle Identifier": pid,
+        hops = {"Frame": frames[step_k + 1], "Time": clock[step_k + 1], "Particle Identifier": pid,
                 "From Site": a, "To Site": b, "Distance": length}
         stays = []
         for i in range(n):
             when = np.nonzero(moved[:, i])[0]
             if len(when) > 1:
-                stays.append(np.diff(when) * dt)
+                stays.append(np.diff(clock[when + 1]))
         stays = np.concatenate(stays) if stays else np.zeros(0)
         hi = max(float(stays.max()) if len(stays) else dt, dt)
         counts, edges = np.histogram(stays, bins=max(1, int(self.bins)), range=(0.0, hi))
         occupied = np.zeros(M)
         for k in range(T):
             occupied[np.unique(assign[k])] += 1
-        total_time = (T - 1) * dt
+        total_time = float(clock[-1])
         count = len(step_k)
         attrs = {"SiteHopping.hops": int(count), "SiteHopping.sites": int(M),
                  "SiteHopping.hop_rate": count / (n * total_time) if n and total_time > 0 else float("nan"),
                  "SiteHopping.mean_residence_time": float(stays.mean()) if len(stays) else float("nan"),
                  "SiteHopping.jump_diffusion_coefficient":
                      float((length ** 2).sum() / (6 * n * total_time)) if n and total_time > 0 else float("nan"),
-                 "SiteHopping.choices": self._choices(M, dt)}
+                 "SiteHopping.choices": self._choices(M, own_times)}
         index = {"Particle Identifier": ids[ions] if ids is not None else None,
                  "Index": np.asarray(traj["Index"])[ions]}
         return {"site-hops": hops, "attributes": attrs, "assign": assign, "hops": moved.sum(0),
