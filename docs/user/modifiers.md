@@ -461,7 +461,9 @@ Trajectory modifiers for ionic conductors and liquids. They read `start:stop:ste
 ones above; `time_per_frame` is the time between stored frames in ps (0 reports times in
 frames). With `only_selected=True` they use the particles selected at `start`, so put
 `SelectType("Li")` above them and pass `only_selected=True` to look at one species (it is off by
-default in every modifier, as in OVITO, D55).
+default in every modifier, as in OVITO, D55). Frames unevenly spaced in time (a LAMMPS variable
+time step) take `frame_times=run_info(pipe).frame_times` instead of `time_per_frame`
+([Runs](runs.md)).
 
 - `IonicConductivity(temperature=300, time_per_frame, charges=None, ...)`: conductivity from
   the collective charge displacement (Einstein-Helfand, σ = d/dt ⟨|Σ qᵢ Δrᵢ|²⟩ / 6VkT, in
