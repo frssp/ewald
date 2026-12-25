@@ -40,13 +40,13 @@ A variable time step (LAMMPS `fix dt/reset`, as in a collision cascade) with a d
 steps stores frames that are not evenly spaced in time. `run_info` then reads every frame's
 `ITEM: TIME` (or the log's `Time` at each frame's step) into `frame_times`, leaves
 `time_per_frame` at `None`, and `check_run` warns that lag analyses count frames unless they get
-the frames' times. `msd(pipe)` and `vacf(pipe)` pass them on (`frame_times=`): the positions or
-velocities are resampled linearly onto even times of their mean spacing, so lags are times, and
-the step's `.choices` says so. The other lag analyses take the times when you pass them, e.g.
+the frames' times. `msd(pipe)` and `vacf(pipe)` pass them on (`frame_times=`), so lags are times,
+and the step's `.choices` says how: `msd` averages the pairs of stored frames by their time
+difference, in bins of the mean spacing, and `vacf` resamples the velocities linearly onto even
+times of that spacing. The other lag analyses take the times when you pass them, e.g.
 `pipe.add(NonGaussianParameter(frame_times=run_info(pipe).frame_times))`:
 `IonicConductivity`, `VanHoveCorrelation`, `SelfIntermediateScattering` and `NonGaussianParameter`
-average the pairs of stored frames by their time difference, in bins of the mean spacing (no
-interpolated positions, which would shrink the short displacements), and `SiteHopping` and
+bin pairs of frames as `msd` does (interpolated positions would shrink the short displacements), and `SiteHopping` and
 `LindemannIndex` use each frame's own time. Plot per-frame numbers against `frame_times`
 (`show({"t (ps)": info.frame_times, ...})`).
 `dump_modify every/time` writes frames evenly spaced in time instead, and their mean spacing
