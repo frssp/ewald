@@ -308,3 +308,106 @@ def test_outcar_index_that_does_not_fit_is_ignored(cache, tmp_path, monkeypatch)
     calls.clear()
     _same_outcar(vasp_output.OutcarReader(path), first)
     assert [c[1].get("start") for c in calls] == [first._scanned]   # grew by a line: only that is searched
+
+
+def _fresh_vasprun(path, monkeypatch):
+    from ewald.io import vasp_output
+
+    with monkeypatch.context() as m:
+        m.setenv("EWALD_INDEX_CACHE", "0")
+        return vasp_output.VasprunReader(path)
+
+
+def _same_vasprun(a, b):
+    assert len(a) == len(b) and a.incomplete == b.incomplete and list(a.thermo) == list(b.thermo)
+    for key in a.thermo:
+        np.testing.assert_array_equal(a.thermo[key], b.thermo[key])
+    assert list(a.types) == list(b.types)
+    for i in range(len(a)):
+        x, y = a.read(i), b.read(i)
+        assert list(x.attributes) == list(y.attributes) and list(x.particles) == list(y.particles)
+        for key in x.attributes:
+            if isinstance(x.attributes[key], (int, float, np.ndarray)):
+                np.testing.assert_array_equal(x.attributes[key], y.attributes[key])
+        for key in x.particles:
+            np.testing.assert_array_equal(x.particles[key], y.particles[key])
+        np.testing.assert_array_equal(x.cell.matrix, y.cell.matrix)
+    assert a._electronic_offsets == b._electronic_offsets
+    assert (a.electronic is None) == (b.electronic is None)
+    if a.electronic is not None:
+        for key in ("efermi", "dos_energies", "dos", "pdos", "eigenvalues", "occupations", "kpoints", "weights"):
+            x, y = getattr(a.electronic, key, None), getattr(b.electronic, key, None)
+            assert (x is None) == (y is None), key
+            if x is not None:
+                np.testing.assert_array_equal(x, y)
+
+
+@pytest.mark.parametrize("name", ["vasprun.xml", os.path.join("electronic", "vasprun.xml"),
+                                  os.path.join("..", "real", "vasprun.static_silicon.xml.gz"),
+                                  os.path.join("..", "real", "vasprun.GW0.xml.gz")])
+@pytest.mark.parametrize("crlf", [False, True])
+def test_vasprun_index_is_kept(cache, tmp_path, monkeypatch, name, crlf):
+    """What the search of a vasprun.xml found (offsets, energies and stress of every ionic step,
+    the DOS and band sections) is kept: the second open does not search the file."""
+    from ewald.io import vasp_output
+
+    src = os.path.join(DATA, "vasp", name)
+    if not os.path.exists(src):
+        pytest.skip(f"{name} not in the test data")
+    if src.endswith(".gz"):
+        if crlf:
+            pytest.skip("compressed files are copied as they are")
+        path = _copy(src, tmp_path / "vasprun.xml.gz")
+    else:
+        path = _copy(src, tmp_path / "vasprun.xml", crlf)
+    first = vasp_output.VasprunReader(path)
+    assert len(list(cache.glob("vasprun-*.npz"))) == 1
+    with monkeypatch.context() as m:
+        m.setattr(vasp_output, "grep_lines", _no_scan)
+        again = vasp_output.VasprunReader(path)
+    _same_vasprun(again, first)
+    _same_vasprun(again, _fresh_vasprun(path, monkeypatch))
+    assert again.refresh() is None
+
+
+@pytest.mark.parametrize("cut", [0.3, 0.6, 0.9])
+def test_a_running_vasprun_index_is_kept_and_a_grown_one_searched(cache, tmp_path, monkeypatch, cut):
+    """A vasprun.xml VASP is still writing gives the same steps from the kept index, and once
+    it has grown the whole file is searched again."""
+    from ewald.io import vasp_output
+
+    with open(os.path.join(DATA, "vasp", "vasprun.xml"), "rb") as f:
+        raw = f.read()
+    path = str(tmp_path / "vasprun.xml")
+    with open(path, "wb") as f:
+        f.write(raw[: int(len(raw) * cut)])
+    try:
+        running = vasp_output.VasprunReader(path)
+    except vasp_output.IncompleteFileError:
+        running = None
+    if running is not None:
+        with monkeypatch.context() as m:
+            m.setattr(vasp_output, "grep_lines", _no_scan)
+            _same_vasprun(vasp_output.VasprunReader(path), running)
+    with open(path, "ab") as f:
+        f.write(raw[int(len(raw) * cut):])
+    calls = _counting(vasp_output, "grep_lines", monkeypatch)
+    _same_vasprun(vasp_output.VasprunReader(path), _fresh_vasprun(path, monkeypatch))
+    assert calls
+
+
+def test_vasprun_index_that_does_not_fit_is_ignored(cache, tmp_path, monkeypatch):
+    from ewald.io import vasp_output
+
+    path = _copy(os.path.join(DATA, "vasp", "vasprun.xml"), tmp_path / "vasprun.xml")
+    first = vasp_output.VasprunReader(path)
+    kept = index_cache.lookup(path, "vasprun")
+    calls = _counting(vasp_output, "grep_lines", monkeypatch)
+    for change in ({"state": [99, *kept["state"][1:]]},       # another layout
+                   {"state": kept["state"][:-1]},               # fewer numbers than expected
+                   {"offsets": kept["offsets"][:-1]},           # arrays that do not belong together
+                   {"have": kept["have"][:, :-1]}):
+        calls.clear()
+        assert index_cache.store(path, "vasprun", **{**kept, **change})
+        _same_vasprun(vasp_output.VasprunReader(path), first)
+        assert calls
