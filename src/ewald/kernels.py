@@ -267,6 +267,121 @@ def _angle_frames(frac, mats, pbc, cutoff, lower, nbins, cosine, acc):  # pragma
                         acc[c, min(max(b, 0), nbins - 1)] += 1.0
 
 
+@lazy_jit(parallel=True, cache=True, nogil=True)
+def _angle_frames_cells(frac, mats, widths, pbc, cutoff, lower, nbins, cosine, acc):  # pragma: no cover - compiled
+    """:func:`_angle_frames` with a cell list per frame (cells at least ``cutoff`` wide, at least
+    three along every periodic direction: the caller checks), for cells of many cutoffs."""
+    F, N = frac.shape[0], frac.shape[1]
+    C = acc.shape[0]
+    for c in prange(C):
+        cid = np.empty(N, np.int64)
+        scid = np.empty(N, np.int64)
+        w3 = np.empty((N, 3))
+        s3 = np.empty((N, 3))
+        nb = np.empty(3, np.int64)
+        lo = np.empty(3)
+        span = np.empty(3)
+        vec = np.empty((64, 3))    # the bonds of one atom (grown when an atom has more)
+        length = np.empty(64)
+        for f in range(c * F // C, (c + 1) * F // C):
+            m = mats[f]
+            for k in range(3):
+                if pbc[k]:
+                    lo[k], span[k] = 0.0, 1.0
+                    for i in range(N):
+                        w3[i, k] = frac[f, i, k] - np.floor(frac[f, i, k])
+                else:
+                    a, b = frac[f, 0, k], frac[f, 0, k]
+                    for i in range(N):
+                        w3[i, k] = frac[f, i, k]
+                        a, b = min(a, w3[i, k]), max(b, w3[i, k])
+                    lo[k], span[k] = a, max(b - a, 1e-12)
+                nb[k] = max(1, int(np.floor(span[k] * widths[f, k] / cutoff)))
+            while nb[0] * nb[1] * nb[2] > 4 * N + 27 and (nb[0] > 3 or nb[1] > 3 or nb[2] > 3):
+                for k in range(3):
+                    if nb[k] > 3:
+                        nb[k] = max(3, nb[k] // 2)
+            ncell = nb[0] * nb[1] * nb[2]
+            start = np.zeros(ncell + 1, np.int64)
+            for i in range(N):
+                b0 = min(max(int((w3[i, 0] - lo[0]) / span[0] * nb[0]), 0), nb[0] - 1)
+                b1 = min(max(int((w3[i, 1] - lo[1]) / span[1] * nb[1]), 0), nb[1] - 1)
+                b2 = min(max(int((w3[i, 2] - lo[2]) / span[2] * nb[2]), 0), nb[2] - 1)
+                cid[i] = (b0 * nb[1] + b1) * nb[2] + b2
+                start[cid[i] + 1] += 1
+            for k in range(ncell):
+                start[k + 1] += start[k]
+            fill = start[:ncell].copy()
+            for i in range(N):       # atoms in cell order: a cell's atoms lie next to each other
+                q = fill[cid[i]]
+                fill[cid[i]] += 1
+                s3[q, 0], s3[q, 1], s3[q, 2] = w3[i, 0], w3[i, 1], w3[i, 2]
+                scid[q] = cid[i]
+            for p in range(N):
+                a0, a1, a2 = s3[p, 0], s3[p, 1], s3[p, 2]
+                c2 = scid[p] % nb[2]
+                c1 = (scid[p] // nb[2]) % nb[1]
+                c0 = scid[p] // (nb[1] * nb[2])
+                count = 0
+                for o0 in range(-1, 2):
+                    n0 = c0 + o0
+                    h0 = 0.0   # the neighbor cell's periodic shift, in cell vectors
+                    if n0 < 0 or n0 >= nb[0]:
+                        if not pbc[0]:
+                            continue
+                        h0 = -1.0 if n0 < 0 else 1.0
+                        n0 = (n0 + nb[0]) % nb[0]
+                    for o1 in range(-1, 2):
+                        n1 = c1 + o1
+                        h1 = 0.0
+                        if n1 < 0 or n1 >= nb[1]:
+                            if not pbc[1]:
+                                continue
+                            h1 = -1.0 if n1 < 0 else 1.0
+                            n1 = (n1 + nb[1]) % nb[1]
+                        for o2 in range(-1, 2):
+                            n2 = c2 + o2
+                            h2 = 0.0
+                            if n2 < 0 or n2 >= nb[2]:
+                                if not pbc[2]:
+                                    continue
+                                h2 = -1.0 if n2 < 0 else 1.0
+                                n2 = (n2 + nb[2]) % nb[2]
+                            cell = (n0 * nb[1] + n1) * nb[2] + n2
+                            b0, b1, b2 = a0 - h0, a1 - h1, a2 - h2
+                            for q in range(start[cell], start[cell + 1]):
+                                if q == p:
+                                    continue
+                                f0 = s3[q, 0] - b0
+                                f1 = s3[q, 1] - b1
+                                f2 = s3[q, 2] - b2
+                                x = f0 * m[0, 0] + f1 * m[1, 0] + f2 * m[2, 0]
+                                y = f0 * m[0, 1] + f1 * m[1, 1] + f2 * m[2, 1]
+                                z = f0 * m[0, 2] + f1 * m[1, 2] + f2 * m[2, 2]
+                                r = np.sqrt(x * x + y * y + z * z)
+                                if r < cutoff and r >= lower and r > 0.0:
+                                    if count == len(length):
+                                        grown = np.empty((2 * count, 3))
+                                        grown[:count] = vec
+                                        vec = grown
+                                        longer = np.empty(2 * count)
+                                        longer[:count] = length
+                                        length = longer
+                                    vec[count, 0], vec[count, 1], vec[count, 2] = x, y, z
+                                    length[count] = r
+                                    count += 1
+                for u in range(count - 1):
+                    for v in range(u + 1, count):
+                        cos = (vec[u, 0] * vec[v, 0] + vec[u, 1] * vec[v, 1] + vec[u, 2] * vec[v, 2]) \
+                            / (length[u] * length[v])
+                        cos = min(max(cos, -1.0), 1.0)
+                        if cosine:
+                            b = int((cos + 1.0) * (nbins / 2.0))
+                        else:
+                            b = int(np.arccos(cos) * (180.0 / np.pi) * (nbins / 180.0))
+                        acc[c, min(max(b, 0), nbins - 1)] += 1.0
+
+
 def bond_angle_frames(positions, cells, pbc, cutoff: float, bins: int = 180, cosine: bool = False,
                       lower_cutoff: float = 0.0):
     """Bond-angle histograms summed over the frames of a stacked trajectory (``positions``
@@ -274,14 +389,16 @@ def bond_angle_frames(positions, cells, pbc, cutoff: float, bins: int = 180, cos
     ``BondAngleDistribution(bins)`` count frame by frame, in one compiled loop over all frames on
     every core, without bond lists. Returns the counts per bin (floats; divide by the number of
     frames for the mean), or None when the loop is the wrong tool and the caller goes frame by
-    frame: no numba, more than :data:`RDF_ALL_PAIRS_MAX_ATOMS` atoms (every pair of atoms is
-    visited), a cell without volume, or a cutoff beyond half a periodic cell width in some frame
-    (an atom bonded to several images of another)."""
+    frame: no numba, a cell without volume, a cutoff beyond half a periodic cell width in some
+    frame (an atom bonded to several images of another), more than :data:`RDF_FRAMES_MAX_ATOMS`
+    atoms, or more than :data:`RDF_ALL_PAIRS_MAX_ATOMS` in a cell under three cutoffs wide along
+    a periodic direction (where every pair of atoms is visited; a wider cell is searched with a
+    cell list per frame)."""
     positions = np.asarray(positions, dtype=np.float64)
     cells = np.ascontiguousarray(cells, dtype=np.float64)
     pbc = np.broadcast_to(np.asarray(pbc, dtype=np.bool_), (3,)).copy()
     F, N = positions.shape[0], positions.shape[1]
-    if not HAVE_NUMBA or F == 0 or not 2 <= N <= RDF_ALL_PAIRS_MAX_ATOMS or not cutoff > 0 or bins < 1:
+    if not HAVE_NUMBA or F == 0 or not 2 <= N <= RDF_FRAMES_MAX_ATOMS or not cutoff > 0 or bins < 1:
         return None
     volumes = np.abs(np.linalg.det(cells))
     if not np.all(volumes > 1e-12):
@@ -292,9 +409,17 @@ def bond_angle_frames(positions, cells, pbc, cutoff: float, bins: int = 180, cos
                                           np.linalg.norm(np.cross(a, b), axis=1)], axis=1)
     if np.any(widths[:, pbc] < 2 * cutoff):
         return None
+    cells_list = bool(np.all(widths[:, pbc] >= 3 * cutoff)) and N >= 64
+    if not cells_list and N > RDF_ALL_PAIRS_MAX_ATOMS:
+        return None
     frac = np.ascontiguousarray(np.einsum("fni,fij->fnj", positions, np.linalg.inv(cells)))
-    acc = np.zeros((min(_RDF_CHUNKS, F), int(bins)))
-    _angle_frames(frac, cells, pbc, float(cutoff), float(lower_cutoff), int(bins), bool(cosine), acc)
+    # each group keeps a few arrays of the atoms: fewer groups for big frames (256 MB at most)
+    acc = np.zeros((min(_RDF_CHUNKS, F, max(4, (256 << 20) // (N * 80))), int(bins)))
+    if cells_list:
+        _angle_frames_cells(frac, cells, np.ascontiguousarray(widths), pbc, float(cutoff), float(lower_cutoff),
+                            int(bins), bool(cosine), acc)
+    else:
+        _angle_frames(frac, cells, pbc, float(cutoff), float(lower_cutoff), int(bins), bool(cosine), acc)
     return acc.sum(axis=0)
 
 
