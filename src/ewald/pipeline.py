@@ -336,6 +336,12 @@ class PythonModifier(Modifier):
     def _input_token(self):
         # repr(self) shows the function's address only: the same function computes something
         # else once a variable it reads has changed
+        code = getattr(self.function, "__code__", None)
+        if code is not None:
+            try:
+                _code_info(code)
+            except Exception:  # noqa: BLE001 - code that cannot be read may read anything: run it again
+                return _UNKEYABLE
         return _token((self.function, self.params))
 
     def modify(self, data, ctx):
@@ -1077,7 +1083,20 @@ def _code_info(code) -> tuple:
                      and isinstance(i.argval, str))
         todo.extend(k for k in c.co_consts if isinstance(k, types.CodeType))
     # version 2 writes no back-references, which depend on reference counts
-    return hashlib.blake2b(marshal.dumps(code, 2), digest_size=16).digest(), tuple(sorted(names))
+    return hashlib.blake2b(marshal.dumps(_plain_constant(code), 2), digest_size=16).digest(), tuple(sorted(names))
+
+
+def _plain_constant(value):
+    """A constant of a code object as marshal version 2 can write it: Python 3.14 keeps the
+    slices of ``x[:, 2]`` as constants, which only version 5 knows."""
+    if isinstance(value, slice):
+        return ("<slice>", *(_plain_constant(v) for v in (value.start, value.stop, value.step)))
+    if isinstance(value, tuple):
+        return tuple(_plain_constant(v) for v in value)
+    if isinstance(value, types.CodeType):
+        plain = tuple(_plain_constant(v) for v in value.co_consts)
+        return value if all(a is b for a, b in zip(plain, value.co_consts)) else value.replace(co_consts=plain)
+    return value
 
 
 @functools.lru_cache(maxsize=None)

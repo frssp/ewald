@@ -334,6 +334,41 @@ def test_all_frames_step_reused_until_what_it_or_the_step_above_reads_changes(pi
     assert calls == [10, 10, 10]
 
 
+def test_a_constant_slice_is_part_of_a_functions_fingerprint():
+    """Python 3.14 keeps the slices of ``x[:, 2]`` as constants of the code, which marshal
+    version 2 cannot write: the function then counted by identity and its step kept an old result."""
+    from ewald.pipeline import _function_token
+
+    def make(source, **scope):
+        exec(source, scope)
+        return _function_token(scope["f"])
+
+    code = "def f(x):\n    return [gain * v[:, {}] for v in x]"
+    assert isinstance(make(code.format("2"), gain=1.0), tuple)
+    assert make(code.format("2"), gain=1.0) == make(code.format("2"), gain=1.0)
+    assert make(code.format("2"), gain=1.0) != make(code.format("2"), gain=2.0)
+    assert make(code.format("1:3"), gain=1.0) != make(code.format("1:4"), gain=1.0)
+
+
+def test_a_step_whose_code_cannot_be_read_runs_again(pipe, monkeypatch):
+    """Not knowing whether a step changed means computing it, never handing out an old result."""
+    from ewald import pipeline
+
+    gain = 1.0
+
+    @all_frames
+    def spread(frames, data):
+        data.attributes["gain"] = gain
+
+    def unreadable(code):
+        raise ValueError("unmarshallable object")
+
+    monkeypatch.setattr(pipeline, "_code_info", unreadable)
+    pipe.add(spread)
+    for gain in (1.0, 2.0, 3.0, 4.0):   # more often than a step may change before it counts by identity
+        assert pipe.compute(0).attributes["gain"] == gain
+
+
 def test_all_frames_step_below_another_runs_once_per_change(pipe):
     """A step that reads every frame computes the steps above it at each of them: the one above
     must come from its kept result there, also when its function reads an object."""

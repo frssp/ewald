@@ -265,6 +265,25 @@ def _ids(found):
     return [w.id for w in found["workflows"]]
 
 
+def test_find_names_the_day_in_english_in_every_locale():
+    import locale
+
+    old = locale.setlocale(locale.LC_TIME)
+    for name in ("ko_KR.UTF-8", "de_DE.UTF-8", "Korean_Korea.949"):
+        try:
+            locale.setlocale(locale.LC_TIME, name)
+            break
+        except locale.Error:
+            continue
+    else:
+        pytest.skip("no other locale installed")
+    try:
+        plugins.register_workflow_source("calcs", Calcs())
+        assert workflow.find("calcs", now=NOW)["today"] == "2026-10-23 (Friday)"
+    finally:
+        locale.setlocale(locale.LC_TIME, old)
+
+
 def test_find_filters_in_code():
     src = Calcs()
     plugins.register_workflow_source("calcs", src)
