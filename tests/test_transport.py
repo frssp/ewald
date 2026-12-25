@@ -8,8 +8,8 @@ from ewald.data import Cell
 from ewald.kernels import (conductivity_from_slope, decay_time, displacement_moments, fibonacci_directions,
                            msd_fft, non_gaussian_parameter, rdf, self_intermediate_scattering, unwrap,
                            van_hove_distinct, van_hove_self)
-from ewald.modifiers import (IonicConductivity, MeanSquaredDisplacement, NonGaussianParameter, SelectType,
-                             SelfIntermediateScattering, SiteHopping, VanHoveCorrelation)
+from ewald.modifiers import (IonicConductivity, LindemannIndex, MeanSquaredDisplacement, NonGaussianParameter,
+                             SelectType, SelfIntermediateScattering, SiteHopping, VanHoveCorrelation)
 
 
 class _NumpyAsGPU:
@@ -346,3 +346,108 @@ def test_compiled_moments_and_scattering_are_those_of_the_array_code(rng, monkey
         want = self_intermediate_scattering(x, q, 16)
         assert got.shape == want.shape == (len(q), shape[0])
         np.testing.assert_allclose(got, want, rtol=0, atol=1e-11)
+
+
+# --------------------------------------------------------------------------- frames unevenly spaced in time
+
+def _uneven_walk(seed, T, n, D=1.0):
+    """Brownian motion (``MSD = 6 D t``, Gaussian) stored at times 0.1 to 3 apart (mean 1)."""
+    rng = np.random.default_rng(seed)
+    gaps = 10 ** rng.uniform(-1, 0.5, T - 1)
+    gaps /= gaps.mean()
+    moves = rng.normal(size=(T - 1, n, 3)) * np.sqrt(2 * D * gaps)[:, None, None]
+    return np.r_[0.0, np.cumsum(gaps)], np.concatenate([np.zeros((1, n, 3)), np.cumsum(moves, axis=0)])
+
+
+def test_lag_pairs_match_a_search_over_all_pairs():
+    from ewald.kernels import lag_pairs
+
+    t, _ = _uneven_walk(2, 40, 1)
+    for m, (o, e) in zip((0, 1, 3, 500), lag_pairs(t, 1.0, (0, 1, 3, 500))):
+        want = {(i, j) for i in range(40) for j in range(i, 40)
+                if (i == j if m == 0 else i < j and m - 0.5 <= t[j] - t[i] < m + 0.5)}
+        assert set(zip(o.tolist(), e.tolist())) == want and len(o) == len(want)
+    assert len(lag_pairs(t, 1.0, [1], 7)[0][0]) == 7
+
+
+def test_binned_lags_of_uneven_frames_give_brownian_motion(backend):
+    """Counting frames gave alpha2 = 0.9 at the first lag, interpolated positions half the MSD."""
+    from ewald.kernels import displacement_moments_binned, msd_binned, self_scattering_binned
+
+    t, x = _uneven_walk(3, 300, 400)
+    time, r2, r4 = displacement_moments_binned(x, t, 1.0, None, backend)
+    _, by_frames = displacement_moments(x, None)
+    first = slice(1, 9)
+    assert np.allclose(r2[first] / (6 * time[first]), 1, atol=0.05)
+    a2 = non_gaussian_parameter(r2, r4)
+    assert np.all(np.abs(a2[1:9]) < 0.13) and np.all(np.abs(a2[3:9]) < 0.04)
+    assert non_gaussian_parameter(*displacement_moments(x, None))[1] > 0.5 and len(by_frames) == 300
+    t2, msd = msd_binned(x, t, 1.0, backend)          # the same average from products of positions
+    assert np.allclose(t2, time) and np.allclose(msd, r2)
+    t3, fs = self_scattering_binned(x, [0.5], t, 1.0, None, backend)
+    assert np.allclose(t3, time) and np.allclose(fs[0][first], np.exp(-0.25 * time[first]), atol=0.02)
+
+
+@pytest.mark.parametrize("step", [1, 2])
+def test_even_frame_times_give_what_time_per_frame_gives(rng, step):
+    T, n = 30, 12
+    pipe = _pipeline(_walk(rng, T, n, 0.15), ["Li"] * n, charges=np.ones(n))
+    times = [0.5 * k for k in range(T)]
+    for cls, kw, table in ((IonicConductivity, {"subtract_drift": False}, "conductivity"),
+                           (VanHoveCorrelation, {"part": "both", "r_max": 5.0}, "van-hove"),
+                           (SelfIntermediateScattering, {"directions": 4000, "q": 1.0}, "intermediate-scattering"),
+                           (NonGaussianParameter, {}, "non-gaussian"), (SiteHopping, {"min_stay": 1.0}, "site-hops"),
+                           (LindemannIndex, {"window": 4, "cutoff": 6.0}, "lindemann")):
+        pipe.modifiers[:] = [cls(time_per_frame=0.5, step=step, **kw)]
+        want = pipe.compute(0)
+        pipe.modifiers[:] = [cls(frame_times=times, step=step, **kw)]
+        got = pipe.compute(0)
+        assert "frame_times" in got.attributes[f"{cls.__name__}.choices"]
+        assert list(got.tables[table]) == list(want.tables[table])
+        for col in want.tables[table]:
+            assert np.allclose(got.tables[table][col], want.tables[table][col], atol=2e-3, equal_nan=True), (cls, col)
+        assert got.units.get((table, "Time")) == want.units.get((table, "Time"))
+        # a time_per_frame given goes first
+        pipe.modifiers[:] = [cls(frame_times=times[:3], time_per_frame=0.5, step=step, **kw)]
+        assert "(frame_times)" not in str(pipe.compute(0).attributes.get(f"{cls.__name__}.choices", ""))
+
+
+def test_uneven_frame_times_in_the_steps():
+    t, x = _uneven_walk(5, 200, 60, D=0.02)
+    pipe = _pipeline(x + 6.0, ["Li"] * 60, charges=np.ones(60))
+    pipe.modifiers[:] = [IonicConductivity(frame_times=list(t), subtract_drift=False, fit_time=(2, 20)),
+                         VanHoveCorrelation(frame_times=list(t), times=(1, 4)),
+                         NonGaussianParameter(frame_times=list(t)), SelfIntermediateScattering(frame_times=list(t))]
+    d = pipe.compute(0)
+    sigma = conductivity_from_slope(60 * 0.02, BOX ** 3, 300.0)
+    assert d.attributes["IonicConductivity.nernst_einstein_conductivity"] == pytest.approx(sigma, rel=0.1)
+    assert d.units[("conductivity", "Time")] == "ps"
+    vh = d.tables["van-hove"]
+    r = np.asarray(vh["r"])
+    for lag in (1, 4):
+        p = np.asarray(vh[f"4πr²Gs(t={lag:g})"])
+        assert (p * r ** 2).sum() * (r[1] - r[0]) == pytest.approx(6 * 0.02 * lag, rel=0.15)
+    pipe.modifiers[:] = [NonGaussianParameter(frame_times=list(t[:50]))]
+    with pytest.raises(Exception, match="frame_times has 50 times"):
+        pipe.compute(0)
+    pipe.modifiers[:] = [NonGaussianParameter(frame_times=list(t[::-1]))]
+    with pytest.raises(Exception, match="must increase"):
+        pipe.compute(0)
+
+
+def test_site_hops_and_lindemann_blocks_at_the_frames_own_times(rng):
+    sites, occupied, true = _hopping_trajectory(rng, noise=0.0)
+    times = np.cumsum(np.r_[0.0, np.linspace(0.1, 2.0, len(true) - 1)])
+    pipe = _pipeline(true, ["Li"] * 8)
+    pipe.modifiers[:] = [SiteHopping(sites=sites, frame_times=list(times))]
+    d = pipe.compute(0)
+    assert np.allclose(d.tables["site-hops"]["Time"], times[[5, 8, 12]])
+    assert d.attributes["SiteHopping.mean_residence_time"] == pytest.approx(times[12] - times[5])
+    assert d.attributes["SiteHopping.hop_rate"] == pytest.approx(3 / (8 * times[-1]))
+    # the visit of frames 5-11 lasts times[12] - times[5]: a longer min_stay drops it
+    for stay, hops in ((times[12] - times[5] - 0.01, 3), (times[12] - times[5] + 0.01, 1)):
+        pipe.modifiers[:] = [SiteHopping(sites=sites, frame_times=list(times), min_stay=stay)]
+        assert pipe.compute(0).attributes["SiteHopping.hops"] == hops
+    pipe.modifiers[:] = [LindemannIndex(window=5, cutoff=6.0, frame_times=list(times))]
+    assert np.allclose(pipe.compute(0).tables["lindemann"]["Time"],
+                       [(times[a] + times[a + 4]) / 2 for a in range(0, 20, 5)])

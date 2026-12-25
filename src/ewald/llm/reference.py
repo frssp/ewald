@@ -301,7 +301,8 @@ The AI's `set_view` / `get_view` tools take the same settings.
   from the dict, the 'Charge' property or guessed oxidation states), `VanHoveCorrelation(times, part)`,
   `SelfIntermediateScattering(q)` (F_s(q,t), `.relaxation_time`), `NonGaussianParameter()` (alpha_2) and
   `SiteHopping(sites, site_radius)` (hops, residence times, jump D). Put `SelectType("Li")` above them with
-  `only_selected=True` to analyze one species; `time_per_frame` is in ps.
+  `only_selected=True` to analyze one species; `time_per_frame` is in ps. When `run_info(pipe).frame_times` is set (frames
+  unevenly spaced in time), pass it to these steps and `LindemannIndex` as `frame_times=`.
 - Vibrations and melting: `VelocityAutocorrelation(time_per_frame=...)` also writes `tables['vdos']` (`Frequency` THz,
   `Wavenumber` cm^-1, `VDOS`, per type; `.vdos_peak`; `vdos_window` in ps sets the smoothing): the phonon DOS of an MD
   run, no hand-written Fourier transform. `LindemannIndex(window=frames per block, time_per_frame=...)` gives
