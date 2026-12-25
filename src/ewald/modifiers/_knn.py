@@ -14,12 +14,8 @@ import itertools
 import numpy as np
 
 from ..data import Cell
-from ..numba_guard import guarded
-
-try:
-    import numba
-except ImportError:  # pragma: no cover - numba is a core dependency
-    numba = None
+# the kernel compiles on first use: importing this module does not import numba
+from ..numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernel
 
 
 class PeriodicKDTree:
@@ -92,7 +88,7 @@ class PeriodicKDTree:
         x = np.asarray(x, dtype=float).reshape(-1, 3)
         kk = k + 1 if exclude_self else k
         xq = self._wrap_queries(x)
-        if self.periodic and numba is not None and len(self.points):
+        if self.periodic and HAVE_NUMBA and len(self.points):
             index, delta, dist = self._query_bins(xq, kk)
             if exclude_self:
                 index, delta, dist = index[:, 1:], delta[:, 1:], dist[:, 1:]
@@ -170,9 +166,9 @@ class PeriodicKDTree:
         return index, delta, dist
 
 
-if numba is not None:
+if HAVE_NUMBA:
 
-    @numba.njit(parallel=True, cache=True, nogil=True)
+    @lazy_jit(parallel=True, cache=True, nogil=True)   # guarded: never two parallel kernels at once
     def _knn_cells(fq, xq, ps, order, starts, mat, pbc, lo, span, nbins, h, index, delta, dist):
         """k nearest neighbors of every query by shells of bins (Chebyshev rings around the
         query's bin).  A bin is skipped when its slab lower bound exceeds the current k-th
@@ -181,7 +177,7 @@ if numba is not None:
         m = fq.shape[0]
         kk = dist.shape[1]
         nb0, nb1, nb2 = nbins[0], nbins[1], nbins[2]
-        for q in numba.prange(m):
+        for q in prange(m):
             b = np.empty(3, np.int64)
             u = np.empty(3)
             for d in range(3):
@@ -301,7 +297,6 @@ if numba is not None:
                     delta[q, j, 0] = 0.0
                     delta[q, j, 1] = 0.0
                     delta[q, j, 2] = 0.0
-    _knn_cells = guarded(_knn_cells)   # workqueue layer: never two parallel kernels at once
 
 
 def nearest_neighbors(positions, cell: Cell, k: int):
