@@ -1008,6 +1008,9 @@ def _averaged_angles(path, *above, fast=True, monkeypatch=None, cutoff=3.0, lowe
     dict(n=90, box=7.0, bounds="pp pp ff"),               # an open direction
     dict(n=90, box=7.0, cosine=True),
     dict(n=90, box=7.0, lower=1.5, bins=180),
+    dict(n=500, box=12.0),                                # three cutoffs wide: a cell list per frame
+    dict(n=500, box=(12.0, 13.0, 15.0), tilt=0.2, grow=0.004),
+    dict(n=500, box=12.0, bounds="pp pp ff", cosine=True),
 ])
 def test_averaged_bond_angles_of_a_file_match_frame_by_frame(tmp_path, rng, monkeypatch, case):
     """TimeAveraging of CreateBonds + BondAngleDistribution reads a file's positions in large
@@ -1081,5 +1084,36 @@ def test_bond_angle_frames_declines(rng):
     assert kernels.bond_angle_frames(x[:, :1], cells, pbc, 3.0) is None             # one atom
     assert kernels.bond_angle_frames(x, cells * 0.0, pbc, 3.0) is None              # no volume
     assert kernels.bond_angle_frames(x[:0], cells[:0], pbc, 3.0) is None
-    big = np.zeros((1, kernels.RDF_ALL_PAIRS_MAX_ATOMS + 1, 3))
-    assert kernels.bond_angle_frames(big, cells[:1] * 100, pbc, 3.0) is None        # too many for all pairs
+    big = rng.random((1, kernels.RDF_ALL_PAIRS_MAX_ATOMS + 1, 3)) * 8.0
+    assert kernels.bond_angle_frames(big, cells[:1], pbc, 3.0) is None              # too many for all pairs
+    assert kernels.bond_angle_frames(big * 100, cells[:1] * 100, pbc, 3.0) is not None   # a cell list
+    assert kernels.bond_angle_frames(np.zeros((1, kernels.RDF_FRAMES_MAX_ATOMS + 1, 3)), cells[:1] * 1000, pbc,
+                                     3.0) is None
+
+
+@pytest.mark.parametrize("pbc", [(True, True, True), (True, True, False), (False, False, False)])
+@pytest.mark.parametrize("cosine", [False, True])
+def test_bond_angle_frames_cell_list_matches_all_pairs(rng, pbc, cosine):
+    """Cells three cutoffs wide are searched with a cell list per frame; the histogram is the one
+    of visiting every pair (an angle that lands on a bin edge may move by one bin)."""
+    pytest.importorskip("numba")
+    import ewald.kernels as kernels
+
+    frames, n = 5, 600
+    cells = np.array([[[12.0 + f * 0.1, 0, 0], [1.5, 13.0, 0], [0, 0.8, 14.0]] for f in range(frames)])
+    frac = rng.random((frames, n, 3))
+    positions = np.einsum("fni,fij->fnj", frac, cells)
+    pbc = np.array(pbc)
+    args = (np.ascontiguousarray(np.einsum("fni,fij->fnj", positions, np.linalg.inv(cells))), cells, pbc, 3.0,
+            0.5, 90, cosine)
+    every, listed = np.zeros((4, 90)), np.zeros((4, 90))
+    kernels._angle_frames(*args, every)
+    widths = np.abs(np.linalg.det(cells))[:, None] / np.stack(
+        [np.linalg.norm(np.cross(cells[:, 1], cells[:, 2]), axis=1), np.linalg.norm(np.cross(cells[:, 2], cells[:, 0]),
+         axis=1), np.linalg.norm(np.cross(cells[:, 0], cells[:, 1]), axis=1)], axis=1)
+    kernels._angle_frames_cells(args[0], cells, np.ascontiguousarray(widths), *args[2:], listed)
+    a, b = every.sum(0), listed.sum(0)
+    assert a.sum() > 10000 and a.sum() == b.sum()
+    assert np.abs(a - b).sum() <= 4
+    got = kernels.bond_angle_frames(positions, cells, pbc, 3.0, 90, cosine, 0.5)
+    np.testing.assert_array_equal(got, b)

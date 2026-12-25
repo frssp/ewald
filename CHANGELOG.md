@@ -18,6 +18,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 - `ewald eval` reports, per task, the steps its reference solution uses and whether the model's
   notebook used them (`expected_steps`), and counts `reinvented_lines` and `probing` (`hasattr`,
   `.keys()` lookups) in the code report. (D143)
+- The averaged bond-angle histogram (CreateBonds + BondAngleDistribution + TimeAveraging) of a
+  cell at least three cutoffs wide goes through one compiled loop over all frames with a cell list
+  per frame (D142), as small cells did since D138: a LAMMPS dump of 4000 atoms x 1000 frames took
+  13.8-16.4 s, now 4.2 s.
 - `import ewald.modifiers` and the desktop app's main module no longer import numba (D142): the
   neighbor list, kNN, planar-fault and bond-stick kernels compile on first use, as the parser's
   already did. `import ewald.modifiers` takes 0.22 s instead of 0.41 s in the container, and the

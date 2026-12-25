@@ -287,10 +287,9 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   angles (CreateBonds + BondAngleDistribution + TimeAveraging), done (D138): 200 atoms x 20000
   frames 48 s, now 3.7 s (one compiled loop over all frames, for a uniform cutoff up to half the
   cell, up to 2048 atoms and no partition); 4000 x 1000 32 s, now 12 s (frame by frame still,
-  with `bond_angles` compiled: 23 ms a frame, now 2). Left there: the large-cell case spends
-  4 ms a frame in the bond search, 3.5 ms in the histogram and statistics and the rest in the
-  pipeline, and a cell list per frame inside the compiled loop (as the averaged g(r) has) would
-  take most of it; bond rules and partitioned histograms go frame by frame;
+  with `bond_angles` compiled: 23 ms a frame, now 2). Then (D142) a cell three cutoffs wide
+  goes through the compiled loop too, with a cell list per frame as the averaged g(r) has (up to
+  200000 atoms): 4000 x 1000 13.8-16.4 s here, now 4.2 s. Left there: bond rules and partitioned histograms go frame by frame;
   averaging `table:structure-factor` or a property has no fast path either;
   reusing a neighbor list between frames (a skin, as MD codes do) was considered and left: in a
   small cell a third of all pairs are within the cutoff already, and saved frames are usually

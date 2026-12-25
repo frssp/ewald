@@ -806,10 +806,10 @@ class TimeAveraging(_TrajectoryModifier):
         of 200 atoms: 48 s, now seconds). None when it does not apply and :meth:`_compute` goes
         on as before: bonds by pair rules or covalent radii, bonds from the file or from a
         second step, a partitioned histogram, a GPU run, a step above that moves, removes or
-        relabels atoms, a reader without ``read_positions``, more atoms than a loop over all
-        pairs is good for, a cutoff beyond half the cell, or a first frame whose histogram the
+        relabels atoms, a reader without ``read_positions``, more atoms than
+        :func:`~ewald.kernels.bond_angle_frames` takes, a cutoff beyond half the cell, or a first frame whose histogram the
         compiled loop does not reproduce."""
-        from ..kernels import RDF_ALL_PAIRS_MAX_ATOMS, bond_angle_frames
+        from ..kernels import RDF_FRAMES_MAX_ATOMS, bond_angle_frames
         from .bonds import CreateBonds
         from .topology import BondAngleDistribution
 
@@ -831,7 +831,7 @@ class TimeAveraging(_TrajectoryModifier):
         ours = first.tables.get("bond-angle-distr")
         if ours is None or first.bonds is None or not first.cell.is_valid \
                 or first.bonds.count != first.attributes.get("CreateBonds.num_bonds") \
-                or not 2 <= first.count <= RDF_ALL_PAIRS_MAX_ATOMS \
+                or not 2 <= first.count <= RDF_FRAMES_MAX_ATOMS \
                 or np.any(first.cell.perpendicular_widths()[first.cell.pbc] < 2 * cutoff):
             return None   # before anything is read (bonds from the file too: the counts differ)
         per_read = max(1, int(self.RDF_BLOCK_BYTES // max(first.count * 24, 1)))

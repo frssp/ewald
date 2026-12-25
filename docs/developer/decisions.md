@@ -1894,7 +1894,7 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   after and lands on its own; one that does not pay for its risk is left in docs/todo.md with the numbers.
 - **Considered:** candidate G (Ask AI round trips), left out again since measuring it costs tokens.
 - **Landed:** public PR #226 (vasprun.xml keeps its search on disk), public PR #227 (numba imported
-  only when a kernel compiles).
+  only when a kernel compiles), public PR #230 (averaged bond angles of large cells).
 
 ### D144. Lag analyses bin uneven frames by time instead of interpolating them (2026-12-25)
 
