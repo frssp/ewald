@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 from ._knn import PeriodicKDTree
 
@@ -27,6 +28,17 @@ class WignerSeitzAnalysis(Modifier):
 
     Attributes: 'WignerSeitzAnalysis.vacancy_count', 'WignerSeitzAnalysis.interstitial_count'.
     """
+
+    outputs = (
+        Output("property", "<every property>", "the reference sites (without output_current_config)"),
+        Output("property", "Occupancy", "atoms in each reference site (per type with per_type_occupancies)"),
+        Output("property", "Site Type", when="output_current_config=True"),
+        Output("property", "Site Index", when="output_current_config=True"),
+        Output("property", "Site Identifier", when="output_current_config=True"),
+        Output("attribute", "{step}.vacancy_count", "empty sites"),
+        Output("attribute", "{step}.interstitial_count", "extra atoms in occupied sites"),
+        Output("attribute", "{step}.occupancy_types", "column order of Occupancy", when="per_type_occupancies=True"),
+    )
 
     def __init__(self, reference_frame: int = 0, output_current_config: bool = False,
                  per_type_occupancies: bool = False, affine_mapping: str | None = None,

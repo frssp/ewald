@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..neighbors import find_pairs
+from ..outputs import Output
 from ..pipeline import Modifier
 from ._knn import nearest_neighbors
 from .structure import BCC, FCC, HCP, ICO, OTHER, StructureIdentificationModifier, _native
@@ -23,6 +24,11 @@ class CentroSymmetry(Modifier):
     environments.  Writes 'Centrosymmetry' and the histogram table
     'csp-centrosymmetry'.
     """
+
+    outputs = (
+        Output("property", "Centrosymmetry", "CSP", unit="Å^2"),
+        Output("table", "csp-centrosymmetry", "histogram", columns=(("CSP", "Å^2"), "Count")),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
@@ -251,6 +257,19 @@ class AtomicStrain(Modifier):
     'AtomicStrain.invalid_particle_count'.  Particles are matched to the
     reference by 'Particle Identifier' if present, otherwise by index.
     """
+
+    outputs = (
+        Output("property", "Shear Strain", "von Mises shear strain"),
+        Output("property", "Volumetric Strain"),
+        Output("property", "Deformation Gradient", "3x3", when="output_deformation_gradients=True"),
+        Output("property", "Strain Tensor", "Green-Lagrangian XX, YY, ZZ, XY, XZ, YZ", when="output_strain_tensors=True"),
+        Output("property", "Nonaffine Squared Displacement", "D2min", unit="Å^2",
+               when="output_nonaffine_squared_displacements=True"),
+        Output("property", "Rotation", "quaternion x, y, z, w", when="output_rotations=True"),
+        Output("property", "Stretch Tensor", when="output_stretch_tensors=True"),
+        Output("property", "Selection", "atoms with too few neighbors", when="select_invalid_particles=True"),
+        Output("attribute", "{step}.invalid_particle_count", "atoms whose strain could not be computed"),
+    )
 
     def __init__(self, cutoff: float = 3.0, reference_frame: int = 0, frame_offset: int | None = None,
                  output_deformation_gradients: bool = False, output_strain_tensors: bool = False,

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 from ._knn import nearest_neighbors
 
@@ -39,6 +40,13 @@ class StructureIdentificationModifier(Modifier):
     ``only_selected`` restricts the analysis to selected particles (the others
     are ignored as neighbors and get type OTHER), like OVITO.
     """
+
+    outputs = (
+        Output("property", "Structure Type", "structure id per atom (0 OTHER; names in the {step}.counts.* keys)"),
+        Output("attribute", "{step}.counts.<structure>", "atoms of each structure type, e.g. .counts.FCC"),
+        Output("table", "structures", "atoms per structure type", columns=("Structure Type", "Count")),
+        Output("property", "Color", "OVITO's color per structure type", when="color_by_type=True"),
+    )
 
     _prefix = "StructureIdentification"
     _num_types = 5
@@ -290,6 +298,17 @@ class PolyhedralTemplateMatching(StructureIdentificationModifier):
     melting from the volume jump (the log's ``Volume`` against ``Temp``) or
     :class:`~ewald.modifiers.LindemannIndex`.
     """
+
+    outputs = StructureIdentificationModifier.outputs + (
+        Output("property", "RMSD", "template fit RMSD", when="output_rmsd=True"),
+        Output("table", "ptm-rmsd", "histogram of the RMSD", columns=("RMSD", "Count"), when="output_rmsd=True"),
+        Output("property", "Interatomic Distance", unit="Å", when="output_interatomic_distance=True"),
+        Output("property", "Orientation", "lattice orientation quaternion (x, y, z, w)", when="output_orientation=True"),
+        Output("property", "Correspondences", "template-neighbor mapping", when="output_orientation=True"),
+        Output("property", "Elastic Deformation Gradient", "3x3", when="output_deformation_gradient=True"),
+        Output("property", "Ordering Type", "chemical ordering id", when="output_ordering=True"),
+        Output("attribute", "{step}.ordering_counts.<ordering>", "atoms per ordering type", when="output_ordering=True"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

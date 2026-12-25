@@ -65,10 +65,13 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
   `data.density` and a "Frame helpers" section the search reads; `search_api` says when nothing
   matches well; a question's parts each bring their step; `insert_cell`/`edit_cell` results carry
   a hint when the cell rewrites a helper or a step output (`llm/reinvent.py`, ten kinds); `ewald
-  eval` reports `reinvented`. Open from that review: a one-line-per-step catalog in the system
-  prompt instead of retrieval (needs an A/B); outputs declared per step (attributes, tables,
-  columns, units) so that the reference, the search and the hints are generated from one place;
-  expected steps per eval task; step outputs still missing (coordination fractions per value,
+  eval` reports `reinvented`. Since D143 every step declares its outputs (`Modifier.outputs`,
+  shown in `search_api`, `python_api` and `llms.txt`) and `ewald eval` reports the expected steps
+  each task's notebook used, `reinvented_lines` and `probing`; its Sonnet A/B (main against the
+  PR) could not run in the cloud container (the API refused the key there) and is still to be
+  run. Open from that review: a one-line-per-step catalog in the system
+  prompt instead of retrieval (needs an A/B); the hints still name outputs by hand
+  (`llm/reinvent.py`) instead of reading the declarations; step outputs still missing (coordination fractions per value,
   every peak of the VDOS, not only the highest); the hint checks are patterns of code, so a
   rewrite spelled another way passes unseen. Measured (ai-eval.md, 2026-12-13): about half of the
   hinted code stays because the hint comes after the cell ran (say it before the run, or make

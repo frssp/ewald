@@ -99,6 +99,28 @@ the modifier's row and keeps the rest of the pipeline running.
 - If the analysis can be limited to a subset, offer `only_selected: bool = False` and use
   `data.selection`.
 
+Declare what the step writes in the class attribute `outputs`, as the built-in steps do. The
+AI reads the declarations in `search_api` results and in the reference (`python_api`), so it
+reads `data.attributes["LocalComposition.mean"]` instead of guessing a name or listing keys:
+
+```python
+class LocalComposition(Modifier):
+    outputs = (
+        ("property", "Local <element> Fraction", "fraction of the neighbors that are <element>"),
+        ("attribute", "{step}.mean", "mean of that fraction over the particles"),
+    )
+```
+
+Each entry is `(kind, name, description)` or `ewald.plugin_api.Output(kind, name, doc,
+unit=..., columns=..., when=...)`; plain tuples also load in an ewald from before declared
+outputs. `kind` is `"property"`, `"attribute"`, `"table"`, `"surface"`, `"grid"`, `"bonds"` or
+`"vectors"`; `{step}` stands for the step's class name and `<...>` for a part of the name the
+data decides (a type, a parameter). `unit` is a label for Å/eV/ps data (`"Å^2/ps"`), `columns`
+names a table's columns (`("r", ("g(r)", ""))`, a column with its unit as a pair), and `when`
+the option that makes the step write it (`"partial=True"`). Declarations are only read by the
+reference, never while a pipeline runs; `ewald.outputs.covers(step, kind, name)` tells a test
+whether a name the step wrote is declared.
+
 ## Running on the GPU
 
 Write array code against `ctx.xp` and pass `backend=ctx.backend` to ewald's kernels
@@ -177,7 +199,7 @@ For a menu entry with specific arguments, add it yourself:
 ## AI tools and `llms.txt`
 
 The AI tools (`list_modifiers`, `add_modifier`) offer registered plugin modifiers next to
-the built-in ones, with the signature and the first paragraph of the class docstring, so write
-that paragraph as a one-sentence description. `llms.txt` stays core-only by design, so the same
+the built-in ones, with the signature, the first paragraph of the class docstring and the
+declared `outputs`, so write that paragraph as a one-sentence description. `llms.txt` stays core-only by design, so the same
 file is valid on every installation; `ewald api --with-plugins` prints the reference with the
 plugins installed here appended.

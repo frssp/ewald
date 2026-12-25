@@ -372,9 +372,10 @@ def test_code_analysers_find_the_habits_ewald_has_a_better_way_for():
     assert evals.frame_compute_loops(nb) == 2
     assert evals.in_place_writes(nb) == 2
     assert evals.code_report(nb) == {"own_plots": 2, "frame_loops": 2, "in_place": 2, "ewald_steps": 0,
-                                     "reinvented": 1}
+                                     "reinvented": 1, "reinvented_lines": 1, "probing": 0}
     assert evals.code_report(_nb("print(1)", "this is not python (")) == \
-        {"own_plots": 0, "frame_loops": 0, "in_place": 0, "ewald_steps": 0, "reinvented": 0}
+        {"own_plots": 0, "frame_loops": 0, "in_place": 0, "ewald_steps": 0, "reinvented": 0, "reinvented_lines": 0,
+         "probing": 0}
 
 
 def test_ewald_steps_counts_the_analyses_ewald_already_has():
@@ -390,7 +391,8 @@ def test_ewald_steps_counts_the_analyses_ewald_already_has():
 def test_every_run_reports_the_code_habits_and_compare_shows_them(tmp_path):
     r = _play("plot-no-matplotlib", allow_code=True)
     assert r.passed and r.code_report == {"own_plots": 0, "frame_loops": 0, "in_place": 0, "ewald_steps": 1,
-                                         "reinvented": 0}
+                                         "reinvented": 0, "reinvented_lines": 0, "probing": 0}
+    assert r.expected_steps == {"CoordinationAnalysis": True}
     own = [("insert_cell", {"source": "import matplotlib.pyplot as plt\nplt.plot([0, 1], [0, 1])"})]
     bad = _play("plot-no-matplotlib", calls=own, allow_code=True)
     assert not bad.passed and bad.code_report["own_plots"] == 1
@@ -399,6 +401,45 @@ def test_every_run_reports_the_code_habits_and_compare_shows_them(tmp_path):
     assert a["meta"]["reference"] is False and "own_plots" in a["summary"]["code_report"]
     text = evals.compare(a, b)
     assert "baseline" in text and "own_plots" in text and "tokens" in text
+
+
+def test_probing_and_reinvented_lines():
+    """D143: how often cells look for an output's name, and how many lines rewrite ewald."""
+    nb = _nb("d = pipe.compute(0)\nprint(d.attributes.keys())\nprint(hasattr(d, 'bonds'), dir(d))",
+             "names = [k for k in d.attributes if 'msd' in k.lower()]\nfor t in d.tables:\n    print(t)",
+             "print(d.summary())\nx = d.attributes['MeanSquaredDisplacement.diffusion_coefficient']",
+             "import numpy as np\n# fold\nd = d - L * np.round(d / L)\nprint(d)")
+    assert evals.probing_calls(nb) == 5
+    assert evals.reinvented_lines(nb) == 3          # the minimum-image cell, comment left out
+
+
+def test_expected_steps_come_from_the_solution_and_count_verbs_for_steps():
+    by_id = {t.id: t for t in TASKS}
+    assert evals.expected_steps(by_id["research-carbon-rings"]) == ("CreateBonds", "FindRings")
+    assert evals.expected_steps(by_id["research-li-axes"]) == ("msd", "sensitivity")
+    # selections and colors are no analyses; an explicit list wins
+    assert evals.expected_steps(by_id["research-li-sites"]) == ("SiteHopping",)
+    t = evals.Task("x", "q", "Si.cif", [], expected_steps=("data.neighbors", "rdf"),
+                   solution=[("insert_cell", {"source": "pipe.add(FindRings())"})])
+    assert evals.expected_steps(t) == ("data.neighbors", "rdf")
+    nb = _nb("pipe.add(MeanSquaredDisplacement(time_per_frame=0.1))",
+             "i, j, dv, r = pipe.compute(0).neighbors(3.0)\nrho = data.density")
+    assert evals.steps_used(nb, ("msd", "data.neighbors", "data.density", "FindRings", "FindRings|rdf",
+                                 "TimeSeries|MeanSquaredDisplacement")) == \
+        {"msd": True, "data.neighbors": True, "data.density": True, "FindRings": False, "FindRings|rdf": False,
+         "TimeSeries|MeanSquaredDisplacement": True}
+    ran = [{"id": "a", "expected_steps": {"msd": True, "FindRings": False}}, {"id": "b", "expected_steps": {}}]
+    assert evals._expected_summary(ran) == {"expected": 2, "used": 1, "rate": 0.5, "missed": ["a: FindRings"]}
+
+
+def test_the_report_shows_expected_steps():
+    res = evals.run([next(t for t in TASKS if t.id == "research-carbon-rings")], dry_run=True, allow_code=True)
+    s = res["summary"]
+    assert s["expected_steps"]["expected"] == 2 and "reinvented_lines" in s["code_report"]
+    assert "expected steps used:" in evals.format_summary(res)
+    assert "expected used" in evals.compare(res, res)
+    missed = dict(res["results"][0], expected_steps={"FindRings": False})
+    assert "expected but not used: FindRings" in evals.format_result(missed)
 
 
 def test_the_baseline_arm_runs_without_the_api_reference():

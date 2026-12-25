@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..data import Cell
+from ..outputs import Output
 from ..pipeline import Modifier
 from .expression import evaluate
 
@@ -13,6 +14,10 @@ class ComputeProperty(Modifier):
 
     For vector outputs pass a list of expressions, one per component.
     """
+
+    outputs = (
+        Output("property", "<output>", "the expression's values"),
+    )
 
     def __init__(self, output: str, expressions, only_selected: bool = False):
         self.output = output
@@ -34,6 +39,11 @@ class ComputeProperty(Modifier):
 class WrapAtoms(Modifier):
     """Map particles back into the periodic cell (bond periodic images follow)."""
 
+    outputs = (
+        Output("property", "Position", "wrapped into the cell"),
+        Output("property", "Periodic Image", "shifted so bonds follow"),
+    )
+
     def modify(self, data, ctx):
         old = data.positions
         data.positions = data.cell.wrap(old)
@@ -52,6 +62,10 @@ class WrapAtoms(Modifier):
 class AffineTransformation(Modifier):
     """Apply a 3x3 (or 3x4 with translation) matrix to particles and, optionally, the cell."""
 
+    outputs = (
+        Output("property", "Position", "transformed (and the cell, with transform_cell)"),
+    )
+
     def __init__(self, matrix, transform_cell: bool = True):
         self.matrix = matrix
         self.transform_cell = transform_cell
@@ -66,6 +80,10 @@ class AffineTransformation(Modifier):
 
 class Replicate(Modifier):
     """Tile the periodic cell ``n = (na, nb, nc)`` times."""
+
+    outputs = (
+        Output("property", "<every property>", "n copies of each particle"),
+    )
 
     def __init__(self, n=(2, 2, 2), adjust_box: bool = True, unique_ids: bool = True):
         self.n = n

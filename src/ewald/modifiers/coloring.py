@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 from .expression import evaluate
 
@@ -12,6 +13,10 @@ from ..colormaps import to_rgb as _to_rgb
 
 class AssignColor(Modifier):
     """Give the selected particles (all, if nothing selected) one color."""
+
+    outputs = (
+        Output("property", "Color", "RGB 0-1 of the selected (or all) particles"),
+    )
 
     def __init__(self, color=(0.3, 0.3, 1.0), keep_selection: bool = False):
         self.color = color
@@ -46,6 +51,13 @@ class ColorCoding(Modifier):
     ``start``/``end`` are accepted too). The range used is stored in attributes so a legend can be
     drawn later.
     """
+
+    outputs = (
+        Output("property", "Color", "RGB 0-1 from the color map"),
+        Output("attribute", "ColorCoding.property", "the property or expression colored by"),
+        Output("attribute", "ColorCoding.cmap", "color map name"),
+        Output("attribute", "ColorCoding.range", "(low, high) mapped to the ends of the color map"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

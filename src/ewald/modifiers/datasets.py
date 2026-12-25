@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 from .trajectory import _match_identifiers
 
@@ -59,6 +60,11 @@ class LoadTrajectory(_FileModifier):
     ``type_map`` and ``format`` go to the trajectory reader.
     """
 
+    outputs = (
+        Output("property", "Position", "positions (and other properties) of the trajectory's frame"),
+        Output("attribute", "{step}.frame", "frame of the trajectory file shown"),
+    )
+
     def __init__(self, file: str = "", format: str | None = None, type_map: dict | None = None):
         self.file = file
         self.format = format
@@ -108,6 +114,10 @@ class CombineDatasets(_FileModifier):
     and attributes of the pipeline win; the other file's attributes are added only where the
     name is new. Writes ``CombineDatasets.num_merged``.
     """
+
+    outputs = (
+        Output("attribute", "{step}.num_merged", "particles added from the file"),
+    )
 
     def __init__(self, file: str = "", format: str | None = None, type_map: dict | None = None):
         self.file = file

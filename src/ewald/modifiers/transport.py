@@ -16,6 +16,7 @@ from ..kernels import (conductivity_from_slope, decay_time, diffusion_fit, displ
                        non_gaussian_parameter, self_intermediate_scattering, self_scattering_binned, unwrap_unless,
                        van_hove_distinct, van_hove_self)
 from ..neighbors import find_pairs
+from ..outputs import Output
 from .trajectory import _scatter_to_frame, _TrajectoryModifier
 
 
@@ -81,6 +82,16 @@ class IonicConductivity(_TrajectoryModifier):
     time: :func:`ewald.run_info` gives them) averages pairs of frames
     binned by their time difference, in bins of the mean spacing.
     """
+
+    outputs = (
+        Output("table", "conductivity",
+               columns=(("Time", "ps"), ("Charge MSD", "e^2 Å^2"), "Charge MSD fit", "Nernst-Einstein MSD")),
+        Output("attribute", "{step}.conductivity", "Einstein-Helfand sigma (NaN without time_per_frame)", unit="S/cm"),
+        Output("attribute", "{step}.nernst_einstein_conductivity", "sigma without cross correlations", unit="S/cm"),
+        Output("attribute", "{step}.haven_ratio", "sigma_NE / sigma"),
+        Output("attribute", "{step}.volume", "mean over frames", unit="Å^3"),
+        Output("attribute", "{step}.temperature", unit="K"),
+    )
 
     reads_only = True
 
@@ -225,6 +236,11 @@ class VanHoveCorrelation(_TrajectoryModifier):
     of the mean spacing: a lag takes the pairs of frames that far apart to within half of it.
     """
 
+    outputs = (
+        Output("table", "van-hove", "per lag t",
+               columns=(("r", "Å"), "4πr²Gs(t=<t>)", "Gs(t=<t>)", "Gd(t=<t>)")),
+    )
+
     reads_only = True
 
     ALIASES = {"nbins": "bins"}
@@ -313,6 +329,13 @@ class SelfIntermediateScattering(_TrajectoryModifier):
     every orientation of q (``sin(q r) / (q r)``, without ``directions``).
     """
 
+    outputs = (
+        Output("table", "intermediate-scattering", columns=(("Time", "ps"), "Fs(q=<q>)")),
+        Output("attribute", "{step}.relaxation_time", "time at which Fs of the first q drops below 1/e", unit="ps"),
+        Output("attribute", "{step}.relaxation_time.<i>", "for the i-th q", unit="ps"),
+        Output("attribute", "{step}.q", "the q used", unit="1/Å"),
+    )
+
     reads_only = True
 
     def __init__(self, q=None, directions: int = 16, time_per_frame: float = 0.0, start: int = 0,
@@ -381,6 +404,12 @@ class NonGaussianParameter(_TrajectoryModifier):
     bin adds a little to ``alpha2`` at the shortest lags (below 0.1 at the first one).
     """
 
+    outputs = (
+        Output("table", "non-gaussian", columns=(("Time", "ps"), ("MSD", "Å^2"), ("MQD", "Å^4"), "alpha2")),
+        Output("attribute", "{step}.max", "largest alpha2"),
+        Output("attribute", "{step}.peak_time", "lag of the largest alpha2", unit="ps"),
+    )
+
     reads_only = True
 
     def __init__(self, time_per_frame: float = 0.0, start: int = 0, stop: int | None = None, step: int = 1,
@@ -448,6 +477,14 @@ class LindemannIndex(_TrajectoryModifier):
     time: :func:`ewald.run_info` gives them) puts each block at its own
     time; ``window`` still counts frames and every frame weighs the same.
     """
+
+    outputs = (
+        Output("table", "lindemann", "one row per block",
+               columns=(("Time", "ps"), "Lindemann Index", ("Temp", "K"))),
+        Output("property", "Lindemann Index", "per atom, block of the current frame"),
+        Output("attribute", "{step}.value", "mean index of that block"),
+        Output("attribute", "{step}.cutoff", "neighbor cutoff used", unit="Å"),
+    )
 
     reads_only = True
 
@@ -646,6 +683,21 @@ class SiteHopping(_TrajectoryModifier):
     time: :func:`ewald.run_info` gives them) times hops, stays and rates by
     each frame's own time; ``Occupancy`` stays a fraction of the frames.
     """
+
+    outputs = (
+        Output("table", "site-hops", "one row per hop",
+               columns=("Frame", ("Time", "ps"), "Particle Identifier", "From Site", "To Site", ("Distance", "Å"))),
+        Output("table", "residence-times", "histogram of completed stays", columns=(("Time", "ps"), "Count")),
+        Output("table", "site-occupancy", "fraction of frames each site is occupied",
+               columns=("Site", "Occupancy", "X", "Y", "Z")),
+        Output("property", "Site Index", "site at the current frame (-1: none)"),
+        Output("property", "Hop Count", "hops of each ion"),
+        Output("attribute", "{step}.hops", "number of hops"),
+        Output("attribute", "{step}.sites", "number of sites"),
+        Output("attribute", "{step}.hop_rate", "hops per ion per time", unit="1/ps"),
+        Output("attribute", "{step}.mean_residence_time", "mean completed stay", unit="ps"),
+        Output("attribute", "{step}.jump_diffusion_coefficient", "uncorrelated random-walk D", unit="Å^2/ps"),
+    )
 
     reads_only = True
 

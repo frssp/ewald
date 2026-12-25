@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..colors import to_rgb as _to_rgb
+from ..outputs import Output
 from ..pipeline import Modifier
 
 
@@ -25,6 +26,21 @@ class PhononMode(Modifier):
     figure). 'Phonon Mode' is always set. Sets the attributes 'PhononMode.Frequency' (THz),
     'PhononMode.Wavenumber' (cm^-1), 'PhononMode.QPoint', 'PhononMode.Band' and 'PhononMode.q'.
     """
+
+    outputs = (
+        Output("property", "<every property>", "the supercell, atoms displaced along the mode for this frame's phase"),
+        Output("property", "Primitive Index", "atom of the primitive cell each supercell atom copies"),
+        Output("property", "Phonon Displacement", "displacement in this frame", unit="Å"),
+        Output("property", "Phonon Velocity", "velocity in this frame", unit="Å/ps"),
+        Output("property", "Phonon Mode", "displacement at phase 0"),
+        Output("vectors", "<arrow property>", "arrows of the arrow_mode property", when="arrows=True"),
+        Output("attribute", "{step}.Frequency", unit="THz"),
+        Output("attribute", "{step}.Wavenumber", unit="cm^-1"),
+        Output("attribute", "{step}.QPoint", "q-point index"),
+        Output("attribute", "{step}.Band", "band index"),
+        Output("attribute", "{step}.q", "q vector (reduced)"),
+        Output("attribute", "{step}.Supercell", "supercell size (na, nb, nc)"),
+    )
 
     category = "Phonons"
     choice_parameters = {"arrow_mode": ("displacement", "velocity", "fixed")}
