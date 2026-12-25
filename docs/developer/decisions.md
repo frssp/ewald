@@ -1911,6 +1911,19 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   docs/todo.md.
 - **Landed:** public PR #229.
 
+### D145. The MSD bins uneven frames by time too (2026-12-25)
+
+- **Decision:** the owner had the binning of D144 applied to `MeanSquaredDisplacement` as well
+  ("시작"), told that `msd` numbers of notebooks with unevenly spaced frames change. The total,
+  per-type, per-axis and per-particle MSD average pairs of stored frames by their time
+  difference; `Time` is each bin's mean. This replaces the interpolation of D139 for the MSD.
+- **Measured:** Brownian motion with strongly uneven frames: 0.52 of the true MSD at the first lag
+  before, 1.00 now, the same D. Ballistic motion is about 9 % too large at the first lag, where
+  interpolation was exact.
+- **Considered:** keeping the interpolation (right slope, short lags too small). The VACF keeps
+  it, since its transform to the vibrational density of states needs even lags.
+- **Landed:** public PR #231.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
