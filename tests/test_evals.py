@@ -404,7 +404,7 @@ def test_every_run_reports_the_code_habits_and_compare_shows_them(tmp_path):
 
 
 def test_probing_and_reinvented_lines():
-    """D142: how often cells look for an output's name, and how many lines rewrite ewald."""
+    """D143: how often cells look for an output's name, and how many lines rewrite ewald."""
     nb = _nb("d = pipe.compute(0)\nprint(d.attributes.keys())\nprint(hasattr(d, 'bonds'), dir(d))",
              "names = [k for k in d.attributes if 'msd' in k.lower()]\nfor t in d.tables:\n    print(t)",
              "print(d.summary())\nx = d.attributes['MeanSquaredDisplacement.diffusion_coefficient']",

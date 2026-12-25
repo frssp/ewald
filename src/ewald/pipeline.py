@@ -205,7 +205,7 @@ class Modifier:
     #: -> ``range``) also defines ``_legacy_arguments(kwargs)``, which rewrites them in place.
     ALIASES: dict = {}
 
-    #: What the step writes, as :class:`ewald.outputs.Output` entries (D142): the properties,
+    #: What the step writes, as :class:`ewald.outputs.Output` entries (D143): the properties,
     #: attributes and tables a model or a person reads afterwards, with units. Read only by the
     #: API reference and the tests, never while the pipeline runs.
     outputs: tuple = ()

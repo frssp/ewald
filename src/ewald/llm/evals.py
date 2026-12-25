@@ -611,7 +611,7 @@ def probing_calls(nb) -> int:
     """How often the code cells of ``nb`` look for an output's name instead of reading it:
     ``hasattr(...)``, ``dir(...)``, ``.keys()`` of ``data.attributes``/``tables``/``particles``
     and loops over their names (``[k for k in data.attributes if ...]``). Declared outputs
-    (D142) are meant to make these rare; ``print(data.summary())`` is the intended look."""
+    (D143) are meant to make these rare; ``print(data.summary())`` is the intended look."""
     import ast
 
     n = 0
@@ -636,7 +636,7 @@ CODE_ANALYSERS = {"own_plots": own_plot_cells, "frame_loops": frame_compute_loop
                   "probing": probing_calls}
 
 
-# ------------------------------------------------------------------ expected steps (D142)
+# ------------------------------------------------------------------ expected steps (D143)
 #: Notebook functions that count as an analysis a task may expect (``load``, ``show`` and the
 #: like are in every notebook and say nothing).
 ANALYSIS_FUNCTIONS = ("run_info", "check_run", "load_runs", "arrhenius", "sensitivity", "workflow_table")

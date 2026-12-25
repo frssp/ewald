@@ -1,4 +1,4 @@
-"""What a step writes, declared on its class: :attr:`ewald.pipeline.Modifier.outputs` (D142).
+"""What a step writes, declared on its class: :attr:`ewald.pipeline.Modifier.outputs` (D143).
 
 Every analysis step lists the particle properties, attributes and tables it writes as
 :class:`Output` entries, so that a model (and a person reading the reference) knows the name to

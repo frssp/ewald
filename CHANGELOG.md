@@ -14,10 +14,15 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   `ewald.plugin_api.Output`): properties, attributes, tables with their columns, and units. The
   API reference (`llms.txt`, Ask AI's `python_api`) lists them per step and `search_api` hits
   describe each one, so Ask AI reads a result by its name. Plugin steps declare theirs the same
-  way (plain tuples work in older ewald too). (D142)
+  way (plain tuples work in older ewald too). (D143)
 - `ewald eval` reports, per task, the steps its reference solution uses and whether the model's
   notebook used them (`expected_steps`), and counts `reinvented_lines` and `probing` (`hasattr`,
-  `.keys()` lookups) in the code report. (D142)
+  `.keys()` lookups) in the code report. (D143)
+- A large vasprun.xml opens again without being searched (D142): where each ionic step's
+  structure, forces and stress start, its energies and stress, and where the DOS and bands start
+  are kept in the cache folder as an OUTCAR's are (files of 32 MB or more, same size and
+  modification time). A 139 MB vasprun.xml of 5000 steps opened in 2.4 s each time; the second
+  open now takes 0.05 s. A grown file is searched again in full.
 - File › Open has a *Frames* field: `::10`, `100:`, `-1` or `0, 5, 10` open only those frames of a
   trajectory, and the notebook's `load()` cell gets the same `frames=`. The dialog is Qt's own on
   every platform, since the system's file dialog cannot hold the field. (D141)

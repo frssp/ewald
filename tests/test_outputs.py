@@ -1,4 +1,4 @@
-"""Declared step outputs (D142): every step says what it writes (``Modifier.outputs``), what it
+"""Declared step outputs (D143): every step says what it writes (``Modifier.outputs``), what it
 writes is declared, and the API reference shows the declarations."""
 import os
 
