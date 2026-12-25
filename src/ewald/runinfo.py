@@ -529,8 +529,8 @@ def _dump_timing(info: RunInfo, pipe, n: int) -> bool:
         info.notes.append(f"stored frames {gaps.min() * scale:.4g} to {gaps.max() * scale:.4g} {unit} apart "
                           "by the dump's ITEM: TIME (a variable time step, fix dt/reset): no one time per frame; "
                           "frame_times has each frame's time, which the msd and vacf verbs pass on "
-                          "(MeanSquaredDisplacement/VelocityAutocorrelation(frame_times=...) resample "
-                          "onto even times; the other lag analyses take it as frame_times= too; "
+                          "(MeanSquaredDisplacement/VelocityAutocorrelation(frame_times=...)); "
+                          "the other lag analyses take it as frame_times= too; "
                           "dump_modify every/time writes evenly spaced frames)")
         return False
     # evenly spaced: the mean over the whole run, not the first two frames (every/time jitters by a step)

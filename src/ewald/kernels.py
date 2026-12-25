@@ -545,8 +545,8 @@ def warn_long_steps(count: int, steps: int, atoms: int, stacklevel: int = 3):
 def resample_even(times, values, step: float):
     """``values`` (``(T, ...)``, one row per time of ``times``, increasing) linearly interpolated
     onto the even times ``times[0], times[0] + step, ...`` up to ``times[-1]``: frames stored
-    unevenly in time (a variable time step, LAMMPS ``fix dt/reset``) as a lag analysis (MSD,
-    VACF) needs them. Returns ``(even_times, resampled)``."""
+    unevenly in time (a variable time step, LAMMPS ``fix dt/reset``) as the VACF needs them.
+    Interpolated positions would shrink short displacements: :func:`msd_curves_binned`. Returns ``(even_times, resampled)``."""
     t = np.asarray(times, dtype=float)
     v = np.asarray(values)
     if len(t) != len(v):
@@ -611,22 +611,67 @@ def binned_lags(times, step: float, origins, values):
 def msd_binned(unwrapped, times, step: float, backend=None):
     """Mean squared displacement (averaged over atoms, every frame a time origin) of frames
     unevenly spaced in time: ``(time, msd)`` with the lags of :func:`binned_lags`."""
+    time, curves, _ = msd_curves_binned(unwrapped, times, step, backend=backend)
+    return time, curves[None].sum(axis=1)
+
+
+def msd_curves_binned(unwrapped, times, step: float, groups=None, window=None, backend=None, block: int = 256):
+    """:func:`msd_curves` of frames unevenly spaced in time, with the lags of :func:`binned_lags`:
+    ``(time, curves, per_particle)``. ``window(time)`` gives the slice of these lags
+    ``per_particle`` is averaged over (None: not computed, zeros).
+
+    Every pair of frames counts: ``|a - b|^2 = a^2 + b^2 - 2 a.b`` with the products of ``block``
+    time origins at once, O(T^2 N) but all of it matrix products."""
     be = get_backend(backend)
     xp = be.xp
     x = xp.asarray(unwrapped, dtype=xp.float64)
     T, n = x.shape[0], x.shape[1]
-    x = (x - x[:1]).reshape(T, -1)
-    square = be.to_numpy((x * x).sum(axis=1))
-    block, held = 256, {}
+    groups = {None: np.arange(n), **{k: np.asarray(v, dtype=np.int64) for k, v in (groups or {}).items()}}
+    if n == 0 or T == 0:
+        return np.zeros(T), {k: np.zeros((T, 3)) for k in groups}, np.zeros(n)
+    t = np.asarray(times, dtype=float)
+    x = x - x[:1]
+    size = int(np.rint((t[-1] - t[0]) / step)) + 1
 
-    def row(o):   # |a - b|^2 = a^2 + b^2 - 2 a.b, the products of a block of origins at once
-        a = o - o % block
-        if held.get("at") != a:
-            held.update(at=a, dot=be.to_numpy(xp.matmul(x[a:a + block], x[a:].T)))
-        return np.maximum(square[o] + square[o:] - 2.0 * held["dot"][o - a, o - a:], 0.0) / max(n, 1)
+    def pairs(a):
+        """The bin of every origin ``a..a+block`` with every frame from ``a`` on, and which count."""
+        dt = t[None, a:] - t[a:a + block, None]
+        bins = np.rint(dt / step).astype(np.int64)
+        i, j = np.indices(bins.shape)
+        use = (i == j) | ((j > i) & (bins > 0))      # two frames closer than half a bin are not lag 0
+        return dt, bins, use
 
-    time, out = binned_lags(times, step, range(T), row)
-    return time, out[0]
+    count, lag = np.zeros(size), np.zeros(size)
+    curves = {k: np.zeros((size, 3)) for k in groups}
+    parts = {k: x if k is None else x[:, xp.asarray(idx)] for k, idx in groups.items()}
+    for a in range(0, T, block):
+        dt, bins, use = pairs(a)
+        b = bins[use]
+        count += np.bincount(b, minlength=size)
+        lag += np.bincount(b, dt[use], minlength=size)
+        for name, part in parts.items():
+            for k in range(3):
+                p, q = part[a:a + block, :, k], part[a:, :, k]
+                d2 = (p * p).sum(axis=1)[:, None] + (q * q).sum(axis=1)[None] - 2.0 * xp.matmul(p, q.T)
+                curves[name][:, k] += np.bincount(b, np.maximum(be.to_numpy(d2), 0.0)[use], minlength=size)
+    have = np.nonzero(count)[0]
+    time = lag[have] / count[have]
+    curves = {k: v[have] / count[have, None] / max(len(groups[k]), 1) for k, v in curves.items()}
+    if window is None:
+        return time, curves, np.zeros(n)
+    picked = have[window(time)]
+    if len(picked) == 0:
+        raise ValueError(f"no lags in the window for {len(have)} lags")
+    weight = np.zeros(size)                          # the mean over the lags of each lag's mean
+    weight[picked] = 1.0 / count[picked] / len(picked)
+    flat = x.reshape(T, -1)
+    each = xp.zeros(flat.shape[1])
+    for a in range(0, T, block):
+        _, bins, use = pairs(a)
+        w = xp.asarray(np.where(use, weight[np.where(use, bins, 0)], 0.0))
+        p, q = flat[a:a + block], flat[a:]
+        each += xp.matmul(w.sum(axis=0), q * q) + xp.matmul(w.sum(axis=1), p * p) - 2.0 * (p * xp.matmul(w, q)).sum(axis=0)
+    return time, curves, np.maximum(be.to_numpy(each.reshape(n, 3).sum(axis=1)), 0.0)
 
 
 def displacement_moments_binned(unwrapped, times, step: float, max_origins: int | None = 200, backend=None):

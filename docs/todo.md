@@ -80,12 +80,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## Next
 
-- Left from the LAMMPS follow-ups (D139): MSD and VACF resample frames unevenly spaced in time
-  linearly, which shrinks the shortest lags (Brownian motion stored 0.1-3 mean spacings apart:
-  half the true MSD at the first lag, 0.94 at the tenth; the slope, so D, is kept). The other lag
-  steps bin pairs of frames by time instead (within 1 % there); MSD could do the same
-  (`kernels.msd_binned`). They have no verb, so `frame_times=` is passed by hand, and binned
-  averages of large runs are not compiled (numpy, up to 200 time origins).
+- Left from the LAMMPS follow-ups (D139, D144): `VelocityAutocorrelation` still resamples
+  velocities of frames unevenly spaced in time linearly (its transform to the VDOS needs even
+  lags), which damps fast vibrations. The other lag steps bin pairs of frames by time; all but
+  `msd` have no verb, so `frame_times=` is passed to them by hand. `NonGaussianParameter` and
+  `SelfIntermediateScattering` do that in numpy over up to 200 time origins, not compiled.
 
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): measured 2026-12-11 (docs/developer/ai-eval.md).
   Write analysis cells is on by default since D130. Left: try the agent skill in Codex (not

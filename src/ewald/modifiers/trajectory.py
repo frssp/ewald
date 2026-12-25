@@ -12,8 +12,8 @@ from itertools import chain
 import numpy as np
 
 from ..kernels import (_per_type, autocorrelation_fft, average_tables, collect_trajectory, diffusion_fit,
-                       finite_difference_velocities, fit_lags, green_kubo, msd_curves, path_statistics, unwrap,
-                       unwrap_images, unwrap_unless, vibrational_dos)
+                       finite_difference_velocities, fit_lags, green_kubo, msd_curves, msd_curves_binned,
+                       path_statistics, unwrap, unwrap_images, unwrap_unless, vibrational_dos)
 from ..kernels import LONG_STEP, resample_even, warn_long_steps
 from ..pipeline import Modifier
 
@@ -321,8 +321,9 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
     1 A^2/ps = 1e-4 cm^2/s); 0 reports lags in frames. Frames stored unevenly in time (a
     variable time step, LAMMPS ``fix dt/reset`` with a dump every N steps) take ``frame_times``
     instead, the time of every stored frame from frame 0 (:func:`ewald.run_info` gives them;
-    the ``msd`` verb passes them): the positions are resampled linearly onto even times of
-    their mean spacing, so lags are times, not frame counts. ``subtract_drift`` removes the
+    the ``msd`` verb passes them): pairs of frames are averaged by their time difference, in
+    bins of the mean spacing, and ``Time`` is each bin's mean, so lags are times, not frame
+    counts (the spread of times in a bin makes ballistic motion up to 9 % too large at the first lag). ``subtract_drift`` removes the
     center-of-mass motion; ``only_selected`` uses the particles selected at frame ``start``.
     ``by_axis`` adds the MSD along x, y and z of each column (``MSD x``, ``MSD Li z``, ...) and
     their one-dimensional diffusion coefficients (``.x``, ``.Li.z``, slope/2): how anisotropic the
@@ -365,7 +366,7 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
             choices.note(data.attributes, "MeanSquaredDisplacement",
                          choices.window(attrs["MeanSquaredDisplacement.fit_start"], attrs["MeanSquaredDisplacement.fit_end"],
                                         unit, choices.fit_how(self.fit_range, getattr(self, "fit_time", None))),
-                         self._resampled_note() or choices.time_per_frame(self.time_per_frame, unit))
+                         self._binned_note(ctx) or choices.time_per_frame(self.time_per_frame, unit))
 
     def _compute(self, ctx):
         be = ctx.backend
@@ -373,17 +374,23 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
         x = traj["Position"]
         x = unwrap_unless(x, traj["cells"], traj["pbc"], self.unwrapped, be, type(self).__name__,
                           images=traj.get("Periodic Image"))
-        x = self._even(ctx, x, be)
         if self.subtract_drift:
             x = x - x.mean(axis=1, keepdims=True)
         dt, _ = self._dt()
-        time = np.arange(x.shape[0]) * dt
         names = np.unique(traj["types"])
         groups = {str(t): np.nonzero(traj["types"] == t)[0] for t in names} if self.by_type and len(names) > 1 else {}
         fit_time = getattr(self, "fit_time", None)
-        window = fit_lags(x.shape[0], self.fit_range, time, fit_time) if x.shape[0] > 2 else None
-        # one pass of transforms gives the total, each type, each axis and every particle's own
-        curves, per_particle = msd_curves(x, groups, window, be)
+        times = self._uneven(ctx)
+
+        def window(time):
+            return fit_lags(len(time), self.fit_range, time, fit_time) if len(time) > 2 else slice(1, None)
+
+        # one pass gives the total, each type, each axis and every particle's own
+        if times is None:
+            time = np.arange(x.shape[0]) * dt
+            curves, per_particle = msd_curves(x, groups, window(time) if len(time) > 2 else None, be)
+        else:
+            time, curves, per_particle = msd_curves_binned(x, times, dt, groups, window if len(times) > 2 else None, be)
         table = {"Time": time, "MSD": curves[None].sum(axis=1)}
         for t in groups:
             table[f"MSD {t}"] = curves[t].sum(axis=1)
@@ -427,7 +434,7 @@ class VelocityAutocorrelation(_TrajectoryModifier):
     in that length squared per that time (Å$^2$/fs for vaspout.h5), with the time axis in ps
     as ``time_per_frame``; the velocities are used as read. ``frame_times`` (the time of every
     stored frame, for frames unevenly spaced in time) resamples the velocities linearly onto even
-    times of their mean spacing, as :class:`MeanSquaredDisplacement` does.
+    times of their mean spacing.
     """
 
     reads_only = True

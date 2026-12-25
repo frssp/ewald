@@ -28,9 +28,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
   commands are kept across sessions (`recent_commands.json` in the config folder).
 - A code cell dragged into another notebook tab keeps its outputs (marked stale: they came from
   the other notebook's namespace).
-- `MeanSquaredDisplacement(frame_times=)` and `VelocityAutocorrelation(frame_times=)`: frames
+- `MeanSquaredDisplacement(frame_times=)` and `VelocityAutocorrelation(frame_times=)`: with frames
   unevenly spaced in time (a LAMMPS variable time step, `fix dt/reset`, with a dump every N
-  steps) are resampled linearly onto even times, so lags are times, not frame counts; the
+  steps) lags are times, not frame counts: the MSD averages pairs of frames by their time
+  difference, in bins of the mean spacing, and the VACF resamples the velocities linearly; the
   `msd` and `vacf` verbs pass `run_info().frame_times` on and say so in `.choices`.
 - `frame_times=` on `IonicConductivity`, `VanHoveCorrelation`, `SelfIntermediateScattering` and
   `NonGaussianParameter`: pairs of frames unevenly spaced in time are averaged by their time
