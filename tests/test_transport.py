@@ -393,7 +393,8 @@ def test_even_frame_times_give_what_time_per_frame_gives(rng, step):
     T, n = 30, 12
     pipe = _pipeline(_walk(rng, T, n, 0.15), ["Li"] * n, charges=np.ones(n))
     times = [0.5 * k for k in range(T)]
-    for cls, kw, table in ((IonicConductivity, {"subtract_drift": False}, "conductivity"),
+    for cls, kw, table in ((MeanSquaredDisplacement, {"by_axis": True}, "msd"),
+                           (IonicConductivity, {"subtract_drift": False}, "conductivity"),
                            (VanHoveCorrelation, {"part": "both", "r_max": 5.0}, "van-hove"),
                            (SelfIntermediateScattering, {"directions": 4000, "q": 1.0}, "intermediate-scattering"),
                            (NonGaussianParameter, {}, "non-gaussian"), (SiteHopping, {"min_stay": 1.0}, "site-hops"),
@@ -410,6 +411,37 @@ def test_even_frame_times_give_what_time_per_frame_gives(rng, step):
         # a time_per_frame given goes first
         pipe.modifiers[:] = [cls(frame_times=times[:3], time_per_frame=0.5, step=step, **kw)]
         assert "(frame_times)" not in str(pipe.compute(0).attributes.get(f"{cls.__name__}.choices", ""))
+
+
+def test_msd_of_uneven_frames_by_type_axis_and_particle(backend):
+    """Against sums over all pairs of frames written out, in one block of origins and in several."""
+    from ewald.kernels import msd_curves_binned
+
+    t, x = _uneven_walk(7, 40, 9)
+    groups = {"A": np.arange(4), "B": np.arange(4, 9)}
+    bins = np.rint(t[None] - t[:, None]).astype(int)
+    lags = [m for m in range(int(np.rint(t[-1])) + 1) if m == 0 or (bins == m).any()]
+    each = np.array([np.mean([(x[k] - x[o]) ** 2 for o in range(40) for k in range(o, 40)
+                              if (o == k if m == 0 else bins[o, k] == m)], axis=0) for m in lags])   # (lags, N, 3)
+    for block in (7, 256):
+        time, curves, per = msd_curves_binned(x, t, 1.0, groups, lambda time: slice(2, 12), backend, block)
+        assert len(time) == len(lags) and np.all(np.diff(time) > 0)
+        for name, idx in {None: np.arange(9), **groups}.items():
+            assert np.allclose(curves[name], each[:, idx].mean(axis=1))
+        assert np.allclose(per, each[2:12].sum(axis=2).mean(axis=0))
+    # the step: the short lags of Brownian motion (interpolated positions gave half of the first)
+    t, x = _uneven_walk(8, 200, 60, D=0.02)
+    pipe = _pipeline(x + 6.0, ["Li"] * 30 + ["Na"] * 30)
+    pipe.modifiers.append(MeanSquaredDisplacement(frame_times=list(t), by_axis=True, fit_time=(1, 20)))
+    d = pipe.compute(0, device=backend)
+    msd = d.tables["msd"]
+    time = np.asarray(msd["Time"])
+    assert np.allclose(np.asarray(msd["MSD"])[1:5] / (6 * 0.02 * time[1:5]), 1, atol=0.08)
+    assert np.allclose(msd["MSD"], (np.asarray(msd["MSD Li"]) + msd["MSD Na"]) / 2)
+    assert np.allclose(msd["MSD"], np.asarray(msd["MSD x"]) + msd["MSD y"] + msd["MSD z"])
+    assert d.attributes["MeanSquaredDisplacement.diffusion_coefficient"] == pytest.approx(0.02, rel=0.15)
+    fit = (time >= 1) & (time <= 20)
+    assert np.mean(d["MSD"]) == pytest.approx(np.mean(np.asarray(msd["MSD"])[fit]))
 
 
 def test_uneven_frame_times_in_the_steps():

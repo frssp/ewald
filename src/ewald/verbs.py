@@ -256,7 +256,7 @@ def _verb(pipe, cls, table: str, frame: int, labels=None, **params) -> Table:
                 and "frame_times" in inspect.signature(cls).parameters:
             params["frame_times"] = list(info.frame_times)   # a variable time step: lags in time
             style = "lj" if info.units == "lj" else None
-            timing = None   # the step's own choices say the frames were resampled
+            timing = None   # the step's own choices say how the times were used
     mod = cls(**params)
     if style is not None:
         mod._time_style = style   # the time axis is in τ, which the frames may not say

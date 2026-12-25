@@ -403,9 +403,8 @@ def test_variable_timestep_gives_each_frame_its_time(tmp_path, crlf):
 
 
 def test_uneven_frame_times_give_msd_lags_in_time(tmp_path):
-    """Frames unevenly spaced in time (fix dt/reset, dump every N steps) are resampled onto even
-    times when the step has ``frame_times``: a ballistic atom's MSD is then v^2 t^2 at every lag,
-    where counting frames gave a curve that depends on which frames are close together."""
+    """Frames unevenly spaced in time (fix dt/reset, dump every N steps) with ``frame_times``: the
+    MSD averages the pairs of frames by their time difference, in bins of the mean spacing."""
     from ewald import msd
 
     times = np.array([0.0, 0.02, 0.05, 0.13, 0.23, 0.30, 0.41, 0.50])
@@ -418,13 +417,16 @@ def test_uneven_frame_times_give_msd_lags_in_time(tmp_path):
     pipe.add(MeanSquaredDisplacement(frame_times=list(times), by_type=False))
     table = pipe.compute().tables["msd"]
     t = np.asarray(table["Time"])
-    assert t[1] == pytest.approx(0.5 / 7)        # the mean spacing
-    assert np.allclose(table["MSD"], (v @ v) * t ** 2, rtol=1e-6, atol=1e-9)
+    apart = np.array([b - a for i, a in enumerate(times) for b in times[i + 1:]])
+    bins = np.rint(apart / (0.5 / 7))            # the mean spacing
+    lags = [b for b in np.unique(bins) if b > 0]
+    assert t[0] == 0 and np.allclose(t[1:], [apart[bins == b].mean() for b in lags])
+    assert np.allclose(table["MSD"][1:], [(v @ v) * (apart[bins == b] ** 2).mean() for b in lags], rtol=1e-6)
     # the verb passes run_info's frame times and says so in the step's choices
     pipe = import_file(tmp_path / "dump.cascade")
     out = msd(pipe)
     assert pipe.modifiers[-1].frame_times == pytest.approx(list(times))
-    assert any("resampled" in c for c in out.choices)
+    assert any("binned by their time difference" in c for c in out.choices)
     assert out.units.get("Time") == "ps"
 
 

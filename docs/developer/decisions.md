@@ -1892,9 +1892,12 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   averaged bond angles, importing numba only when a kernel compiles, the first OUTCAR search, Run all
   keys for Python steps), the owner said to go ahead ("perf 진행"). Each item is measured before and
   after and lands on its own; one that does not pay for its risk is left in docs/todo.md with the numbers.
-- **Considered:** candidate G (Ask AI round trips), left out again since measuring it costs tokens.
+- **Considered:** candidate G (Ask AI round trips), left out again since measuring it costs tokens;
+  keeping a Python step's per-frame results across Run all by its code, left out since a step that
+  reads a file, a clock or random numbers would silently show stale results.
 - **Landed:** public PR #226 (vasprun.xml keeps its search on disk), public PR #227 (numba imported
-  only when a kernel compiles), public PR #230 (averaged bond angles of large cells).
+  only when a kernel compiles), public PR #230 (averaged bond angles of large cells), public PR #232
+  (the first tables of a process without numba, a compiled line search for big OUTCAR and vasprun.xml opens).
 
 ### D144. Lag analyses bin uneven frames by time instead of interpolating them (2026-12-25)
 
@@ -1910,6 +1913,19 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   slope, shrinks short displacements). Those two are unchanged; moving MSD to bins is in
   docs/todo.md.
 - **Landed:** public PR #229.
+
+### D145. The MSD bins uneven frames by time too (2026-12-25)
+
+- **Decision:** the owner had the binning of D144 applied to `MeanSquaredDisplacement` as well
+  ("시작"), told that `msd` numbers of notebooks with unevenly spaced frames change. The total,
+  per-type, per-axis and per-particle MSD average pairs of stored frames by their time
+  difference; `Time` is each bin's mean. This replaces the interpolation of D139 for the MSD.
+- **Measured:** Brownian motion with strongly uneven frames: 0.52 of the true MSD at the first lag
+  before, 1.00 now, the same D. Ballistic motion is about 9 % too large at the first lag, where
+  interpolation was exact.
+- **Considered:** keeping the interpolation (right slope, short lags too small). The VACF keeps
+  it, since its transform to the vibrational density of states needs even lags.
+- **Landed:** public PR #231.
 
 ## Adding an entry
 

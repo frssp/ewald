@@ -83,12 +83,11 @@ it removes the items it finishes, adds what it leaves open, and moves its own li
 
 ## Next
 
-- Left from the LAMMPS follow-ups (D139): MSD and VACF resample frames unevenly spaced in time
-  linearly, which shrinks the shortest lags (Brownian motion stored 0.1-3 mean spacings apart:
-  half the true MSD at the first lag, 0.94 at the tenth; the slope, so D, is kept). The other lag
-  steps bin pairs of frames by time instead (within 1 % there); MSD could do the same
-  (`kernels.msd_binned`). They have no verb, so `frame_times=` is passed by hand, and binned
-  averages of large runs are not compiled (numpy, up to 200 time origins).
+- Left from the LAMMPS follow-ups (D139, D144): `VelocityAutocorrelation` still resamples
+  velocities of frames unevenly spaced in time linearly (its transform to the VDOS needs even
+  lags), which damps fast vibrations. The other lag steps bin pairs of frames by time; all but
+  `msd` have no verb, so `frame_times=` is passed to them by hand. `NonGaussianParameter` and
+  `SelfIntermediateScattering` do that in numpy over up to 200 time origins, not compiled.
 
 - Ideas from NVIDIA ALCHEMI's coding-agent setup (D109): measured 2026-12-11 (docs/developer/ai-eval.md).
   Write analysis cells is on by default since D130. Left: try the agent skill in Codex (not
@@ -263,9 +262,13 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   instead of 5.2-5.9 s; a grown one is searched from where the kept part ends). A vasprun.xml keeps its search the same way since D142
   (139 MB, 5000 steps: 2.4 s on every open, now 0.05 s from the second; a grown one is searched
   again in full, as its `refresh` does). Open from
-  that review: (B) the first open of an
-  OUTCAR still takes the full search (3.2 s of it `grep_lines`, 1.8 s reading the 600000 lines
-  found), and the first frame read in a process loads the compiled parser (0.4 s); (D) GUI start, done as far as it went (D135): `benchmarks/startup.py` in the
+  that review: (B) the first open of an OUTCAR still takes the full search: since D142 the lines
+  holding a literal are found in one compiled pass (a 139 MB OUTCAR of 23000 steps 6.3-6.8 s, now
+  4.7 s; a 139 MB vasprun.xml 2.8-3.3 s, now 2.3-2.5 s), and what is left is checking those lines
+  against the pattern in Python (about 1.3 s for 550000 lines) and building the steps from them
+  (2.4 s). The first frame read in a process no longer waits for the compiled parser (D142: its
+  first eight tables of up to 20000 rows are read with `np.loadtxt`; a script that loads a file and
+  computes one frame: 0.36 s, now 0.001-0.003 s for that frame); (D) GUI start, done as far as it went (D135): `benchmarks/startup.py` in the
   container went from 2.33 s to 2.03 s until `MainWindow()` returns, 2.50 to 2.36 s until the 3D
   view is built and 2.88 to 2.64 s until the console is (medians of six runs). What is left is
   work that has to be done by one interpreter: importing matplotlib (0.3-0.45 s), pyvista and
