@@ -198,6 +198,46 @@ def test_grep_lines_across_chunks(md_dir):
     assert len(whole) == 4
 
 
+@pytest.mark.parametrize("crlf", [False, True])
+@pytest.mark.parametrize("name", ["OUTCAR", "vasprun.xml", "OSZICAR"])
+def test_grep_lines_compiled_literal_search_finds_the_same_lines(md_dir, vasp_dir, tmp_path, monkeypatch, name, crlf):
+    """Big pieces of a file are searched for the literals in a compiled loop: the same lines,
+    offsets and texts as the Python search, CRLF files, a last line without newline and a literal
+    at the very end included."""
+    pytest.importorskip("numba")
+    from ewald.io import base, vasp_output
+
+    src = (vasp_dir if name == "vasprun.xml" else md_dir) / name
+    last = b" </modeling>" if name == "vasprun.xml" else b" free  energy   TOTEN  =  -1.0 eV"
+    raw = src.read_bytes().rstrip(b"\n") + b"\n"
+    raw = raw * 3 + last   # no newline at the end
+    if crlf:
+        raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    path = tmp_path / name
+    path.write_bytes(raw)
+    keys, lits = ((vasp_output._VASPRUN_KEYS, vasp_output._VASPRUN_LITERALS) if name == "vasprun.xml" else
+                  (vasp_output._OUTCAR_KEYS, vasp_output._OUTCAR_LITERALS) if name == "OUTCAR" else
+                  (r"^ *[0-9]+ +(T|F)=|TOTEN", (b"T=", b"F=", b"TOTEN")))
+    monkeypatch.setattr(base, "LITERAL_KERNEL_BYTES", 1 << 60)
+    python = grep_lines(path, keys, lits)
+    monkeypatch.setattr(base, "LITERAL_KERNEL_BYTES", 0)
+    for chunk in (1 << 24, 97, 4096):
+        assert grep_lines(path, keys, lits, chunk_size=chunk) == python
+    middle = python[len(python) // 2][0]   # a line start, as a growing file's search resumes
+    assert grep_lines(path, keys, lits, start=middle) == [h for h in python if h[0] >= middle]
+    assert python[-1][1] == last
+
+
+def test_literal_lines_grows_its_output():
+    pytest.importorskip("numba")
+    from ewald.io._textparse import literal_lines
+
+    seg = b"x hit\n" * 5000 + b"none\nhit"
+    starts, ends = literal_lines(seg, (b"hit", b"zz"))
+    assert len(starts) == 5001 and starts[-1] == len(seg) - 3 and ends[-1] == len(seg)
+    assert [seg[a:b] for a, b in zip(starts[:2], ends[:2])] == [b"x hit", b"x hit"]
+
+
 def test_remote_results_read_in_place(server, md_dir, thermo_dir, tmp_path):
     data = tmp_path / "remote_fs" / "data"
     for src in (md_dir / "OUTCAR", md_dir / "OSZICAR", thermo_dir / "dump.lammpstrj", thermo_dir / "log.lammps"):

@@ -10,6 +10,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- The first frame a script reads no longer waits 0.35 s for numba (D142): the first eight small
+  atom tables of a process are read with `np.loadtxt` (the same numbers), then the compiled parser
+  takes over. The first open of a large OUTCAR or vasprun.xml finds the lines it needs in one
+  compiled pass (139 MB OUTCAR 6.3-6.8 s, now 4.7 s; 139 MB vasprun.xml 2.8-3.3 s, now 2.4 s).
 - The averaged bond-angle histogram (CreateBonds + BondAngleDistribution + TimeAveraging) of a
   cell at least three cutoffs wide goes through one compiled loop over all frames with a cell list
   per frame (D142), as small cells did since D138: a LAMMPS dump of 4000 atoms x 1000 frames took

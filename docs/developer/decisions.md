@@ -1892,9 +1892,12 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   averaged bond angles, importing numba only when a kernel compiles, the first OUTCAR search, Run all
   keys for Python steps), the owner said to go ahead ("perf 진행"). Each item is measured before and
   after and lands on its own; one that does not pay for its risk is left in docs/todo.md with the numbers.
-- **Considered:** candidate G (Ask AI round trips), left out again since measuring it costs tokens.
+- **Considered:** candidate G (Ask AI round trips), left out again since measuring it costs tokens;
+  keeping a Python step's per-frame results across Run all by its code, left out since a step that
+  reads a file, a clock or random numbers would silently show stale results.
 - **Landed:** public PR #226 (vasprun.xml keeps its search on disk), public PR #227 (numba imported
-  only when a kernel compiles), public PR #230 (averaged bond angles of large cells).
+  only when a kernel compiles), public PR #230 (averaged bond angles of large cells), public PR #232
+  (the first tables of a process without numba, a compiled line search for big OUTCAR and vasprun.xml opens).
 
 ### D144. Lag analyses bin uneven frames by time instead of interpolating them (2026-12-25)
 

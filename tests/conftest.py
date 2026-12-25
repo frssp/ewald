@@ -63,6 +63,11 @@ def _isolated_settings(tmp_path, monkeypatch):
     from ewald.result_store import shared
 
     shared.clear()   # results kept across pipelines (Run all) do not carry from one test to the next
+    from ewald.io import _textparse
+
+    # the first few tables of a process skip the compiled parser (np.loadtxt); in tests the parser
+    # always runs, whatever ran before (tests/test_lammps_readers.py tests the first tables)
+    monkeypatch.setattr(_textparse, "FIRST_TABLES", 0)
     from ewald import deeplink
 
     # a test's window must not register ewald:// links for the developer's account
