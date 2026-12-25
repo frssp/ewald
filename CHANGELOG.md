@@ -10,6 +10,14 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- Every step declares what it writes (`Modifier.outputs`, `ewald.outputs.Output`, also
+  `ewald.plugin_api.Output`): properties, attributes, tables with their columns, and units. The
+  API reference (`llms.txt`, Ask AI's `python_api`) lists them per step and `search_api` hits
+  describe each one, so Ask AI reads a result by its name. Plugin steps declare theirs the same
+  way (plain tuples work in older ewald too). (D143)
+- `ewald eval` reports, per task, the steps its reference solution uses and whether the model's
+  notebook used them (`expected_steps`), and counts `reinvented_lines` and `probing` (`hasattr`,
+  `.keys()` lookups) in the code report. (D143)
 - The first frame a script reads no longer waits 0.35 s for numba (D142): the first eight small
   atom tables of a process are read with `np.loadtxt` (the same numbers), then the compiled parser
   takes over. The first open of a large OUTCAR or vasprun.xml finds the lines it needs in one

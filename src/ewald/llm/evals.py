@@ -594,11 +594,136 @@ def reinvented_cells(nb) -> int:
                and any(kind not in ("own-plot", "probing") for kind, _ in found(c.source)))
 
 
+def reinvented_lines(nb) -> int:
+    """The code lines (as :func:`code_lines` counts them) of the cells :func:`reinvented_cells`
+    counts: how much hand-written code rewrites something ewald has."""
+    from .reinvent import found
+
+    return sum(1 for c in nb.cells if c.kind == "code"
+               and any(kind not in ("own-plot", "probing") for kind, _ in found(c.source))
+               for ln in c.source.splitlines() if ln.strip() and not ln.strip().startswith("#"))
+
+
+_LOOKED_IN = re.compile(r"\.(attributes|tables|particles)$")
+
+
+def probing_calls(nb) -> int:
+    """How often the code cells of ``nb`` look for an output's name instead of reading it:
+    ``hasattr(...)``, ``dir(...)``, ``.keys()`` of ``data.attributes``/``tables``/``particles``
+    and loops over their names (``[k for k in data.attributes if ...]``). Declared outputs
+    (D143) are meant to make these rare; ``print(data.summary())`` is the intended look."""
+    import ast
+
+    n = 0
+    for _c, tree in _cell_trees(nb):
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                f = node.func
+                if isinstance(f, ast.Name) and f.id in ("hasattr", "dir"):
+                    n += 1
+                elif isinstance(f, ast.Attribute) and f.attr == "keys" and _LOOKED_IN.search(ast.unparse(f.value)):
+                    n += 1
+            elif isinstance(node, (ast.For, ast.comprehension)) and _LOOKED_IN.search(ast.unparse(node.iter)):
+                n += 1
+    return n
+
+
 #: The code analysers every task reports (``TaskResult.code_report``), as ALCHEMI's skill eval
 #: reports its machine checks on every trial: how often a model falls back to habits ewald has a
 #: better way for. A task fails on them only where its checks say so.
 CODE_ANALYSERS = {"own_plots": own_plot_cells, "frame_loops": frame_compute_loops, "in_place": in_place_writes,
-                  "ewald_steps": ewald_steps, "reinvented": reinvented_cells}
+                  "ewald_steps": ewald_steps, "reinvented": reinvented_cells, "reinvented_lines": reinvented_lines,
+                  "probing": probing_calls}
+
+
+# ------------------------------------------------------------------ expected steps (D143)
+#: Notebook functions that count as an analysis a task may expect (``load``, ``show`` and the
+#: like are in every notebook and say nothing).
+ANALYSIS_FUNCTIONS = ("run_info", "check_run", "load_runs", "arrhenius", "sensitivity", "workflow_table")
+
+
+def _known_names() -> dict:
+    """``{name in code: name reported}``: the steps of :mod:`ewald.modifiers`, the verbs, the
+    analysis functions and the frame helpers (``data.neighbors`` is found as ``.neighbors``)."""
+    from .. import modifiers, verbs
+    from .reference import FAMILIES, HELPERS
+
+    editing = dict(FAMILIES)["Selection, coloring and editing"]   # selecting the Li is no analysis
+    names = {n: n for n in modifiers.__all__ if n not in modifiers.MOVED
+             and getattr(getattr(modifiers, n), "__module__", "").rpartition(".")[2] not in editing}
+    names.update({n: n for n in verbs.__all__ if n not in ("Table", "load_table")})
+    names.update({n: n for n in ANALYSIS_FUNCTIONS})
+    names.update({spelling.rpartition(".")[2]: spelling for spelling, _ in HELPERS})
+    return names
+
+
+def _source_names(source: str, known: dict) -> list[str]:
+    """The known names (:func:`_known_names`) a piece of code calls or reads, in order."""
+    import ast
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse("\n".join("" if ln.lstrip().startswith(("%", "!")) else ln for ln in source.splitlines()))
+    except SyntaxError:
+        return []
+    out = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            f = node.func
+            name = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+        elif isinstance(node, ast.Attribute):   # data.density, data.type_counts: properties
+            name = node.attr
+        else:
+            continue
+        if name in known and known[name] not in out:
+            if isinstance(node, ast.Attribute) and not known[name].startswith("data.") and \
+                    not isinstance(getattr(node, "ctx", None), ast.Load):
+                continue
+            out.append(known[name])
+    return out
+
+
+def expected_steps(task) -> tuple[str, ...]:
+    """The steps, verbs, analysis functions and frame helpers a task expects the model to use:
+    ``task.expected_steps`` when set, else those its reference solution calls (the sources of
+    its ``insert_cell``/``edit_cell`` calls and the step names of ``add_step``-style calls)."""
+    if task.expected_steps:
+        return tuple(task.expected_steps)
+    known = _known_names()
+    out: list[str] = []
+
+    def walk(x):
+        if isinstance(x, str):
+            found = [known[x]] if x in known else _source_names(x, known)
+            out.extend(n for n in found if n not in out)
+        elif isinstance(x, dict):
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, (list, tuple)):
+            for v in x:
+                walk(v)
+
+    for _tool, args in task.solution:
+        walk(args)
+    return tuple(out)
+
+
+def steps_used(nb, names) -> dict:
+    """``{name: used}`` for the expected ``names`` (:func:`expected_steps`) over the code cells of
+    ``nb``; a verb and the step it adds stand for each other (``msd`` for MeanSquaredDisplacement),
+    and ``"PolyhedralTemplateMatching|CommonNeighborAnalysis"`` is used when either is."""
+    from .reference import VERB_STEPS
+
+    known = _known_names()
+    seen = set()
+    for c in nb.cells:
+        if c.kind == "code":
+            seen.update(_source_names(c.source, known))
+    for verb, step in VERB_STEPS.items():
+        if verb in seen or step in seen:
+            seen.update((verb, step))
+    return {n: any(part in seen for part in n.split("|")) for n in names}
 
 
 def code_report(nb) -> dict:
@@ -762,6 +887,7 @@ class Task:
     setup: list = field(default_factory=list)
     plugins: list = field(default_factory=list)
     followups: list = field(default_factory=list)
+    expected_steps: tuple = ()    # steps/verbs/helpers the model should use ("A|B": either); () = the solution's
 
     def resolve_file(self, fetch: bool = True, workdir=None) -> Path:
         from .. import examples
@@ -809,6 +935,7 @@ class TaskResult:
     missing_steps: list = field(default_factory=list)   # goals the model reported with report_missing_step
     weak_searches: list = field(default_factory=list)   # search_api queries that no entry matched well
     hints: list = field(default_factory=list)           # kinds of reinvention hints its cells drew (llm/reinvent.py)
+    expected_steps: dict = field(default_factory=dict)  # {step, verb or helper the task expects: used}
     requests: int = 0
     tokens: dict = field(default_factory=dict)     # input, output, cache_read, cache_write
     cost: float | None = None
@@ -1089,6 +1216,8 @@ def run_task(task: Task, *, agent_options: dict | None = None, client=None, allo
         result.missing_steps = [e["goal"] for e in ts.missing_steps]
         result.weak_searches = list(ts.weak_searches)
         result.hints = sorted(ts.hints_given)
+        if ts.notebook is not None:
+            result.expected_steps = steps_used(ts.notebook, expected_steps(task))
 
         state = [c for c in task.checks if c.state]
         if task.reproducible and state and ts.notebook is not None:
@@ -1274,6 +1403,7 @@ def summarize(results: list[dict]) -> dict:
                         for k, v in sorted(cats.items())},
         "code_lines": sum(r.get("code_lines", 0) for r in ran),
         "code_report": {k: sum(max(0, r.get("code_report", {}).get(k, 0)) for r in ran) for k in CODE_ANALYSERS},
+        "expected_steps": _expected_summary(ran),
         "tool_calls": sum(r["tool_calls"] for r in ran),
         "tool_calls_per_task": round(sum(r["tool_calls"] for r in ran) / len(ran), 2) if ran else None,
         "tool_errors": sum(r["tool_errors"] for r in ran),
@@ -1283,6 +1413,15 @@ def summarize(results: list[dict]) -> dict:
         "cost": round(sum(costs), 4) if costs else None,
         "seconds": round(sum(r["seconds"] for r in results), 1),
     }
+
+
+def _expected_summary(ran: list[dict]) -> dict:
+    """Of the steps the tasks expected (:func:`expected_steps`), how many the notebooks used, and
+    the ones they did not (``"task: Step"``)."""
+    pairs = [(r["id"], name, used) for r in ran for name, used in (r.get("expected_steps") or {}).items()]
+    used = sum(u for _, _, u in pairs)
+    return {"expected": len(pairs), "used": used, "rate": round(used / len(pairs), 4) if pairs else None,
+            "missed": [f"{tid}: {name}" for tid, name, u in pairs if not u]}
 
 
 def save(report: dict, path) -> Path:
@@ -1314,6 +1453,9 @@ def format_result(r) -> str:
     if r["reproducible"] is False:
         why.append("reproduce: " + r["reproduce_detail"])
     notes = [f"{name} error: {' '.join(msg.split())[:160]}" for name, msg in r.get("tool_error_messages", [])]
+    missed = [n for n, used in (r.get("expected_steps") or {}).items() if not used]
+    if missed:
+        notes.append("expected but not used: " + ", ".join(missed))
     return line + "".join(f"\n      - {w}" for w in why) + "".join(f"\n      ~ {n}" for n in notes)
 
 
@@ -1337,6 +1479,11 @@ def format_summary(report: dict) -> str:
                  for k, v in s["by_category"].items()),
              f"code the model wrote: {s.get('code_lines', 0)} lines"
              + ("; " + ", ".join(f"{k} {v}" for k, v in s["code_report"].items()) if s.get("code_report") else "")]
+    exp = s.get("expected_steps") or {}
+    if exp.get("expected"):
+        lines.append(f"expected steps used: {exp['used']}/{exp['expected']}"
+                     + (f"; not used: {', '.join(exp['missed'][:12])}" + (" ..." if len(exp["missed"]) > 12 else "")
+                        if exp["missed"] else ""))
     return "\n".join(lines)
 
 
@@ -1347,6 +1494,11 @@ def _total_tokens(summary: dict) -> int:
 
 def _change(a, b) -> str:
     return f" ({100 * (b - a) / a:+.1f}%)" if a else ""
+
+
+def _expected_text(summary: dict) -> str:
+    exp = summary.get("expected_steps") or {}
+    return f"{exp['used']}/{exp['expected']}" if exp.get("expected") else "-"
 
 
 def compare(a: dict, b: dict) -> str:
@@ -1379,6 +1531,7 @@ def compare(a: dict, b: dict) -> str:
              f"code lines    {sa.get('code_lines', '-')!s:>8} -> {sb.get('code_lines', '-')!s:>8}",
              *(f"{k:<14}{sa.get('code_report', {}).get(k, '-')!s:>8} -> {sb.get('code_report', {}).get(k, '-')!s:>8}"
                for k in CODE_ANALYSERS),
+             f"expected used {_expected_text(sa):>8} -> {_expected_text(sb):>8}",
              f"tools/task    {sa['tool_calls_per_task']!s:>8} -> {sb['tool_calls_per_task']!s:>8}",
              f"tool errors   {sa['tool_errors']:>8} -> {sb['tool_errors']:>8}",
              "cost          " + (f"${sa['cost']:.2f}" if sa["cost"] is not None else "-").rjust(8) + " -> "
@@ -1398,7 +1551,7 @@ def compare(a: dict, b: dict) -> str:
 
 __all__ = ["ANSWER_HINT", "CODE_ANALYSERS", "EXAMPLE_PLUGINS", "PRICES", "REFERENCE_TOOLS", "Any", "CellNumber", "Cells", "Check", "Data", "File",
            "Matches", "Number", "Outcome", "SolutionClient", "Step", "Task", "TaskResult", "UsageMeter", "UsedTool",
-           "View", "along", "answer_values", "code_lines", "code_report", "frame_compute_loops", "in_place_writes",
-           "reinvented_cells",
+           "View", "along", "answer_values", "code_lines", "code_report", "expected_steps", "frame_compute_loops",
+           "in_place_writes", "probing_calls", "reinvented_cells", "reinvented_lines", "steps_used",
            "own_plot_cells", "compare", "cost", "error_cells", "format_result", "format_summary",
            "load", "reproduce", "run", "run_task", "same_color", "save", "select", "step_cells", "summarize"]

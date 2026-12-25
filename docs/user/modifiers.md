@@ -17,6 +17,13 @@ Selection (use `ExpressionSelection` or pick atoms in the 3D view), Scatter Plot
 matplotlib) and Color By Type (atoms are colored by type already). Importing one of these names
 raises an ImportError that says so.
 
+Every step declares what it writes, with units: `MeanSquaredDisplacement.outputs` lists the
+`msd` table and its columns, the attribute `MeanSquaredDisplacement.diffusion_coefficient`
+(Å²/ps) and the rest, and `ewald.outputs.describe_lines(MeanSquaredDisplacement)` prints them.
+`<...>` in a name is a part the data decides (`MeanSquaredDisplacement.diffusion_coefficient.<type>`),
+and units are those of Å, eV and ps data. The API reference (`python -m ewald api`) shows the
+same lists.
+
 ```python
 from ewald.modifiers import CommonNeighborAnalysis, ExpressionSelection, DeleteSelected
 

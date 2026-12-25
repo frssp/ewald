@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier, _token
 
 TEMPLATE = '''import numpy as np
@@ -22,6 +23,10 @@ class PythonScript(Modifier):
     reused with different settings. In a script, ``pipe.add(function)`` (a
     :class:`~ewald.pipeline.PythonModifier`) is the simpler form of the same step.
     """
+
+    outputs = (
+        Output("property", "<name>", "whatever the script's modify() assigns"),
+    )
 
     cacheable = False  # arbitrary code: may read files, globals or the clock
 

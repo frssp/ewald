@@ -22,6 +22,11 @@ from ewald.plugin_api import Modifier, find_pairs, modifier
 class LocalComposition(Modifier):
     """Fraction of neighbors within ``cutoff`` that are ``element``."""
 
+    # what the step writes, for search_api and the reference (ewald.outputs; plain tuples, so the
+    # plugin also loads in an ewald from before declared outputs)
+    outputs = (("property", "Local <element> Fraction", "fraction of the neighbors that are <element>"),
+               ("attribute", "{step}.mean", "mean of that fraction over the particles"))
+
     def __init__(self, cutoff: float = 3.0, element: str = "Cu"):
         # every constructor argument is stored under its own name: parameters(), the GUI form,
         # repr() (which keys caches) and the generated scripts all read them back from here

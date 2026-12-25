@@ -5,6 +5,7 @@ import numpy as np
 
 from ..bonds import Bonds, covalent_pairs, find_bonds, minimum_images, normalize_pairs
 from ..mesh import SurfaceMesh
+from ..outputs import Output
 from ..pipeline import Modifier
 
 _MODES = ("uniform", "pairwise", "covalent")
@@ -26,6 +27,11 @@ class CreateBonds(Modifier):
     stored in ``data.bonds`` ('Topology', 'Periodic Image'); attribute 'CreateBonds.num_bonds'.
     Works in cells smaller than twice the cutoff (primitive cells).
     """
+
+    outputs = (
+        Output("bonds", "bonds", "data.bonds: 'Topology' (i, j), 'Periodic Image'"),
+        Output("attribute", "{step}.num_bonds", "bonds after this step"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
@@ -100,6 +106,11 @@ class EditBonds(Modifier):
     The GUI's bond tool appends to these lists. Attribute 'EditBonds.num_bonds'.
     """
 
+    outputs = (
+        Output("bonds", "bonds", "data.bonds with the bonds added or removed"),
+        Output("attribute", "{step}.num_bonds", "bonds after this step"),
+    )
+
     def __init__(self, add=(), remove=()):
         self.add = [tuple(p) for p in add]
         self.remove = [tuple(p) for p in remove]
@@ -152,6 +163,11 @@ class CoordinationPolyhedra(Modifier):
     Writes ``data.surfaces['coordination-polyhedra']`` with face properties 'Color' and 'Region'
     (index of the center particle) and the attribute 'CoordinationPolyhedra.count'.
     """
+
+    outputs = (
+        Output("surface", "coordination-polyhedra", "data.surfaces: faces with 'Color' and 'Region' (center index)"),
+        Output("attribute", "{step}.count", "polyhedron faces"),
+    )
 
     def __init__(self, center_types=None, transparency: float = 0.25, edges: bool = True):
         self.center_types = center_types

@@ -15,6 +15,7 @@ from ..kernels import (_per_type, autocorrelation_fft, average_tables, collect_t
                        finite_difference_velocities, fit_lags, green_kubo, msd_curves, msd_curves_binned,
                        path_statistics, unwrap, unwrap_images, unwrap_unless, vibrational_dos)
 from ..kernels import LONG_STEP, resample_even, warn_long_steps
+from ..outputs import Output
 from ..pipeline import Modifier
 
 
@@ -333,6 +334,18 @@ class MeanSquaredDisplacement(_TrajectoryModifier):
     ``ExpressionSelection("ParticleType == 'Li'", top=5, by="MSD")`` (0 for untraced particles).
     """
 
+    outputs = (
+        Output("table", "msd", "MSD against lag time",
+               columns=(("Time", "ps"), ("MSD", "Å^2"), "MSD <type>", "MSD fit", "MSD <axis>", "MSD <type> <axis>")),
+        Output("attribute", "{step}.diffusion_coefficient", "D of the linear (Einstein) fit", unit="Å^2/ps"),
+        Output("attribute", "{step}.diffusion_coefficient.<type>", "D per particle type", unit="Å^2/ps"),
+        Output("attribute", "{step}.diffusion_coefficient.<axis>", "1D D along x, y, z (also .<type>.<axis>)",
+               unit="Å^2/ps", when="by_axis=True"),
+        Output("attribute", "{step}.fit_start", "first lag of the fit", unit="ps"),
+        Output("attribute", "{step}.fit_end", "last lag of the fit", unit="ps"),
+        Output("property", "MSD", "each particle's own MSD over the fit lags", unit="Å^2"),
+    )
+
     reads_only = True
 
     def __init__(self, start: int = 0, stop: int | None = None, step: int = 1, time_per_frame: float = 0.0,
@@ -436,6 +449,14 @@ class VelocityAutocorrelation(_TrajectoryModifier):
     stored frame, for frames unevenly spaced in time) resamples the velocities linearly onto even
     times of their mean spacing.
     """
+
+    outputs = (
+        Output("table", "vacf", columns=(("Time", "ps"), "VACF", "VACF (normalized)", "VACF <type>", ("D(t)", "Å^2/ps"))),
+        Output("table", "vdos", "vibrational DOS, unit area",
+               columns=(("Frequency", "THz"), ("Wavenumber", "cm^-1"), "VDOS", "VDOS <type>")),
+        Output("attribute", "{step}.diffusion_coefficient", "Green-Kubo D", unit="Å^2/ps"),
+        Output("attribute", "{step}.vdos_peak", "frequency of the highest VDOS peak", unit="THz"),
+    )
 
     reads_only = True
 
@@ -624,6 +645,21 @@ class TimeAveraging(_TrajectoryModifier):
     per pair (``.first_shell.A-B``: B atoms around an A atom) for partial columns; ``first_shell``
     integrates the averaged g(r) up to the minimum with the current frame's density.
     """
+
+    outputs = (
+        Output("table", "<name>[average]", "a table averaged over frames", when="operate_on='table:<name>'"),
+        Output("attribute", "<name> (Average)", when="operate_on='attribute:<name>'"),
+        Output("property", "<name> (Average)", when="operate_on='property:<name>'"),
+        Output("attribute", "{step}.first_peak", "of the averaged g(r) (also .first_peak_height, .first_minimum)",
+               unit="Å", when="operate_on='table:coordination-rdf'"),
+        Output("attribute", "{step}.first_peak_height", when="operate_on='table:coordination-rdf'"),
+        Output("attribute", "{step}.first_minimum", unit="Å", when="operate_on='table:coordination-rdf'"),
+        Output("attribute", "{step}.first_shell", "neighbors in the first shell", when="operate_on='table:coordination-rdf'"),
+        Output("attribute", "{step}.first_peak.<A>-<B>", "per pair of a partial g(r) (also the other three)"),
+        Output("attribute", "{step}.first_peak_height.<A>-<B>"),
+        Output("attribute", "{step}.first_minimum.<A>-<B>"),
+        Output("attribute", "{step}.first_shell.<A>-<B>"),
+    )
 
     def __init__(self, operate_on="table:coordination-rdf", start: int = 0, stop: int | None = None,
                  step: int = 1):
@@ -845,6 +881,10 @@ class TimeSeries(_TrajectoryModifier):
     a thermo column such as ``'Temp'``) instead of a Python loop over frames.
     """
 
+    outputs = (
+        Output("table", "time-series", "one row per frame", columns=("Frame", "Timestep", "<attribute>")),
+    )
+
     reads_only = True
 
     def __init__(self, operate_on=None, start: int = 0, stop: int | None = None, step: int = 1):
@@ -881,6 +921,14 @@ class GenerateTrajectoryLines(_TrajectoryModifier):
     position at ``start``); untraced particles get 0. ``unwrapped`` (OVITO: ``unwrap_trajectories``) keeps paths
     continuous across periodic boundaries; wrapped paths are drawn broken where a particle crosses the cell.
     """
+
+    outputs = (
+        Output("table", "trajectory-lines", "one row per particle and frame",
+               columns=(("Position", "Å"), "Particle Identifier", "Time", "Frame")),
+        Output("property", "Path Length", "summed step lengths", unit="Å"),
+        Output("property", "Net Displacement", "from the position at start", unit="Å"),
+        Output("property", "Max Displacement", "from the position at start", unit="Å"),
+    )
 
     ALIASES = {"unwrap_trajectories": "unwrapped"}
 
@@ -932,6 +980,12 @@ class OverlayFrames(_TrajectoryModifier):
     the real particles), no selection and zero vector properties, so put this modifier last.
     The display bonds are searched on the real particles only, so copies are drawn without bonds.
     """
+
+    outputs = (
+        Output("property", "Transparency", "see-through copies of the other frames"),
+        Output("property", "Overlay Frame", "the frame each particle copy comes from"),
+        Output("attribute", "{step}.count", "copies added"),
+    )
 
     def __init__(self, transparency: float = 0.7, min_displacement: float = 0.1, start: int = 0,
                  stop: int | None = None, step: int = 1):
@@ -1013,6 +1067,10 @@ class FreezeProperty(Modifier):
     ``freeze_at`` get zero. ``destination_property`` defaults to ``source_property``.
     """
 
+    outputs = (
+        Output("property", "<destination_property>", "the source property as it was at freeze_at"),
+    )
+
     def __init__(self, source_property: str = "Selection", destination_property: str | None = None,
                  freeze_at: int = 0):
         self.source_property = source_property
@@ -1058,6 +1116,11 @@ class UnwrapTrajectories(Modifier):
     images are adjusted so bonds stay the same. Checkpoints along the trajectory keep a jump to
     a distant frame from replaying it from the start.
     """
+
+    outputs = (
+        Output("property", "Position", "continuous across periodic boundaries"),
+        Output("property", "Periodic Image", "set to zero"),
+    )
 
     max_checkpoints = 16
 

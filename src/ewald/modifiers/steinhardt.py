@@ -10,6 +10,7 @@ from math import factorial, pi, sqrt
 import numpy as np
 
 from ..neighbors import find_pairs
+from ..outputs import Output
 from ..pipeline import Modifier
 from ._knn import nearest_neighbors
 
@@ -24,6 +25,12 @@ class SteinhardtOrderParameters(Modifier):
     ('Steinhardt W6', ...) and the means ``SteinhardtOrderParameters.Q6``. Perfect lattices:
     fcc q4 = 0.191, q6 = 0.575; hcp 0.097, 0.485; bcc (8 neighbors) 0.509, 0.629.
     """
+
+    outputs = (
+        Output("property", "Steinhardt Q<l>", "q_l per particle for each degree"),
+        Output("property", "Steinhardt W<l>", "w_l per particle", when="wl=True"),
+        Output("attribute", "{step}.Q<l>", "mean q_l"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
