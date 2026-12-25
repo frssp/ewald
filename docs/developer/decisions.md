@@ -1955,4 +1955,4 @@ with a line saying what replaced it and when.
 - **Considered:** declarations in one central table (the step and what it writes would drift
   apart); dropping the "Writes ..." sentences from `llms.txt` to keep its size (they also
   carry ids and conventions, such as CNA's 0-4, that the short list does not).
-- **Landed:** public PR #NNN.
+- **Landed:** public PR #228.
