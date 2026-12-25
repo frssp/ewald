@@ -294,6 +294,8 @@ def reference(wf: Workflow) -> str:
 STATUSES = ("succeeded", "failed", "running", "any")
 #: rows one :func:`find` reads at most, so a search never walks a whole database
 FIND_ROWS = 4000
+#: day names in English whatever the locale (``%A`` follows it)
+WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 _ELEMENT = re.compile(r"([A-Z][a-z]?)(\d*\.?\d*)")
 
 
@@ -372,7 +374,7 @@ def find(source: str, *, formula: str | None = None, elements_: list | None = No
     if plugin is None:
         raise ValueError(f"name a source: one of {sorted(sources())}")
     matches, rows, cursor = [], 0, None
-    answer = {"today": now.strftime("%Y-%m-%d (%A)"), "workflows": matches, "more": False}
+    answer = {"today": f"{now:%Y-%m-%d} ({WEEKDAYS[now.weekday()]})", "workflows": matches, "more": False}
     while True:
         page = plugin.list(query=search or None, cursor=cursor)
         for wf in page.workflows:

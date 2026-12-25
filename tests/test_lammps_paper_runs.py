@@ -481,7 +481,8 @@ def test_ionic_conductivity_in_lj_units_is_not_given_in_s_per_cm(tmp_path):
     for name, body, ok in (("dump.metal", text, True), ("dump.lj", lj, False)):
         _write(tmp_path / name, body)
         pipe = import_file(tmp_path / name)
-        pipe.add(IonicConductivity(charges={"1": 1.0}, time_per_frame=0.1, temperature=1.0))
+        # equal charges without their drift add up to no charge displacement but round-off
+        pipe.add(IonicConductivity(charges={"1": 1.0}, time_per_frame=0.1, temperature=1.0, subtract_drift=False))
         if ok:
             d = pipe.compute()
         else:

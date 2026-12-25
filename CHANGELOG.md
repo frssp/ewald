@@ -611,6 +611,10 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- On Python 3.14 an all-frames Python step (or a step above one) whose code has a constant slice
+  such as `x[:, 2]` kept its old result after a variable it reads had changed. Python steps whose
+  code cannot be read at all now run again rather than count as unchanged.
+- `ewald.workflow.find` names today's weekday in English whatever the locale.
 - `render(bonds=True)` draws the automatic covalent bonds, as `view(bonds=True)` does (it was a
   1 Å cutoff).
 - `load(path, index=0)` says to use `frames=` instead of ASE's "multiple values for keyword
