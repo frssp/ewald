@@ -6,6 +6,7 @@ import os
 import numpy as np
 
 from .. import diffraction as _d
+from ..outputs import Output
 from ..pipeline import Modifier
 
 
@@ -62,6 +63,14 @@ class PowderDiffraction(_ExperimentalMixin, Modifier):
     calculated maximum, and ``PowderDiffraction.Rwp`` compares the two.
     """
 
+    outputs = (
+        Output("table", "diffraction", "broadened pattern, max 100", columns=(("2theta", "degrees"), "Intensity", "Experimental")),
+        Output("table", "diffraction-peaks", "one row per reflection",
+               columns=(("2theta", "degrees"), "Intensity", ("d", "Å"), "h", "k", "l", "Multiplicity")),
+        Output("attribute", "{step}.num_peaks", "number of reflections"),
+        Output("attribute", "{step}.Rwp", "weighted profile R against the experiment", when="experimental=..."),
+    )
+
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     choice_parameters = {"radiation": ("xray", "neutron")}
@@ -117,6 +126,11 @@ class StructureFactor(_ExperimentalMixin, Modifier):
     but not rescaled, and ``StructureFactor.Rwp``. With ``method="auto"`` the attribute
     ``StructureFactor.choices`` says which method ran (:mod:`ewald.choices`).
     """
+
+    outputs = (
+        Output("table", "structure-factor", columns=(("q", "1/Å"), "S(q)", "Experimental")),
+        Output("attribute", "{step}.Rwp", "weighted profile R against the experiment", when="experimental=..."),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

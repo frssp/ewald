@@ -86,8 +86,8 @@ def register(self) -> None:
         return {"script": self.to_script()}
 
     @T("python_api",
-       "The whole reference of the ewald Python API, about 75 KB (data model, expression syntax, differences "
-       "from OVITO, every modifier signature, the notebook's cell kinds, show/view/paint, and the modifier "
+       "The whole reference of the ewald Python API, about 90 KB (data model, expression syntax, differences "
+       "from OVITO, every modifier signature and its outputs, the notebook's cell kinds, show/view/paint, and the modifier "
        "plugins installed here). Read it once for the general rules; to find the step, function or frame "
        "helper for one job, search_api returns just that entry.", _obj({}))
     def python_api():

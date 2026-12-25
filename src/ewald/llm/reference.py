@@ -520,6 +520,15 @@ def _details(cls) -> str:
     return _plain(" ".join(keep))
 
 
+def _outputs(cls) -> str:
+    """`` Outputs: ...`` of a step that declares them (:func:`ewald.outputs.summary`: names and
+    units; ``search_api`` gives each one's description), else ''."""
+    from ..outputs import summary
+
+    text = summary(cls)
+    return f" {text}" if text else ""
+
+
 def recipes_reference() -> str:
     """The workflow recipes as notebook cells."""
     lines = ["## Recipes (notebook cells)", ""]
@@ -567,11 +576,14 @@ def modifier_reference() -> str:
         title = family.get(cls.__module__.rsplit(".", 1)[-1], "Other")
         entry = f"- `{name}{_signature(cls)}`"
         doc, details = _doc(cls), _details(cls)
-        entry += (f": {doc}" if doc else "") + (f" {details}" if details else "")
+        entry += (f": {doc}" if doc else "") + (f" {details}" if details else "") + _outputs(cls)
         groups.setdefault(title, []).append(entry)
     lines = ["## Modifiers", "",
              "`from ewald.modifiers import *` (new notebooks do it); OVITO names (`XxxModifier`) resolve too. "
-             "Add one with `pipe.add(Name(...))` in its own cell.", ""]
+             "Add one with `pipe.add(Name(...))` in its own cell. `Outputs:` lists what a step writes, under "
+             "those exact names (`.x` after the first attribute is `<Step>.x`; `<...>` is a name from the data, "
+             "such as a particle type; units are for Å/eV/ps data, frames without `time_per_frame`); "
+             "`search_api` describes each one.", ""]
     for title, entries in groups.items():
         if entries:
             lines += [f"### {title}", ""] + entries + [""]
@@ -594,7 +606,8 @@ def plugin_reference() -> str:
     lines = ["## Modifier plugins installed here", ""] if found else []
     for name, plugin in found.items():
         doc = _doc(plugin.cls)
-        lines.append(f"- `{name}{_signature(plugin.cls)}`" + (f": {doc}" if doc else "") + f" [{plugin.origin}]")
+        lines.append(f"- `{name}{_signature(plugin.cls)}`" + (f": {doc}" if doc else "") + _outputs(plugin.cls)
+                     + f" [{plugin.origin}]")
     by_module: dict[str, list] = {}
     for plugin in plugins.functions().values():
         by_module.setdefault(plugin.module, []).append(plugin)
@@ -1037,6 +1050,13 @@ def installable_chunks() -> list[tuple[str, str]]:
     return out
 
 
+#: The ``Outputs:`` part of an entry (:func:`_outputs`), which the search leaves out: a long list of
+#: names would make every step with many outputs a weaker match for its own words (BM25 weighs
+#: by length). The docstring names the outputs a question is about, and the entry a search
+#: returns carries the whole declaration.
+_OUTPUTS_PART = re.compile(r" Outputs: .*?\.(?= \[[^\]]*\]$|$)", re.M)
+
+
 def search_reference(query: str, limit: int = 6, with_plugins: bool = False) -> list[dict]:
     """The pieces of the reference that best match ``query`` (BM25 over words; an entry whose name
     or SYNONYMS contain a query word ranks first; GLOSSARY terms of the query, such as Korean ones,
@@ -1046,7 +1066,7 @@ def search_reference(query: str, limit: int = 6, with_plugins: bool = False) -> 
     import math
 
     chunks = reference_chunks(with_plugins) + (installable_chunks() if with_plugins else [])
-    docs = [_terms(text) for _, text in chunks]
+    docs = [_terms(_OUTPUTS_PART.sub("", text)) for _, text in chunks]
     names = [_terms(_entry(text).rpartition(".")[2] if section == HELPERS_SECTION else m.group(1))
              if (m := re.match(r"- `(\w+)", text)) else [] for section, text in chunks]
     want = list(dict.fromkeys(_terms(_expand(query))))
@@ -1095,8 +1115,12 @@ def _full_entry(text: str) -> str:
     """A modifier or function entry with its whole docstring (the reference keeps only the first
     paragraph and the sentences naming outputs; options such as ``site_radius`` are explained
     further down), other pieces unchanged."""
+    from ..outputs import describe_lines
+
     m = re.match(r"- `(\w+)\(", text)
     obj = _documented(m.group(1)) if m else None
     if obj is None or not obj.__doc__:
         return text
-    return f"- `{m.group(1)}{_signature(obj)}`:\n" + _plain(inspect.cleandoc(obj.__doc__))
+    outputs = describe_lines(obj) if isinstance(obj, type) else ""
+    return f"- `{m.group(1)}{_signature(obj)}`:\n" + _plain(inspect.cleandoc(obj.__doc__)) + \
+        (f"\n\n{outputs}" if outputs else "")

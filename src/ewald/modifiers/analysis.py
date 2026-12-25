@@ -5,6 +5,7 @@ import numpy as np
 
 from ..kernels import rdf_from_pairs
 from ..neighbors import find_pairs
+from ..outputs import Output
 from ..pipeline import Modifier
 
 
@@ -23,6 +24,21 @@ class CoordinationAnalysis(Modifier):
     ``.A-B``, and ``first_shell.A-B`` is the mean number of B atoms around an A atom (both orders
     are given). ``CoordinationAnalysis.choices`` says how peak and minimum were found.
     """
+
+    outputs = (
+        Output("property", "Coordination", "neighbors within cutoff"),
+        Output("table", "coordination-rdf", "radial distribution function",
+               columns=(("r", "Å"), "g(r)", "g(r) <A>-<B>")),
+        Output("attribute", "{step}.first_peak", "r of the first g(r) maximum", unit="Å"),
+        Output("attribute", "{step}.first_peak_height", "g(r) at the first peak"),
+        Output("attribute", "{step}.first_minimum", "r of the first minimum after it", unit="Å"),
+        Output("attribute", "{step}.first_shell", "neighbors in the first shell (integral of g(r) to the minimum)"),
+        Output("attribute", "{step}.first_peak.<A>-<B>", "first peak, minimum and shell per pair "
+               "(also .first_peak_height, .first_minimum, .first_shell)", when="partial=True"),
+        Output("attribute", "{step}.first_peak_height.<A>-<B>", when="partial=True"),
+        Output("attribute", "{step}.first_minimum.<A>-<B>", when="partial=True"),
+        Output("attribute", "{step}.first_shell.<A>-<B>", "<B> neighbors per <A> in the first shell", when="partial=True"),
+    )
 
     ALIASES = {"number_of_bins": "bins"}   # OVITO's name
     #: it only adds results, so trajectory steps below read the file in large pieces
@@ -110,6 +126,12 @@ class CalculateDisplacements(Modifier):
     Writes 'Displacement' (vector) and 'Displacement Magnitude', and the attribute
     'CalculateDisplacements.msd' (mean squared displacement).
     """
+
+    outputs = (
+        Output("property", "Displacement", "vector from the reference position (minimum image)", unit="Å"),
+        Output("property", "Displacement Magnitude", unit="Å"),
+        Output("attribute", "{step}.msd", "mean squared displacement from the reference", unit="Å^2"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

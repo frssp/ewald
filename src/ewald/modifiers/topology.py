@@ -10,6 +10,7 @@ from collections import deque
 import numpy as np
 
 from ..numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernels
+from ..outputs import Output
 from ..pipeline import Modifier
 
 _PARTITIONS = ("off", "particle_type", "particle_selection", "bond_type", "bond_selection")
@@ -181,6 +182,16 @@ class BondAngleDistribution(Modifier):
     class as ``.mean.<class>`` and ``.std.<class>`` when partitioned.
     """
 
+    outputs = (
+        Output("table", "bond-angle-distr", columns=(("Angle", "degrees"), "Count", "Count <class>")),
+        Output("attribute", "{step}.mean", "mean angle (from the angles, not the bins)", unit="degrees"),
+        Output("attribute", "{step}.std", unit="degrees"),
+        Output("attribute", "{step}.count", "number of angles"),
+        Output("attribute", "{step}.mean.<class>", unit="degrees", when="partition"),
+        Output("attribute", "{step}.std.<class>", unit="degrees", when="partition"),
+        Output("attribute", "{step}.count.<class>", when="partition"),
+    )
+
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     def __init__(self, bins: int = 180, cosine_mode: bool = False, partition: str = "off"):
@@ -242,6 +253,10 @@ class BondLengthDistribution(Modifier):
     'Count <class>' columns.
     """
 
+    outputs = (
+        Output("table", "bond-length-distr", columns=(("Bond Length", "Å"), "Count", "Count <class>")),
+    )
+
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
     def __init__(self, bins: int = 100, length_cutoff: float = 4.0, partition: str = "off"):
@@ -287,6 +302,14 @@ class FindRings(Modifier):
     finds the same rings, except that it keeps fewer of the near-maximum-size rings that
     differ from another ring of the same size by a smaller ring.
     """
+
+    outputs = (
+        Output("table", "ring-size-histogram", columns=("Ring Size", "Count")),
+        Output("table", "<N>-rings", "one ring per row", columns=("Particle Indices",)),
+        Output("property", "Ring Count", "rings each atom is in"),
+        Output("attribute", "{step}.count.<N>", "rings of N bonds"),
+        Output("attribute", "{step}.periodic_rings", "rings left out because they wrap around the cell"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

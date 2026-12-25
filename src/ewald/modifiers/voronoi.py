@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..data import Cell
+from ..outputs import Output
 from ..pipeline import Modifier
 from ._knn import PeriodicKDTree
 from .structure import _native
@@ -28,6 +29,19 @@ class VoronoiAnalysis(Modifier):
     'VoronoiAnalysis.max_face_order' and 'VoronoiAnalysis.volume_sum' (equals the cell volume
     for a periodic system).
     """
+
+    outputs = (
+        Output("property", "Atomic Volume", unit="Å^3"),
+        Output("property", "Coordination", "Voronoi faces"),
+        Output("property", "Max Face Order", "most edges of a face"),
+        Output("property", "Cavity Radius", unit="Å"),
+        Output("property", "Voronoi Index", "column n-1 counts faces with n edges", when="compute_indices=True"),
+        Output("table", "voronoi-coordination", columns=("Coordination", "Count", "Count <type>")),
+        Output("table", "voronoi-faces", "every face as (i, j, area, order)", when="compute_bonds=True"),
+        Output("bonds", "bonds", "one bond per face", when="compute_bonds=True"),
+        Output("attribute", "{step}.max_face_order"),
+        Output("attribute", "{step}.volume_sum", unit="Å^3"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

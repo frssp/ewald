@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 
 _SYSTEMS = ((2, "triclinic"), (15, "monoclinic"), (74, "orthorhombic"), (142, "tetragonal"),
@@ -60,6 +61,21 @@ class SymmetryAnalysis(Modifier):
     of its orbit). ``select_unique`` selects one atom per orbit, the asymmetric unit. Without
     symmetry at this tolerance the space group is 'P1'.
     """
+
+    outputs = (
+        Output("property", "Wyckoff Position", "letter"),
+        Output("property", "Site Symmetry"),
+        Output("property", "Equivalent Atom", "index of the first equivalent atom"),
+        Output("property", "Selection", "one atom per symmetry-unique site", when="select_unique=True"),
+        Output("attribute", "{step}.space_group", "Hermann-Mauguin symbol"),
+        Output("attribute", "{step}.space_group_number"),
+        Output("attribute", "{step}.hall_symbol"),
+        Output("attribute", "{step}.point_group"),
+        Output("attribute", "{step}.crystal_system"),
+        Output("attribute", "{step}.num_operations"),
+        Output("attribute", "{step}.num_unique_sites"),
+        Output("attribute", "{step}.wyckoff_sites", "the sites in words"),
+    )
 
     def __init__(self, symprec: float = 0.01, angle_tolerance: float = -1.0, select_unique: bool = False):
         self.symprec = symprec

@@ -1,6 +1,7 @@
 """Per-particle vectors drawn as arrows (OVITO's VectorVis visual element, as a modifier)."""
 from __future__ import annotations
 
+from ..outputs import Output
 from ..pipeline import Modifier
 
 
@@ -18,6 +19,13 @@ class VectorVis(Modifier):
     than ``min_length`` (A) are skipped. Writes ``data.vectors[property]``; all renderers
     (viewport, ray tracer, SVG/PDF) draw it. Add several VectorVis for several properties.
     """
+
+    outputs = (
+        Output("vectors", "<property>", "data.vectors: the arrows to draw"),
+        Output("attribute", "ColorCoding.range", "arrow color range", when="color_mapping_property=..."),
+        Output("attribute", "ColorCoding.property", when="color_mapping_property=..."),
+        Output("attribute", "ColorCoding.cmap", when="color_mapping_property=..."),
+    )
 
     def __init__(self, property: str = "", scaling: float = 1.0, width: float = 0.3, alignment: str = "base",
                  reverse: bool = False, color=(1.0, 1.0, 0.0), shading: str = "normal", transparency: float = 0.0,

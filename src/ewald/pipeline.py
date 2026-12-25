@@ -205,6 +205,11 @@ class Modifier:
     #: -> ``range``) also defines ``_legacy_arguments(kwargs)``, which rewrites them in place.
     ALIASES: dict = {}
 
+    #: What the step writes, as :class:`ewald.outputs.Output` entries (D142): the properties,
+    #: attributes and tables a model or a person reads afterwards, with units. Read only by the
+    #: API reference and the tests, never while the pipeline runs.
+    outputs: tuple = ()
+
     #: Instance attributes where a modifier keeps results across frames (trajectory lines, unwrap
     #: checkpoints, a frozen property); :meth:`forget` drops them.
     CACHE_ATTRS: tuple = ("_result", "_unwrap", "_cache")

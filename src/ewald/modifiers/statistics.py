@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..data import Cell, VoxelGrid
+from ..outputs import Output
 from ..pipeline import Modifier
 
 _LETTERS = {"Color": "RGB", "Topology": "AB"}   # component names; "XYZW" otherwise
@@ -67,6 +68,13 @@ class Histogram(Modifier):
     ``Histogram.num_selected``. Writes ``tables['histogram[<property>]']`` with the bin centers and
     'Count' / 'Relative Frequency' / 'Probability Density'.
     """
+
+    outputs = (
+        Output("table", "histogram[<property>]", "bin centers and counts",
+               columns=("<property>", "Count / Relative Frequency / Probability Density")),
+        Output("attribute", "{step}.num_selected", "elements in the selected range", when="select_elements=True"),
+        Output("property", "Selection", "elements in the selected range", when="select_elements=True"),
+    )
 
     ALIASES = {"bin_count": "bins"}
 
@@ -160,6 +168,12 @@ class SpatialBinning(Modifier):
     column per component; its ``attributes["axis"]`` names the vector); 2D/3D write ``grids['binning']`` (shape ``(n1, n2, 1)`` or
     ``(n1, n2, n3)``, cell-centered bins).
     """
+
+    outputs = (
+        Output("table", "binning", "1D: bin centers along the cell vector and one column per component",
+               columns=("<axis>", "<property>")),
+        Output("grid", "binning", "2D/3D: data.grids['binning']"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 
@@ -279,6 +293,10 @@ class ReduceProperty(Modifier):
     Writes ``ReduceProperty.<operate_on>.<Op>.<property>`` (e.g.
     ``ReduceProperty.particles.Mean.Position.X`` for each component of a vector property).
     """
+
+    outputs = (
+        Output("attribute", "{step}.<operate_on>.<operation>.<property>", "e.g. ReduceProperty.particles.Mean.Position.Z"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

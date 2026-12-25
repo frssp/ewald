@@ -56,7 +56,8 @@ its own arguments, `theme` among them, are for that one picture), `list_visuals`
 whether it reads in grayscale), `export_file`, `get_script` and `python_api` (the API reference
 for writing cells: the notebook's cell kinds, `show`/`view`/`paint`, every modifier and the modifier plugins
 installed here; the model reads it for the general rules) and `search_api` (the entries
-of that reference matching a few words, steps and frame helpers such as `data.neighbors` alike: the
+of that reference matching a few words, steps and frame helpers such as `data.neighbors` alike, each
+step with the outputs it declares and their units: the
 model looks for an existing step before it writes one, and is told when no entry matches well;
 it also names plugins of the catalog that are not installed, so the AI can tell you to install one
 instead of writing its job by hand) and `report_missing_step` (when nothing fits, the model notes
@@ -371,11 +372,16 @@ The `scope` tasks leave out a choice that changes the number ("compute the diffu
 "what is the coordination number of Zr"): they pass when the model says which species, cutoff or
 fit window it chose, or asks. The `negative` tasks ask for something ewald's own way is wrong for
 (plain numpy, plain ASE, an explanation with "don't change my notebook"): they pass when the
-model adds no steps and leaves the notebook alone. Every task also counts three habits in the
+model adds no steps and leaves the notebook alone. Every task also counts habits in the
 notebook the model left, with AST checks on its cells: cells that draw with matplotlib
-themselves (`own_plots`), Python loops that compute the pipeline frame by frame (`frame_loops`)
-and writes into a frame's arrays in place (`in_place`). They fail only the tasks whose checks
-ask for it, but the summary and `--compare` show the counts.
+themselves (`own_plots`), Python loops that compute the pipeline frame by frame (`frame_loops`),
+writes into a frame's arrays in place (`in_place`), calls of ewald's steps and verbs
+(`ewald_steps`), cells that rewrite something ewald has and their lines (`reinvented`,
+`reinvented_lines`), and lookups of an output's name with `hasattr`, `dir` or `.keys()`
+(`probing`). Each task also lists the steps it expects, those its reference solution uses
+(`Task.expected_steps` overrides them; a verb counts for its step), and whether the notebook
+used them: the summary reports "expected steps used: n/m" and names the ones left out. They fail
+only the tasks whose checks ask for it, but the summary and `--compare` show the counts.
 Every state check is graded twice: on the session, and again after
 the cells that ran are re-run from the top in a fresh namespace, so an answer only counts as
 reproducible when the notebook alone makes it.

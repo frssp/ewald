@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 
 # Properties not copied back from OVITO (ewald owns them or they are OVITO-internal).
@@ -100,6 +101,10 @@ class OvitoModifier(Modifier):
     when ``reference_frame`` is given.  Particle count must stay unchanged.
     """
 
+    outputs = (
+        Output("property", "<name>", "what the OVITO modifier writes (properties, attributes, tables)"),
+    )
+
     def __init__(self, modifier, reference_frame: int | None = None):
         self.modifier = modifier
         self.reference_frame = reference_frame
@@ -133,6 +138,14 @@ class DislocationAnalysis(OvitoModifier):
     (crystal frame), 'Spatial Burgers Vector', 'Points' (array of (M, 3)
     polylines) and 'Is Loop'.
     """
+
+    outputs = (
+        Output("property", "Structure Type"),
+        Output("property", "Color"),
+        Output("attribute", "{step}.<value>", "total line length, counts per Burgers vector family, ..."),
+        Output("table", "dislocations", "one row per segment",
+               columns=("Segment Identifier", ("Length", "Å"), "Burgers Vector", "Spatial Burgers Vector", "Points", "Is Loop")),
+    )
 
     def __init__(self, input_crystal_structure: str = "FCC", only_perfect_dislocations: bool = False,
                  circuit_stretchability: int = 9, trial_circuit_length: int = 14,

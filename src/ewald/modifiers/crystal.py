@@ -14,6 +14,7 @@ from numba import njit
 
 from ..bonds import Bonds, minimum_images
 from ..colors import to_rgb as _to_rgb
+from ..outputs import Output
 from ..pipeline import Modifier
 from ._knn import nearest_neighbors
 from .structure import (BCC, CUBIC_DIAMOND, FCC, HCP, HEX_DIAMOND, OTHER, PTM_MAX_INPUT_NEIGHBORS, STRUCTURE_COLORS,
@@ -70,6 +71,13 @@ class ElasticStrain(StructureIdentificationModifier):
     in the spatial frame by default, Green-Lagrange with ``push_strain_tensors_forward=False``)
     and optionally 'Elastic Deformation Gradient' (3x3). Non-crystalline atoms get zeros.
     """
+
+    outputs = StructureIdentificationModifier.outputs + (
+        Output("property", "Cluster", "crystal cluster id"),
+        Output("property", "Volumetric Strain"),
+        Output("property", "Elastic Strain", "XX, YY, ZZ, XY, XZ, YZ", when="calculate_strain_tensors=True"),
+        Output("property", "Elastic Deformation Gradient", "3x3", when="calculate_deformation_gradients=True"),
+    )
 
     _prefix = "ElasticStrain"
     _num_types = 6
@@ -172,6 +180,19 @@ class GrainSegmentation(Modifier):
     ``GrainSegmentation.auto_merge_threshold``, and with ``output_bonds`` the neighbor graph
     as bonds with a 'Disorientation' property (degrees).
     """
+
+    outputs = (
+        Output("property", "Grain", "grain id from 1 (0: no grain)"),
+        Output("property", "Color", "one color per grain", when="color_particles=True"),
+        Output("table", "grains", "one row per grain, largest first",
+               columns=("Grain Identifier", "Grain Size", "Color", "Structure Type", "Orientation", "Center of Mass",
+                        "Radius", "Radius of Gyration")),
+        Output("table", "grains-merge", "the merge sequence"),
+        Output("table", "grains-log", "log merge distances", when="algorithm='auto' or 'manual'"),
+        Output("attribute", "{step}.grain_count", "number of grains"),
+        Output("attribute", "{step}.auto_merge_threshold", "merge threshold chosen", when="algorithm='auto'"),
+        Output("bonds", "bonds", "neighbor graph with 'Disorientation' (degrees)", when="output_bonds=True"),
+    )
 
     choice_parameters = {"algorithm": ("auto", "manual", "mst")}
 
@@ -344,6 +365,13 @@ class IdentifyFCCPlanarFaults(Modifier):
     4 multilayer stacking fault; recolors hcp atoms by fault type, and fills table
     'planar_faults' with the atom count, fraction and estimated area of each type.
     """
+
+    outputs = (
+        Output("property", "Planar Fault Type", "0 non-hcp, 1 indeterminate, 2 intrinsic SF, 3 twin, 4 multilayer SF"),
+        Output("property", "Color", "hcp atoms recolored by fault type"),
+        Output("table", "planar_faults", "atom count, fraction and area of each fault type"),
+        Output("attribute", "{step}.counts.<fault>", "atoms of each fault type"),
+    )
 
     def __init__(self, color_other=(1.0, 0.4, 0.4), color_isf=(0.9, 0.7, 0.2), color_twin=(0.4, 0.4, 1.0),
                  color_multi=(0.0, 1.0, 0.9)):

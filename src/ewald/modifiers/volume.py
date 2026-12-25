@@ -6,6 +6,7 @@ import os
 import numpy as np
 
 from ..mesh import SurfaceMesh
+from ..outputs import Output
 from ..pipeline import Modifier
 
 
@@ -56,6 +57,12 @@ class CreateIsosurface(Modifier):
     ``data.surfaces[identifier]`` (and ``identifier + "-"``); the level used is stored
     in the attribute ``"<identifier>.isolevel"``.
     """
+
+    outputs = (
+        Output("surface", "<identifier>", "data.surfaces: the isosurface (and '<identifier>-' when signed)"),
+        Output("attribute", "<identifier>.isolevel", "level used"),
+        Output("attribute", "<identifier>.area", "surface area", unit="Å^2"),
+    )
 
     def __init__(self, isolevel: float | None = None, property: str = "Charge Density", grid: str | None = None,
                  signed: bool = False, color=(1.0, 0.86, 0.0), negative_color=(0.0, 0.75, 1.0),
@@ -214,6 +221,15 @@ class GridSlice(Modifier):
     contour map clipped to that outline, ``show(pipe, table="slice")``.
     """
 
+    outputs = (
+        Output("surface", "<identifier>", "data.surfaces: the colored section"),
+        Output("table", "<identifier>", "2D table z[i, j] at (u[i], v[j])", columns=(("u", "Å"), ("v", "Å"), "<property>")),
+        Output("attribute", "<identifier>.range", "(low, high) of the colors"),
+        Output("attribute", "ColorCoding.range", "for the legend"),
+        Output("attribute", "ColorCoding.property"),
+        Output("attribute", "ColorCoding.cmap"),
+    )
+
     def __init__(self, miller=(0, 0, 1), distance: float = 0.5, property: str = "Charge Density",
                  grid: str | None = None, cmap: str = "viridis", range=None, scale: str = "linear",
                  resolution: float | None = None, transparency: float = 0.0, identifier: str = "slice"):
@@ -283,6 +299,10 @@ class GridDifference(Modifier):
     replaces ``property`` (or goes into ``output`` when given), so a following
     ``CreateIsosurface(signed=True)`` shows accumulation and depletion.
     """
+
+    outputs = (
+        Output("grid", "<output>", "data.grids: the difference grid (the input grid without output)"),
+    )
 
     def __init__(self, subtract=(), property: str = "Charge Density", grid: str | None = None,
                  output: str | None = None):

@@ -1922,3 +1922,28 @@ with a line saying what replaced it and when.
   network access rules, and lets any page reach the port); taking the links over from an
   installed EWALD at every start (two installs would fight over them).
 - **Landed:** public PR #219.
+
+### D142. Steps declare their outputs; the eval counts expected steps and rewritten code (2026-12-25)
+
+- **Decision:** of the options the step search review of D133 left open, the owner picked "D와 E
+  같이" on a decision card: D, every step declares what it writes (properties, attributes,
+  tables with their columns, units, the option that makes it write them) in machine-readable
+  form, plugin steps the same way, and the declarations show in `search_api`, `python_api`
+  and `llms.txt`, so the model reads an output by its name instead of probing with `hasattr`
+  or `keys()`; E, the eval records per task which steps it expects and whether the notebook
+  used them, and counts rewritten code.
+- **How:** `Modifier.outputs` holds `ewald.outputs.Output` entries (or plain tuples, so a
+  plugin still loads in an older ewald); `{step}` is the step's name and `<...>` a part the
+  data decides. All 68 built-in steps and the three `ewald-plumed` steps declare theirs, and
+  `tests/test_outputs.py` runs the steps (with the options that write more) and fails on a
+  name a step writes without declaring it. `llms.txt` lists names and units per step (78 KB
+  to 89 KB); a `search_api` hit adds one line per output with its description; the question's
+  related-steps block and the running pipeline are unchanged, and the search scores entries
+  without the Outputs list so rankings stay as they were. `ewald eval` takes the expected
+  steps from each task's reference solution (or `Task.expected_steps`; a verb counts for its
+  step), reports `expected_steps` used/expected and the misses, and adds `reinvented_lines`
+  and `probing` to the code report.
+- **Considered:** declarations in one central table (the step and what it writes would drift
+  apart); dropping the "Writes ..." sentences from `llms.txt` to keep its size (they also
+  carry ids and conventions, such as CNA's 0-4, that the short list does not).
+- **Landed:** public PR #NNN.

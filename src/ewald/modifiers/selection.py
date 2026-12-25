@@ -5,6 +5,7 @@ import warnings
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 from .expression import evaluate
 
@@ -18,6 +19,11 @@ class ExpressionSelection(Modifier):
     MeanSquaredDisplacement step (its per-atom 'MSD'), then ``GenerateTrajectoryLines()`` draws
     their paths. ``expression="True"`` ranks every particle.
     """
+
+    outputs = (
+        Output("property", "Selection", "1 where the expression is true (or the top n)"),
+        Output("attribute", "{step}.num_selected"),
+    )
 
     selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
 
@@ -46,6 +52,11 @@ class ExpressionSelection(Modifier):
 class SelectType(Modifier):
     """Select particles whose 'Particle Type' (or another property) is in ``types``."""
 
+    outputs = (
+        Output("property", "Selection", "1 for particles of the types"),
+        Output("attribute", "{step}.num_selected"),
+    )
+
     selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
 
     def __init__(self, types, property: str = "Particle Type"):
@@ -68,6 +79,10 @@ class SelectType(Modifier):
 class InvertSelection(Modifier):
     """Select the unselected particles and unselect the selected ones."""
 
+    outputs = (
+        Output("property", "Selection"),
+    )
+
     selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
 
     def modify(self, data, ctx):
@@ -77,6 +92,10 @@ class InvertSelection(Modifier):
 class ClearSelection(Modifier):
     """Remove the 'Selection' property."""
 
+    outputs = (
+        Output("property", "Selection", "removed"),
+    )
+
     selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
 
     def modify(self, data, ctx):
@@ -85,6 +104,11 @@ class ClearSelection(Modifier):
 
 class DeleteSelected(Modifier):
     """Delete the selected particles."""
+
+    outputs = (
+        Output("property", "<every property>", "the remaining particles"),
+        Output("attribute", "{step}.num_particles", "particles deleted"),
+    )
 
     def modify(self, data, ctx):
         sel = data.selection
@@ -99,6 +123,11 @@ class Slice(Modifier):
 
     ``width=0`` keeps one half-space (``n.r >= distance``, or ``<`` if ``inverse``).
     """
+
+    outputs = (
+        Output("property", "<every property>", "the particles in (or outside) the slab"),
+        Output("property", "Selection", "particles in the slab", when="select=True"),
+    )
 
     def __init__(self, normal=(0, 0, 1), distance: float = 0.0, width: float = 0.0,
                  inverse: bool = False, select: bool = False, miller: bool = False):
@@ -140,6 +169,12 @@ class ExpandSelection(Modifier):
     times, so ``iterations=2`` reaches second neighbors. Writes 'Selection' and the attributes
     ``ExpandSelection.num_added`` and ``ExpandSelection.num_selected``.
     """
+
+    outputs = (
+        Output("property", "Selection"),
+        Output("attribute", "{step}.num_added", "particles added to the selection"),
+        Output("attribute", "{step}.num_selected", "particles selected now"),
+    )
 
     selects_only = True   # changes only 'Selection': see trajectory._keeps_positions
 

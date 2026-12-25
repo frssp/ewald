@@ -8,6 +8,7 @@ import numpy as np
 
 from ..kernels import cluster_properties, connected_components, unwrap_clusters
 from ..neighbors import find_pairs
+from ..outputs import Output
 from ..pipeline import Modifier
 
 
@@ -26,6 +27,16 @@ class ClusterAnalysis(Modifier):
     largest first and sets 'ClusterAnalysis.largest_size'.
     'ClusterAnalysis.cluster_count' is always set.
     """
+
+    outputs = (
+        Output("property", "Cluster", "cluster id from 1 (0: not analyzed)"),
+        Output("table", "clusters", "one row per cluster",
+               columns=("Cluster Identifier", "Cluster Size", "Center of Mass", "Radius of Gyration", "Gyration Tensor")),
+        Output("attribute", "{step}.cluster_count", "number of clusters"),
+        Output("attribute", "{step}.largest_size", "atoms in the largest cluster", when="sort_by_size=True"),
+        Output("property", "Color", "one color per cluster", when="cluster_coloring=True"),
+        Output("property", "Position", "coordinates unwrapped within each cluster", when="unwrapped=True"),
+    )
 
     reads_only = True   # adds results, moves nothing: trajectory steps below read the file in pieces
 

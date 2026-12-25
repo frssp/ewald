@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..outputs import Output
 from ..pipeline import Modifier
 
 _ENERGY_NAMES = ("Energy", "energy", "Potential Energy", "PotEng", "Free Energy")
@@ -33,6 +34,23 @@ class NebEnergyProfile(Modifier):
     The GUI's Plots tab draws the profile with the current image marked; clicking an image
     there jumps to its frame.
     """
+
+    outputs = (
+        Output("table", "NEB", "one row per image",
+               columns=(("Reaction Coordinate", "Å"), ("Energy", "eV"), "Tangent Force", "Image", "Frame")),
+        Output("table", "NEB spline", "smooth profile", columns=(("Reaction Coordinate", "Å"), ("Energy", "eV"))),
+        Output("attribute", "{step}.Barrier", "highest image minus the first", unit="eV"),
+        Output("attribute", "{step}.Reverse Barrier", "highest image minus the last", unit="eV"),
+        Output("attribute", "{step}.Reaction Energy", "last minus first", unit="eV"),
+        Output("attribute", "{step}.Spline Barrier", "maximum of the spline", unit="eV"),
+        Output("attribute", "{step}.Saddle Image", "index of the highest image"),
+        Output("attribute", "{step}.Saddle Coordinate", unit="Å"),
+        Output("attribute", "{step}.Path Length", unit="Å"),
+        Output("attribute", "{step}.Reference Energy", "energy of the first image", unit="eV"),
+        Output("attribute", "{step}.Image", "this frame's image (frames of the band)"),
+        Output("attribute", "{step}.Reaction Coordinate", "this frame's image", unit="Å"),
+        Output("attribute", "{step}.Relative Energy", "this frame's image", unit="eV"),
+    )
 
     def __init__(self, energy: str = "Energy", images: int | None = None, spline_points: int = 200):
         self.energy = energy

@@ -31,6 +31,7 @@ _NAMES = {
     "ElectronicStructure": "ewald.electronic",
     # pipeline
     "Pipeline": "ewald.pipeline", "Modifier": "ewald.pipeline", "ComputeContext": "ewald.pipeline",
+    "Output": "ewald.outputs",
     "ComputeCancelled": "ewald.pipeline", "StaticSource": "ewald.io", "load": "ewald",
     # readers
     "FrameReader": "ewald.io.base", "open_binary": "ewald.io.base", "head_lines": "ewald.io.base",
