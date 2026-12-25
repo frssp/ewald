@@ -17,6 +17,9 @@ prefix check, and only complete scans (no partial last frame). ``EWALD_INDEX_CAC
 An OUTCAR keeps more than offsets (``kind="outcar"``, :meth:`ewald.io.vasp_output.OutcarReader._index`):
 everything its line search found up to the last whole line, the energies and stress of each ionic
 step as the bits of their float64, so the next open searches nothing, or only what VASP wrote since.
+A vasprun.xml (``kind="vasprun"``, :meth:`ewald.io.vasp_output.VasprunReader._store`) keeps the
+offsets, energies and stress of its ionic steps and where its DOS and bands start; it is kept only
+for the unchanged file (a grown one is searched again, as its ``refresh`` does).
 
 The files hold integer arrays only and are read with ``allow_pickle=False``.
 """
