@@ -1896,6 +1896,21 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
 - **Landed:** public PR #226 (vasprun.xml keeps its search on disk), public PR #227 (numba imported
   only when a kernel compiles).
 
+### D144. Lag analyses bin uneven frames by time instead of interpolating them (2026-12-25)
+
+- **Decision:** the owner picked the uneven frame times left from D139 out of docs/todo.md
+  ("진행"), and, shown a measurement of the candidates, confirmed binning by time ("응 진행해").
+  `IonicConductivity`, `VanHoveCorrelation`, `SelfIntermediateScattering` and
+  `NonGaussianParameter` average pairs of stored frames by their time difference, in bins of the
+  mean spacing; `SiteHopping` and `LindemannIndex` use each frame's own time.
+- **Measured:** Brownian motion stored 0.1 to 3 mean spacings apart, at the first lag: linear
+  resampling gives half the true MSD and a non-Gaussian parameter of 0.14 (true 0), counting
+  frames one of 0.89, binning the true MSD and 0.09.
+- **Considered:** resampling linearly onto even times, as MSD and VACF do since D139 (keeps the
+  slope, shrinks short displacements). Those two are unchanged; moving MSD to bins is in
+  docs/todo.md.
+- **Landed:** public PR #229.
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses
