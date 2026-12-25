@@ -219,6 +219,38 @@ def test_small_and_large_tables_parse_alike(monkeypatch):
     _textparse.warm_up()
 
 
+def test_first_tables_of_a_process_skip_the_compiled_parser(monkeypatch):
+    """The first few small tables of a process are read with np.loadtxt, so reading one frame
+    does not wait for numba (0.35 s); the numbers are the parser's, then the parser takes over."""
+    from ewald.io import _textparse
+
+    rng = np.random.default_rng(5)
+    ref = rng.normal(scale=50, size=(300, 4)).round(5)
+    ref[7, 2] = 0.1234567890123456789   # more digits than the parser's fast path
+    block = "\r\n".join(" ".join(f"{v:.5f}" if (i, j) != (7, 2) else repr(float(v)) for j, v in enumerate(row))
+                         for i, row in enumerate(ref)).encode()
+    mixed_block = b"\r\n".join((b"Si " if i % 2 else b"O ") + line for i, line in enumerate(block.split(b"\r\n")))
+    kernel = _textparse.parse_table(block, 300, 4, [0, 1, 2, 3])
+    mixed_kernel = _textparse.parse_mixed(mixed_block, 300, 5, [1, 2, 3, 4], [0])
+    calls = []
+    real = _textparse._run
+    monkeypatch.setattr(_textparse, "_run", lambda *a: calls.append(1) or real(*a))
+    monkeypatch.setattr(_textparse, "FIRST_TABLES", 3)
+    monkeypatch.setattr(_textparse, "_tables_before_kernel", 0)
+    monkeypatch.setattr(_textparse._parse_rows_serial, "_dispatcher", None)   # as in a fresh process
+    first = _textparse.parse_table(block, 300, 4, [0, 1, 2, 3])
+    mixed = _textparse.parse_mixed(mixed_block, 300, 5, [1, 2, 3, 4], [0])
+    big = _textparse.parse_table(b"1 2.5 3\n" * (_textparse.SERIAL_ROWS + 1), _textparse.SERIAL_ROWS + 1, 3, [1])
+    assert len(calls) == 1 and big.shape == (_textparse.SERIAL_ROWS + 1, 1)   # a big table: the parser
+    np.testing.assert_array_equal(first, kernel)
+    np.testing.assert_array_equal(mixed[0], mixed_kernel[0])
+    assert list(mixed[1][0]) == list(mixed_kernel[1][0])
+    with pytest.raises(ValueError):
+        _textparse.parse_table(b"1 2\n3\n", 2, 2, [0, 1])
+    np.testing.assert_array_equal(_textparse.parse_table(block, 300, 4, [0, 1, 2, 3]), kernel)
+    assert len(calls) == 2   # after FIRST_TABLES small tables, the parser
+
+
 def _walk_dump(path, frames=12, n=40, *, columns="id type x y z", scramble=True, triclinic=False, crlf=False,
                counts=None, seed=0):
     """A dump of ``n`` atoms walking for ``frames`` frames: ids in a new order in every frame

@@ -166,6 +166,11 @@ def head_lines(path, n: int) -> list[bytes]:
         return []
 
 
+#: Pieces of a file at least this big are searched for :func:`grep_lines`' literals by a compiled
+#: loop (loading it costs about 0.35 s once per process; smaller files are searched in Python).
+LITERAL_KERNEL_BYTES = 4 << 20
+
+
 def grep_lines(path, pattern: str, literals=(), chunk_size: int = 1 << 24,
                start: int = 0) -> list[tuple[int, bytes]]:
     """Byte offset and text (without the newline) of every line matching ``pattern``.
@@ -180,6 +185,8 @@ def grep_lines(path, pattern: str, literals=(), chunk_size: int = 1 << 24,
     """
     import io
     import re
+
+    from ._textparse import literal_lines
 
     hits = remote.line_offsets(path, pattern, start) if remote.is_remote(path) else None
     if hits is not None:
@@ -205,7 +212,13 @@ def grep_lines(path, pattern: str, literals=(), chunk_size: int = 1 << 24,
             else:
                 end = len(buf)
             seg, carry = buf[:end], buf[end:]
-            if literals:
+            lines = literal_lines(seg, literals) if literals and len(seg) >= LITERAL_KERNEL_BYTES else None
+            if lines is not None:   # a big piece: the lines with a literal in one compiled pass
+                for start, stop in zip(lines[0].tolist(), lines[1].tolist()):
+                    line = seg[start:stop].rstrip(b"\r")
+                    if regex.search(line):
+                        out.append((pos + start, line))
+            elif literals:
                 starts = set()
                 for lit in literals:
                     j = seg.find(lit)
