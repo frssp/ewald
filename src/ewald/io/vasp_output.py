@@ -442,6 +442,10 @@ _VASPRUN_LITERALS = (b"calculation>", b"<structure", b"<varray name=\"f", b"<var
 _VASPRUN_NESTED = (b"<electronvelocities", b"<eigenvalues_kpoints_opt", b"<projected_kpoints_opt")
 _VASPRUN_VALUES = {b"e_fr_energy": "Free Energy", b"e_0_energy": "Energy", b"kinetic": "Kinetic Energy",
                    b"total": "Total Energy"}
+_VASPRUN_INDEX = 1   # layout of the kept index; another number makes older entries miss
+# the numbers a step's search finds, kept on disk (the stress tensor's 6 Voigt components last)
+_VASPRUN_KEPT = ("Free Energy", "Energy", "Kinetic Energy", "Total Energy", "Pressure", *("Stress",) * 6)
+_VASPRUN_SECTIONS = ("kpoints", "dos", "eigenvalues", "projected")
 
 
 class VasprunReader(FrameReader):
@@ -453,6 +457,41 @@ class VasprunReader(FrameReader):
         self._steps: list[dict] = []
         self._electronic_offsets: dict[str, int] = {}
         self.electronic = None
+        kept = self._restore()   # what an earlier open of the unchanged file found, kept on disk
+        if kept is None:
+            atominfo, finished, fallback, last_values = self._search()
+        else:
+            atominfo, finished, fallback, last_values = kept
+        if atominfo is None:
+            if not finished:
+                raise IncompleteFileError(f"{path}: vasprun.xml ends before <atominfo> (VASP has just started, "
+                                          f"or stopped)")
+            raise ValueError(f"{path}: no <atominfo>; not a vasprun.xml?")
+        try:
+            root = self._element(atominfo, b"</atominfo>")
+        except ValueError:
+            raise IncompleteFileError(f"{path}: vasprun.xml ends inside <atominfo> (VASP has just started, "
+                                      f"or stopped)") from None
+        rows = root.find("array[@name='atoms']/set")
+        self.types = np.array([species_name(rc[0].text.strip()) for rc in rows], dtype=str)
+        if kept is None:
+            for rec in self._steps:
+                if "stress" in rec:
+                    try:
+                        kb = self._varray(rec["stress"])
+                    except ValueError:
+                        continue
+                    rec["values"]["Stress"] = _voigt_from_kb(kb[0, 0], kb[1, 1], kb[2, 2], kb[0, 1], kb[1, 2],
+                                                             kb[2, 0])
+                    rec["values"]["Pressure"] = float(np.trace(kb) / 3)
+            self._store(atominfo, finished, fallback, last_values)
+        self._finish(finished, fallback, last_values)
+
+    def _search(self):
+        """Search the file for the steps (``self._steps``: offsets and energies) and the DOS and
+        band sections; (offset of ``<atominfo>``, ``</modeling>`` seen, offsets of the
+        initial / final structures, values of the last step)."""
+        path = self.path
         finished = False
         atominfo, calc, in_scstep, in_projected, nested = None, None, False, False, False
         fallback, last_values = {}, {}
@@ -522,26 +561,64 @@ class VasprunReader(FrameReader):
                     pass
         if calc is not None and "structure" in calc:  # running job: the open last step
             self._steps.append(calc)
-        if atominfo is None:
-            if not finished:
-                raise IncompleteFileError(f"{path}: vasprun.xml ends before <atominfo> (VASP has just started, "
-                                          f"or stopped)")
-            raise ValueError(f"{path}: no <atominfo>; not a vasprun.xml?")
+        return atominfo, finished, fallback, last_values
+
+    def _store(self, atominfo, finished, fallback, last_values):
+        """Keep what :meth:`_search` found (and the stress read after it) in
+        :mod:`ewald.io.index_cache`, so the next open of the unchanged file searches nothing.
+        Numbers are kept as the bits of their float64, with a mask of the ones a step has."""
+        from . import index_cache
+
+        if index_cache._stamp(self.path) is None:   # small, or kept off: skip building the arrays
+            return
+        rows = [*(rec["values"] for rec in self._steps), last_values]
+        values = np.full((len(rows), len(_VASPRUN_KEPT)), np.nan)
+        have = np.zeros(values.shape, dtype=np.int64)   # 1 + the key's place in the step's dict, 0 if missing
+        for i, v in enumerate(rows):
+            for place, key in enumerate(v, 1):
+                if key == "Stress":
+                    values[i, -6:], have[i, -6:] = v[key], place
+                else:
+                    j = _VASPRUN_KEPT.index(key)
+                    values[i, j], have[i, j] = v[key], place
+        offsets = [[rec.get(k, -1) for k in ("structure", "forces", "stress")] for rec in self._steps]
+        sections = [self._electronic_offsets.get(k, -1) for k in _VASPRUN_SECTIONS]
+        index_cache.store(self.path, "vasprun",
+                          state=[_VASPRUN_INDEX, atominfo, int(finished), fallback.get("initialpos", -1),
+                                 fallback.get("finalpos", -1), *sections],
+                          offsets=np.array(offsets, dtype=np.int64).reshape(-1, 3),
+                          values=values.view(np.int64), have=have)
+
+    def _restore(self):
+        """What :meth:`_store` kept for this file, as :meth:`_search` returns it (and
+        ``self._steps`` filled); None when nothing fits."""
+        from . import index_cache
+
+        kept = index_cache.lookup(self.path, "vasprun")
         try:
-            root = self._element(atominfo, b"</atominfo>")
-        except ValueError:
-            raise IncompleteFileError(f"{path}: vasprun.xml ends inside <atominfo> (VASP has just started, "
-                                      f"or stopped)") from None
-        rows = root.find("array[@name='atoms']/set")
-        self.types = np.array([species_name(rc[0].text.strip()) for rc in rows], dtype=str)
-        for rec in self._steps:
-            if "stress" in rec:
-                try:
-                    kb = self._varray(rec["stress"])
-                except ValueError:
-                    continue
-                rec["values"]["Stress"] = _voigt_from_kb(kb[0, 0], kb[1, 1], kb[2, 2], kb[0, 1], kb[1, 2], kb[2, 0])
-                rec["values"]["Pressure"] = float(np.trace(kb) / 3)
+            version, atominfo, finished, initial, final, *sections = kept["state"].tolist()
+            offsets = kept["offsets"].tolist()
+            values = np.ascontiguousarray(kept["values"]).view(np.float64)
+            have = kept["have"]
+            if version != _VASPRUN_INDEX or len(sections) != len(_VASPRUN_SECTIONS) or \
+                    values.shape != have.shape or values.shape != (len(offsets) + 1, len(_VASPRUN_KEPT)):
+                return None
+        except (TypeError, KeyError, ValueError, IndexError):   # nothing kept, or not in this layout
+            return None
+        rows = []
+        for row, places in zip(values.tolist(), have.tolist()):
+            found = sorted((p, key, x) for key, x, p in zip(_VASPRUN_KEPT[:-6], row, places) if p > 0)
+            if places[-1] > 0:
+                found = sorted([*found, (places[-1], "Stress", None)])
+            rows.append({key: np.array(row[-6:]) if key == "Stress" else x for _, key, x in found})
+        self._steps = [{"values": v, **{k: o for k, o in zip(("structure", "forces", "stress"), off) if o >= 0}}
+                       for off, v in zip(offsets, rows)]
+        self._electronic_offsets = {k: o for k, o in zip(_VASPRUN_SECTIONS, sections) if o >= 0}
+        fallback = {k: o for k, o in (("initialpos", initial), ("finalpos", final)) if o >= 0}
+        return (atominfo if atominfo >= 0 else None), bool(finished), fallback, rows[-1]
+
+    def _finish(self, finished, fallback, last_values):
+        path = self.path
         skipped = False
         if self._steps:
             try:

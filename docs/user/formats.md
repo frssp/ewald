@@ -215,7 +215,9 @@ OUTCAR and vasprun.xml are indexed by searching only for the lines that matter, 
 OUTCAR opens about three times faster than with ASE and holds one ionic step in memory at a
 time; over SSH the search runs as `grep` on the host. What the search of an OUTCAR of 32 MB or
 more found is kept in the cache folder, so opening it again does not search it, and one VASP has
-written more steps to is searched only from there (`EWALD_INDEX_CACHE=0` turns that off). `format="vasp-out"` / `"vasp-xml"`
+written more steps to is searched only from there. A vasprun.xml of that size keeps its search
+the same way (its ionic steps, energies, stress and where the DOS and bands start); one VASP has
+written more to is searched again in full (`EWALD_INDEX_CACHE=0` turns both off). `format="vasp-out"` / `"vasp-xml"`
 still use ASE's readers.
 
 ## NEB runs

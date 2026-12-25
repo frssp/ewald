@@ -1886,6 +1886,15 @@ Pull request numbers up to #242 refer to the pre-publication repository, which i
   and the frames have to be counted first).
 - **Landed:** public PR #225.
 
+### D142. The open performance items, one pull request each (2026-12-25)
+
+- **Decision:** shown the performance items still open in docs/todo.md (a vasprun.xml index, large-cell
+  averaged bond angles, importing numba only when a kernel compiles, the first OUTCAR search, Run all
+  keys for Python steps), the owner said to go ahead ("perf 진행"). Each item is measured before and
+  after and lands on its own; one that does not pay for its risk is left in docs/todo.md with the numbers.
+- **Considered:** candidate G (Ask AI round trips), left out again since measuring it costs tokens.
+- **Landed:** public PR #226 (vasprun.xml keeps its search on disk).
+
 ## Adding an entry
 
 Add an entry in the same pull request that implements a decision, whenever the owner chooses

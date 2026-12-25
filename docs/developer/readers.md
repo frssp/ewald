@@ -95,7 +95,8 @@ scan (2026-11-03 in the container: 340 MB XDATCAR 3.9 s -> 0.02 s, 395 MB 1M-ato
 line search found (where each ionic step's lattice, positions and moments start, and the step's
 energies, pressure and stress), so the next open reads no more than the last step, and an OUTCAR
 VASP has appended to is searched only from where the kept part ends (2026-12-13: 139 MB, 40000
-steps, 5.2-5.9 s -> 0.25-0.3 s; what is left builds the per-step records and the thermo table).
+steps, 5.2-5.9 s -> 0.25-0.3 s; what is left builds the per-step records and the thermo table). A vasprun.xml
+keeps its search too (D142: 139 MB, 5000 steps, 2.4 s -> 0.05 s), for the unchanged file only.
 
 ## Open gaps
 

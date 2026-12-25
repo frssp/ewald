@@ -10,6 +10,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- A large vasprun.xml opens again without being searched (D142): where each ionic step's
+  structure, forces and stress start, its energies and stress, and where the DOS and bands start
+  are kept in the cache folder as an OUTCAR's are (files of 32 MB or more, same size and
+  modification time). A 139 MB vasprun.xml of 5000 steps opened in 2.4 s each time; the second
+  open now takes 0.05 s. A grown file is searched again in full.
 - File › Open has a *Frames* field: `::10`, `100:`, `-1` or `0, 5, 10` open only those frames of a
   trajectory, and the notebook's `load()` cell gets the same `frames=`. The dialog is Qt's own on
   every platform, since the system's file dialog cannot hold the field. (D141)
