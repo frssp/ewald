@@ -20,15 +20,8 @@ import numpy as np
 from . import backend as _backend
 from .backend import CPU, Backend, format_bytes, get_backend
 from .data import Cell
-from .numba_guard import guarded
-
-try:
-    import numba
-
-    HAVE_NUMBA = True
-except ImportError:  # pragma: no cover - exercised only without numba
-    numba = None
-    HAVE_NUMBA = False
+# the kernels compile on first use: importing this module does not import numba
+from .numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernels
 
 METHODS = ("auto", "numba", "cuda", "xp", "brute")
 
@@ -286,7 +279,7 @@ def _bin_index(frac, lo, span, nbins):
 if HAVE_NUMBA:
 
     # nogil: the GUI's compute worker searches bonds while the window keeps painting
-    @numba.njit(parallel=True, cache=True, nogil=True)
+    @lazy_jit(parallel=True, cache=True, nogil=True)   # guarded: never two parallel kernels at once
     def _numba_pairs(fs, bs, starts, order, mat, pbc, nbins, cutoff2, half, first_row, last_row, sort_rows,
                      offsets, out_i, out_j, out_d, fill):
         """Pass 1 (fill=False) counts neighbors per sorted atom into ``offsets``;
@@ -295,7 +288,7 @@ if HAVE_NUMBA:
         sorted by j unless the caller sorts anyway (``sort_rows``)."""
         n = fs.shape[0]
         nb0, nb1, nb2 = nbins[0], nbins[1], nbins[2]
-        for k in numba.prange(n):
+        for k in prange(n):
             i = order[k]
             if i < first_row or i >= last_row:
                 continue
@@ -364,14 +357,13 @@ if HAVE_NUMBA:
                     out_d[b + 1, 2] = t2
             elif not fill:
                 offsets[k] = pos
-    _numba_pairs = guarded(_numba_pairs)   # workqueue layer: never two parallel kernels at once
 
 
 if HAVE_NUMBA:
 
     # not parallel: this is the search of small cells, called once per frame by the analyses that
     # average over a trajectory, where starting the threads costs more than the loop
-    @numba.njit(cache=True, nogil=True)
+    @lazy_jit(cache=True, nogil=True)
     def _brute_count(frac, mat, pbc, cutoff, half, first, last):
         """How many pairs :func:`_brute_fill` writes."""
         n = frac.shape[0]
@@ -396,7 +388,7 @@ if HAVE_NUMBA:
                     found += 1
         return found
 
-    @numba.njit(cache=True, nogil=True)
+    @lazy_jit(cache=True, nogil=True)
     def _brute_fill(frac, mat, pbc, cutoff, half, first, last, out_i, out_j, out_d, out_r):
         """Every pair within ``cutoff`` under minimum image, rows ``first <= i < last``, in
         order of (i, j)."""

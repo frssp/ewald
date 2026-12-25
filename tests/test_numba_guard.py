@@ -62,7 +62,7 @@ def test_guarded_forwards_attributes():
     from ewald import neighbors
     from ewald.numba_guard import guarded
 
-    kernel = neighbors._numba_pairs
+    kernel = neighbors._numba_pairs.dispatcher   # compiled on first use (lazy_jit), guarded
     assert isinstance(kernel, guarded)
     assert kernel.py_func is kernel.__wrapped__.py_func
 
@@ -77,6 +77,20 @@ def test_import_ewald_does_not_import_numba():
                          capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.split()[-1] == "False"
+
+
+def test_import_of_the_steps_and_the_window_does_not_import_numba():
+    """The neighbor list, the kNN, the planar-fault and the stick kernels compile on first use
+    too, so neither ``import ewald.modifiers`` nor the GUI's main module imports numba (0.2 s)."""
+    import subprocess
+    import sys
+
+    pytest.importorskip("PySide6")
+    code = ("import sys, ewald.modifiers, ewald.render; print('numba' in sys.modules)\n"
+            "import ewald.gui.app; print('numba' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.split()[-2:] == ["False", "False"]
 
 
 def test_lazy_jit_compiles_on_first_call_and_guards_parallel_kernels():

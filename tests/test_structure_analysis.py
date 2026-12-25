@@ -252,7 +252,7 @@ def _brute_knn(pos, cell, k, x):
 def test_knn_matches_brute_force(pbc, cell_list, monkeypatch):
     from ewald.modifiers import _knn
     if not cell_list:
-        monkeypatch.setattr(_knn, "numba", None)  # the cKDTree + image padding fallback
+        monkeypatch.setattr(_knn, "HAVE_NUMBA", False)  # the cKDTree + image padding fallback
     rng = np.random.default_rng(3)
     tri = np.array([[10.0, 0, 0], [3, 9, 0], [-2, 4, 8]])
     cell = Cell(tri, np.array([1.0, -2, 0.5]), np.array(pbc, bool))

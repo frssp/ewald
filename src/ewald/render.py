@@ -9,7 +9,7 @@ import numpy as np
 
 from .colormaps import to_rgb
 from .data import DataCollection
-from .numba_guard import guarded
+from .numba_guard import HAVE_NUMBA, lazy_jit, prange  # noqa: F401 - prange: numba's in the kernel
 from .type_style import (  # noqa: F401 - re-exported, many modules import them from here
     _FALLBACK_PALETTE,
     _RADIUS_KEYS,
@@ -589,12 +589,11 @@ def _sticks_numpy(start, end, radius, rgb, first, other, middle, unit, scale, ou
     out_rgb[:] = (np.clip(rgb[first], 0, 1) * 255).astype(np.uint8)
 
 
-try:
-    import numba
+if HAVE_NUMBA:   # compiled on first use (importing this module does not import numba), guarded
 
-    @numba.njit(parallel=True, cache=True, nogil=True)
+    @lazy_jit(parallel=True, cache=True, nogil=True)
     def _sticks_numba(start, end, radius, rgb, first, other, middle, unit, scale, out_rgb):  # pragma: no cover - compiled
-        for q in numba.prange(len(first)):
+        for q in prange(len(first)):
             k, o = first[q], other[q]
             ax = np.empty(3)
             length2 = 0.0
@@ -610,8 +609,7 @@ try:
             scale[q, 0] = length
             scale[q, 1] = radius[k]
             scale[q, 2] = radius[k]
-    _sticks_numba = guarded(_sticks_numba)   # workqueue layer: never two parallel kernels at once
-except ImportError:  # pragma: no cover - numba is a core dependency
+else:  # pragma: no cover - numba is a core dependency
     _sticks_numba = None
 
 
