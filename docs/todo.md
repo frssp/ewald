@@ -734,6 +734,9 @@ Formats
 - Large-frame reading against OVITO (docs/developer/readers.md): a 1M-atom dump frame takes
   0.45 s and 367 MB in ewald vs 0.23 s and 188 MB in OVITO (per-column copies, id sort); a
   1M-atom extxyz frame 0.85 s vs 0.33 s (ASE `Atoms` assembly).
+- Trajectory open against cavitas (docs/developer/readers.md, 2026-12-28): finding the frames and
+  reading the first one takes 0.4-1.6 s in ewald vs 0.05-0.17 s in cavitas's Rust readers
+  (parallel scan of a memory-mapped file) for 6.7k x 500 and 104k x 50 extxyz/XDATCAR/dump runs.
 - LAMMPS logs whose `thermo_style` has no `step` column (only `elapsed`/`time`); one-line,
   `multi` and `thermo_modify line yaml` output are read.
 - OUTCAR with interleaved output of several runs (pymatgen's `OUTCAR.electrostaticerror`: ionic

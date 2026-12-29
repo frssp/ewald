@@ -76,6 +76,22 @@ VASP XDATCAR, 256 atoms x 20,000 frames (162 MB):
 | OVITO | 2.8 s | 0.6 ms | 8.0 s | 14 MB |
 | ASE | 13.8 s | 12,920 ms | 12.4 s | 197 MB |
 
+Compared with cavitas 0.4.3 (Rust readers, parallel scan of a memory-mapped file) on 2026-12-28,
+4 cores, aluminium formate runs, frame index cache off:
+
+| file | ewald open | cavitas open | ewald frame by frame | cavitas frame by frame |
+|---|---|---|---|---|
+| extxyz, 6,656 atoms x 500 | 0.67 s | 0.05 s | 0.45 s | 0.23 s |
+| XDATCAR, 6,656 atoms x 500 | 0.90 s | 0.07 s | 0.66 s | 0.24 s |
+| dump with `element`, 6,656 atoms x 500 | 0.41 s | 0.09 s | 3.57 s (now 0.43 s) | 0.50 s |
+| extxyz, 104,000 atoms x 50 | 0.77 s | 0.12 s | 0.63 s | 0.16 s |
+| XDATCAR, 104,000 atoms x 50 | 1.58 s | 0.14 s | 0.49 s | 0.21 s |
+| dump with `element`, 104,000 atoms x 50 | 0.95 s | 0.17 s | 5.11 s (now 0.48 s) | 0.43 s |
+| POSCAR, 1,107,392 atoms | 1.8 s, 187 MB | 19.6 s, 1.76 GB (pymatgen) | | |
+
+The dump rows led to the `element` column fix. Opening (the index scan and the first frame) is
+the gap that is left.
+
 ## Why not delegate these too
 
 - **chemfiles** is as fast on small frames. However, it has had no release since 2023 and
@@ -99,6 +115,9 @@ steps, 5.2-5.9 s -> 0.25-0.3 s; what is left builds the per-step records and the
 keeps its search too (D142: 139 MB, 5000 steps, 2.4 s -> 0.05 s), for the unchanged file only.
 
 ## Open gaps
+
+- **Opening a trajectory:** cavitas finds the frames and reads the first one 5-13 times faster
+  (table above); ewald's scan is serial and the first frame may wait for numba.
 
 - **1M-atom dump frame:** OVITO reads it in about half the time and memory. The difference is
   ewald's per-column copies and the id sort, not the parse.

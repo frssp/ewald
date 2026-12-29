@@ -339,3 +339,28 @@ def test_msd_of_a_dump_reads_positions_in_one_pass(tmp_path, monkeypatch):
     slow = verbs.msd(import_file(path))
     for column in ("MSD", "MSD 1", "MSD 2"):
         np.testing.assert_allclose(fast[column], slow[column], rtol=1e-12, atol=1e-12)
+
+
+def test_dump_element_column_frames_use_the_kernel(tmp_path, monkeypatch):
+    """A dump with an ``element`` column is read frame by frame by the compiled parser, which
+    cuts the element words out itself. It used to pass the words to the numeric pass, which marked
+    every row unreadable and fell back to ``np.loadtxt`` plus a Python split of the whole frame:
+    about 100 ms a frame at 100k atoms instead of 10 (the cavitas benchmark, 2026-12-28)."""
+    from ewald.io import _textparse
+
+    if not _textparse.HAVE_NUMBA:
+        pytest.skip("needs numba")
+    _textparse.warm_up()
+    path = _walk_dump(tmp_path / "walk.dump", columns="id element x y z vx", n=3000)
+    reader = LammpsDumpReader(path)
+    expected = reader.read_positions([0, 4])["Position"]
+
+    def no_loadtxt(*args, **kwargs):
+        raise AssertionError("fell back to np.loadtxt")
+
+    monkeypatch.setattr(_textparse, "_loadtxt", no_loadtxt)
+    for i, want in zip((0, 4), expected):
+        got = reader.read(i)
+        np.testing.assert_array_equal(got.particles["Position"], want)
+        assert list(got.particles["Particle Type"][:2]) == ["Zr", "Cu"]
+        np.testing.assert_array_equal(got.particles["Velocity"][:, 0], 0.5)
