@@ -316,6 +316,42 @@ pipe.modifiers.append(GridSlice((0, 0, 1), 0.5, scale="log"))
 show(pipe, table="slice")   # the same slice as a 2D contour plot
 ```
 
+## Cavities and pores
+
+`Cavities(probe=1.26, depth=None, separation=None, exclude_selected=False, spacing=0.3,
+spheres=True)` finds the cavities of a porous framework (MOF, zeolite, cage) that a guest of
+radius `probe` Å fits in (1.26 Å is about N2 or CO2). It computes the clearance, the distance from
+each point of a `spacing` Å grid over the cell to the nearest atom surface (Alvarez van der Waals
+radii), and cuts the space where a guest centre fits into cavities at its windows, from the widest
+point down. A space stays a cavity of its own when its widest clearance rises above the window
+leading out of it by at least `depth` (default 1/3) of its height above the probe; windows wider
+than `separation` Å always join. A cavity that meets its own periodic image through such a window
+is a channel, periodic in one to three directions; the rest are pockets.
+
+It writes `tables["cavities"]` (Label C1, C2, ... widest first; Kind; Periodic Dimensions; Volume,
+the Å³ a guest centre reaches, as Zeo++ "accessible volume"; Widest Clearance, the radius of the
+largest sphere that fits, refined off the grid; Widest Point), `tables["cavity-windows"]` (the
+widest window between each pair of cavities), the attributes `Cavities.count`, `.channels`,
+`.volume`, `.void_fraction` and `.largest_clearance`, and the surface `cavities`: a see-through
+sphere at each widest point, pockets blue and channels orange (D146). `exclude_selected=True`
+leaves the selected atoms out, e.g. guest molecules sitting in the pores. The cell must be
+periodic in all three directions and the atom types must be element names.
+
+The rules follow the ones [cavitas](https://github.com/deng-group/cavitas) states for its cavity
+engine; the code is EWALD's own (D147). On aluminium fumarate, a one-cell carbon tube, simple
+cubic Si and a 2x2x2 supercell the counts and widest clearances match cavitas within 0.01 Å; the
+volumes differ by definition. Where windows are nearly as wide as the cavities they join (an
+expanded diamond lattice), the depth rule makes one 3D channel where cavitas reports pockets;
+`depth=0` splits at every window.
+
+```python
+pipe = import_file("MOF.cif")
+pipe.add(Cavities(probe=1.6))
+data = pipe.compute()
+data.tables["cavities"]          # one row per cavity
+data.attributes["Cavities.void_fraction"]
+```
+
 ## Structure identification (ported from OVITO)
 
 These run in the C++ extension and are tested against OVITO 3.16 results.

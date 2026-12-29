@@ -10,6 +10,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Added
 
+- `Cavities` step: the cavities and channels of a porous framework that a guest of radius `probe`
+  fits in, as tables (`cavities`, `cavity-windows`), attributes (`Cavities.count`, `.channels`,
+  `.volume`, `.void_fraction`, `.largest_clearance`) and see-through spheres colored by kind.
+  EWALD's own numpy/numba code following cavitas's stated rules; no cavitas dependency (D147). The
+  `ewald-cavitas` plugin is withdrawn from the catalog.
 - Every step declares what it writes (`Modifier.outputs`, `ewald.outputs.Output`, also
   `ewald.plugin_api.Output`): properties, attributes, tables with their columns, and units. The
   API reference (`llms.txt`, Ask AI's `python_api`) lists them per step and `search_api` hits

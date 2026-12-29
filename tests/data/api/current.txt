@@ -198,6 +198,7 @@ ewald.modifiers.AtomicStrain(cutoff=3.0, reference_frame=0, frame_offset=None, o
 ewald.modifiers.BondAngleDistribution(bins=180, cosine_mode=False, partition='off')
 ewald.modifiers.BondLengthDistribution(bins=100, length_cutoff=4.0, partition='off')
 ewald.modifiers.CalculateDisplacements(reference_frame=0, minimum_image=True)
+ewald.modifiers.Cavities(probe=1.26, depth=None, separation=None, exclude_selected=False, spacing=0.3, spheres=True)
 ewald.modifiers.CentroSymmetry(num_neighbors=12, mode='conventional', only_selected=False)
 ewald.modifiers.ChillPlus(cutoff=3.5, color_by_type=True, only_selected=False)
 ewald.modifiers.ClearSelection()

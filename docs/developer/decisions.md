@@ -2003,3 +2003,24 @@ with a line saying what replaced it and when.
   alike); small solid markers (show where cavities are, not how large); porting the engine into
   EWALD (cavitas already ships it as a self-contained component).
 - **Landed:** ewald-plugins PR #40, recorded in public PR #235.
+
+### D147. Cavities written in EWALD itself, without cavitas (2026-12-29)
+
+- **Decision:** right after D146 the owner asked "Cavity plugin? 의존성을 써?", then "왜? 안 하는게
+  좋지 않아?" and "거기서 레슨을 배워서 쓰지.": learn from cavitas's approach and write the cavity
+  finder in EWALD instead of depending on the package. `Cavities` is now a core step
+  (`ewald.cavities`, `ewald.modifiers.Cavities`), numpy/numba/scipy only, and the
+  `ewald-cavitas` plugin leaves the catalog. The display keeps D146's look (see-through spheres,
+  pockets blue, channels orange), drawn as a surface mesh by the built-in Surfaces element.
+- **How:** the rules cavitas states (clearance grid to van der Waals surfaces, watershed from the
+  widest point down, a lower basin stays a cavity when it rises at least a third of its height
+  above the probe over its window, channels where a basin meets its own image) are implemented
+  from that description; no cavitas code is copied. Volumes are the space a guest centre reaches
+  (Zeo++ accessible volume), not cavitas's. Counts and widest clearances match cavitas within
+  0.01 A on aluminium fumarate (unit cell, P1, 2x2x2, perturbed), a tube, simple cubic Si,
+  graphite and diamond; an expanded diamond lattice whose windows are almost as wide as its
+  bulges is one 3D channel here and 20 pockets in cavitas.
+- **Considered:** keeping the cavitas dependency (a Rust wheel that is not on PyPI, and a second
+  structure model inside a step); vendoring cavitas's engine (Apache-2.0 code to keep in step).
+- **Landed:** public PR #236, ewald-plugins PR #41 (withdraws `ewald-cavitas`).
+

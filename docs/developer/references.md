@@ -142,6 +142,15 @@ it up before citing it. Entries marked **(paper)** are in `paper/paper.bib`.
 - **Voronoi cells.** C. H. Rycroft, "VORO++: a three-dimensional Voronoi cell library in C++",
   *Chaos* 19, 041111 (2009), [doi:10.1063/1.3215722](https://doi.org/10.1063/1.3215722)
   **(paper)**. The vendored voro++.
+- **Cavities.** cavitas (deng-group, Apache-2.0), <https://github.com/deng-group/cavitas>
+  **(software)**: the rules of `Cavities` (clearance watershed, depth rule, channel test) follow
+  the ones it states; no code taken (D147). T. F. Willems, C. H. Rycroft, M. Kazi, J. C. Meza,
+  M. Haranczyk, "Algorithms and tools for high-throughput geometry-based analysis of crystalline
+  porous materials", *Microporous Mesoporous Mater.* 149, 134-141 (2012),
+  [doi:10.1016/j.micromeso.2011.08.020](https://doi.org/10.1016/j.micromeso.2011.08.020)
+  **(paper)**: Zeo++, whose accessible volume `Cavities` reports. S. Alvarez, "A cartography of
+  the van der Waals territories", *Dalton Trans.* 42, 8617-8636 (2013),
+  [doi:10.1039/c3dt50599e](https://doi.org/10.1039/c3dt50599e) **(paper)**: the vdW radii.
 
 ## 3D rendering
 

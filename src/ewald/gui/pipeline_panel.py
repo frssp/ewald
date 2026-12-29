@@ -33,6 +33,7 @@ MODIFIER_MENU = {
         "Spatial binning (profiles, density maps)": lambda: mods.SpatialBinning("", "sumvol", "Z", 50),
         "Reduce property (mean, sum, ...)": lambda: mods.ReduceProperty("Position.Z"),
         "Steinhardt order parameters (q4, q6)": mods.SteinhardtOrderParameters,
+        "Cavities and channels (porous frameworks)": mods.Cavities,
     },
     "Structure identification": {
         "Common neighbor analysis": mods.CommonNeighborAnalysis,
@@ -160,6 +161,8 @@ def step_unavailable(mod, data, pipeline=None) -> str | None:
             return f"Needs the {table!r} table first (Coordination analysis / RDF)"
     if name == "FreezeProperty" and getattr(mod, "source_property", "Selection") not in data.particles:
         return f"Needs the {getattr(mod, 'source_property', 'Selection')!r} property (select atoms first)"
+    if name == "Cavities" and (data.cell is None or not all(data.cell.pbc)):
+        return "Needs a cell periodic in all three directions"
     if name == "CoordinationPolyhedra" and _polyhedra_centers(data) is None and "Selection" not in data.particles:
         return "Needs center atoms: select them first (no anion to build polyhedra around)"
     return None

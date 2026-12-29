@@ -2,6 +2,7 @@
 from ..pipeline import Modifier, PythonModifier
 from .analysis import CalculateDisplacements, CoordinationAnalysis
 from .bonds import CoordinationPolyhedra, CreateBonds, EditBonds
+from .cavities import Cavities
 from .cluster import ClusterAnalysis
 from .datasets import CombineDatasets, LoadTrajectory
 from .coloring import AssignColor, ColorCoding
@@ -43,7 +44,7 @@ __all__ = ["Modifier", "PythonModifier", "CalculateDisplacements", "Coordination
            "SymmetryAnalysis", "PowderDiffraction", "StructureFactor", "ElasticStrain", "GrainSegmentation",
            "IdentifyFCCPlanarFaults", "FreezeProperty", "UnwrapTrajectories", "ExpandSelection", "LoadTrajectory",
            "CombineDatasets", "IonicConductivity", "VanHoveCorrelation", "SelfIntermediateScattering",
-           "NonGaussianParameter", "SiteHopping", "LindemannIndex"]
+           "NonGaussianParameter", "SiteHopping", "LindemannIndex", "Cavities"]
 
 # OVITO spellings (``CommonNeighborAnalysisModifier``, ``WrapPeriodicImagesModifier``, ...) resolve to the
 # ewald class, so OVITO scripts - and code written by LLMs that learned OVITO - run unchanged.
