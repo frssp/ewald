@@ -11,7 +11,7 @@ in the [TODO list](todo.md); how each feature works is in the rest of this manua
 
 ## Modifiers
 
-66 built-in modifiers in `ewald.modifiers` (OVITO spellings such as `CommonNeighborAnalysisModifier` also import). Details: [Modifiers](user/modifiers.md).
+67 built-in modifiers in `ewald.modifiers` (OVITO spellings such as `CommonNeighborAnalysisModifier` also import). Details: [Modifiers](user/modifiers.md).
 
 ### Analysis
 
@@ -116,6 +116,12 @@ in the [TODO list](todo.md); how each feature works is in the rest of this manua
 | Modifier | What it does |
 |---|---|
 | `PythonScript` | Run ``modify(frame, data)`` defined in ``source``. |
+
+### cavities
+
+| Modifier | What it does |
+|---|---|
+| `Cavities` | Cavities of a porous framework (MOF, zeolite, cage) that a guest of radius ``probe`` fits in. |
 
 ### crystal
 
@@ -729,6 +735,7 @@ One section per simulation code (`ewald.codes`; plugins add codes with `@simulat
     - Spatial binning (profiles, density maps)
     - Reduce property (mean, sum, ...)
     - Steinhardt order parameters (q4, q6)
+    - Cavities and channels (porous frameworks)
     - ClusterAnalysis
     - VoronoiAnalysis
     - WignerSeitzAnalysis

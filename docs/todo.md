@@ -737,6 +737,10 @@ Formats
 - Trajectory open against cavitas (docs/developer/readers.md, 2026-12-28): finding the frames and
   reading the first one takes 0.4-1.6 s in ewald vs 0.05-0.17 s in cavitas's Rust readers
   (parallel scan of a memory-mapped file) for 6.7k x 500 and 104k x 50 extxyz/XDATCAR/dump runs.
+- `Cavities` (D147): per-cavity guest-accessible surface area, pore size distribution (a histogram
+  of the clearance grid) and cavities across a trajectory (labels kept from frame to frame, as
+  cavitas's breathing-MOF view); a molecular-volume variant (probe surface, not centres); type
+  numbers without element names need `type_map` first.
 - LAMMPS logs whose `thermo_style` has no `step` column (only `elapsed`/`time`); one-line,
   `multi` and `thermo_modify line yaml` output are read.
 - OUTCAR with interleaved output of several runs (pymatgen's `OUTCAR.electrostaticerror`: ionic
