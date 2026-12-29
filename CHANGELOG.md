@@ -611,6 +611,11 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ### Fixed
 
+- A LAMMPS dump with an `element` column is read frame by frame about ten times faster (104,000
+  atoms: 100 ms a frame, now 9.5 ms; 6,656 atoms: 7.1 ms, now 0.9 ms). The element words went to
+  the compiled number parser, which then rejected every row and left the frame to `np.loadtxt`
+  and a Python split; they are now cut out by the parser itself, as in extended XYZ files.
+
 - On Python 3.14 an all-frames Python step (or a step above one) whose code has a constant slice
   such as `x[:, 2]` kept its old result after a variable it reads had changed. Python steps whose
   code cannot be read at all now run again rather than count as unchanged.

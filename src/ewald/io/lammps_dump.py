@@ -14,7 +14,7 @@ import numpy as np
 
 from ..data import Cell, DataCollection
 from . import remote
-from ._textparse import parse_table
+from ._textparse import parse_mixed, parse_table
 from .base import FrameReader, IncompleteFileError, file_size, head_lines, open_binary
 
 # LAMMPS column name -> (OVITO-style property, component)
@@ -432,15 +432,16 @@ def _read_table(block: bytes, n: int, cols) -> list[np.ndarray]:
         return [np.empty(0) for _ in cols]
     text = [k for k, c in enumerate(cols) if c == "element"]
     numeric = [k for k in range(len(cols)) if k not in text]
-    try:  # parallel numba parser, np.loadtxt for rows it cannot convert exactly
-        values = parse_table(block, n, len(cols), numeric)
+    try:  # parallel numba parser, np.loadtxt (or float()) for rows it cannot convert exactly
         out: list = [None] * len(cols)
+        if text:   # the kernel cuts the text tokens out too: a word in a numeric pass marks every row bad
+            values, tokens = parse_mixed(block, n, len(cols), numeric, text)
+            for j, k in enumerate(text):
+                out[k] = tokens[j]
+        else:
+            values = parse_table(block, n, len(cols), numeric)
         for j, k in enumerate(numeric):
             out[k] = values[:, j]
-        if text:
-            raw = np.array(block.split()[:n * len(cols)], dtype=bytes).reshape(n, len(cols))
-            for k in text:
-                out[k] = raw[:, k]
         return out
     except ValueError:
         raw = block.split()[:n * len(cols)]
