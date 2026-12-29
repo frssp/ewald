@@ -2002,4 +2002,4 @@ with a line saying what replaced it and when.
 - **Considered:** see-through grey (quiet next to element colors, but pockets and channels look
   alike); small solid markers (show where cavities are, not how large); porting the engine into
   EWALD (cavitas already ships it as a self-contained component).
-- **Landed:** ewald-plugins PR #40, recorded in public PR #N.
+- **Landed:** ewald-plugins PR #40, recorded in public PR #235.
