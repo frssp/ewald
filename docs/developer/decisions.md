@@ -2022,5 +2022,5 @@ with a line saying what replaced it and when.
   bulges is one 3D channel here and 20 pockets in cavitas.
 - **Considered:** keeping the cavitas dependency (a Rust wheel that is not on PyPI, and a second
   structure model inside a step); vendoring cavitas's engine (Apache-2.0 code to keep in step).
-- **Landed:** public PR #PRNUM, ewald-plugins PR (withdraws `ewald-cavitas`).
+- **Landed:** public PR #236, ewald-plugins PR #41 (withdraws `ewald-cavitas`).
 
