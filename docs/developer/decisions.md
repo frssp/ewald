@@ -1988,3 +1988,18 @@ with a line saying what replaced it and when.
   apart); dropping the "Writes ..." sentences from `llms.txt` to keep its size (they also
   carry ids and conventions, such as CNA's 0-4, that the short list does not).
 - **Landed:** public PR #228.
+
+### D146. Cavities from cavitas as a plugin step; see-through spheres colored by kind (2026-12-29)
+
+- **Decision:** after the cavitas benchmark (2026-12-28), the owner said "진행해" to wrapping
+  cavitas's cavity engine as an EWALD step, and picked "See-through, colored by kind" on a
+  decision card for the default look of its display: a see-through sphere (opacity 0.35) of
+  radius equal to the widest clearance at each cavity's widest point, pockets blue and channels
+  orange.
+- **How:** the first-party package `ewald-cavitas` in frssp/ewald-plugins (`Cavities` step,
+  `Cavity spheres` visual) depends on `cavitas` (Apache-2.0) and copies none of its code; EWALD's
+  core is unchanged. `opacity`, `color` and `scale` change the look from a notebook.
+- **Considered:** see-through grey (quiet next to element colors, but pockets and channels look
+  alike); small solid markers (show where cavities are, not how large); porting the engine into
+  EWALD (cavitas already ships it as a self-contained component).
+- **Landed:** ewald-plugins PR #40, recorded in public PR #N.
