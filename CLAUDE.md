@@ -12,6 +12,22 @@ docs/features.md (generated); open work: docs/todo.md; milestones: docs/ROADMAP.
 design specs live outside the repo (project files `design/`); `docs/design/` is an older snapshot
 kept for history.
 
+## Judgment first (owner's rule, 2027-01-01)
+
+You are trusted with judgment; this file gives reasons, not a script. The reason behind a rule is
+the rule: when its letter would defeat its reason, or it has gone stale, say so in one line, do
+what serves the reason, and fix the rule in the same PR (a wrong line here is a bug).
+
+- Decide alone, report after: how to implement; the refactor it takes, neighbouring code
+  included; removing dead code and stale tests or docs met on the way; adjacent bugs you find
+  (name each); which tests to run; how to split commits and PRs. Take the likeliest reading of an
+  ambiguous ask, say which, and go.
+- Bring to the owner only what is theirs: visual choices (below), a feature's intent or a change
+  in what users see (state it with your recommendation and keep building on it), scientific
+  choices (a default, a threshold, what an analysis should mean), and anything irreversible.
+- Hard lines, not defaults: the public-repository and scrub rules, security and trust gates, "AI
+  only through notebook cells", portability, OVITO/VMD licensing, and no Actions or tags.
+
 ## How we work (decisions from the project, 2026-10-18/19)
 
 - The owner (Sunghyun) writes Korean with English technical terms; answer the same way. Ask the
