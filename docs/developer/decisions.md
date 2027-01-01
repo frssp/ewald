@@ -2024,3 +2024,15 @@ with a line saying what replaced it and when.
   structure model inside a step); vendoring cavitas's engine (Apache-2.0 code to keep in step).
 - **Landed:** public PR #236, ewald-plugins PR #41 (withdraws `ewald-cavitas`).
 
+
+### D148. CLAUDE.md puts judgment first (2027-01-01)
+
+- **Decision:** the owner asked "Claude.md 업데이트 더 advanced 된 claude가 더 자유롭게 잘 하게."
+  and "예" to doing the same in EWALD: CLAUDE.md opens with "Judgment first". The reason behind a
+  rule is the rule; an agent decides implementation, refactors, cleanup, adjacent fixes, test
+  scope and PR split alone and reports after; it brings the owner visual choices, a feature's
+  intent, scientific choices and anything irreversible; the public-repo, security, AI-through-cells,
+  portability, licensing and no-Actions rules stay hard lines.
+- **Considered:** rewriting every section as principles (a larger diff for rules that already
+  carry their reasons); leaving the file as it is.
+- **Landed:** public PR #237.
