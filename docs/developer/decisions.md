@@ -2036,3 +2036,19 @@ with a line saying what replaced it and when.
 - **Considered:** rewriting every section as principles (a larger diff for rules that already
   carry their reasons); leaving the file as it is.
 - **Landed:** public PR #237.
+
+### D149. Results that depend on Python steps stay in their pipeline; sync edits step cells in place (2027-01-02)
+
+- **Decision:** a whole-code review reproduced two silently wrong results: an `@all_frames`
+  function that reads a file gave the old value after Run all once the file changed (so did a
+  built-in trajectory step below such a function), and `Notebook.sync()` rewrote a step cell
+  such as `CoordinationAnalysis(cutoff=rc, number_of_bins=2*100)` into literals after a setting
+  changed in the console. Shown both, the owner chose to fix them now ("지금 고치기"). Results
+  that depend on a Python step are no longer shared across pipelines (this narrows D108), and
+  sync writes only the changed arguments, in place.
+- **Considered:** recording the files a Python step opens while it runs and checking them before
+  reuse (keeps Run all fast, but adds more fingerprint machinery and still misses the clock,
+  environment variables and network reads); an explicit key a Python step can declare (left in
+  docs/todo.md); leaving a changed cell alone and marking it stale (the outside change would be
+  undone by the next run).
+- **Landed:** public PR #238.

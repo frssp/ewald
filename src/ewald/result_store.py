@@ -7,12 +7,15 @@ source's files (local, or remote over SSH) with their size and modification time
 (``FileSource.content_key``), the frame, the device, and each step's class and settings, with the
 size and modification time of local files a setting names. A new pipeline over the same files
 with the same steps then finds them, so Run all after editing one cell recomputes only what
-that cell changes. All-frames steps (``msd``,
-``rdf`` over a trajectory, Python steps that read every frame) keep their whole-trajectory
-result here the same way.
+that cell changes. Built-in all-frames steps (``msd``, ``rdf`` over a trajectory) keep their
+whole-trajectory result here the same way.
 
 Nothing is shared whose key names an object by identity (a source without files, a step
 that reads a random generator or a pipeline): such a key is only ever equal inside one pipeline.
+A Python step (``@each_frame``, ``@all_frames``, a script) counts by identity too, and so do the
+steps below it: its code may read a file, the clock or an environment variable that no key can
+see, and a shared result came back stale once that file changed. Its results are reused only
+in its own pipeline.
 The store is in memory only (one per process: a notebook run in a separate kernel keeps its
 own, and a kernel restart empties it) and bounded by :attr:`ResultStore.max_bytes` (512 MiB;
 the app sets it from Preferences › Compute › Memory, ``performance.result_memory``) and

@@ -235,6 +235,8 @@ on other drivers. Keep scenes at 200x150 so the references stay small.
   `views.py`). The GUI is built on it; the OVITO-style classic layout (pipeline list + properties
   panel) was removed on 2026-10-20 and must not come back.
   `notebook_run.py` (`RunState`, Qt-free: which cells of a run wait and which one runs now).
+  `step_edit.py` writes a setting changed outside a step cell back into that cell, only the
+  changed argument, in place (`Notebook.sync`).
   `notebook_io.py` reads and writes `.ipynb` and `.ewd` (zip: notebook.ipynb, manifest.json,
   figures/, data/, plugins/); an `.ewd` opens restricted until `Notebook.trust()`. `kernel.py`
   (`Kernel` via jupyter_client, `KernelSource`) runs a notebook's cells in another Python;
