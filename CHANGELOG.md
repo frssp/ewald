@@ -8,6 +8,12 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ## [Unreleased]
 
+### Changed
+
+- Modifier Forge saves a verified plugin switched off: the plugin folder is imported at every
+  start, and a model's code now runs there only after `ewald plugins --enable <id>` (or
+  `ewald forge --enable`, `forge(..., enable=True)`) (D150).
+
 ### Fixed
 
 - Run all and Restart no longer show an old result of a Python step (`@all_frames`, or any step

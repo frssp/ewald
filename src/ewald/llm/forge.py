@@ -311,7 +311,8 @@ def _system() -> str:
 
 def forge(request: str, *, client=None, model: str | None = None, provider=None, base_url: str | None = None,
           run_code: bool = False, max_rounds: int = 4, save: bool = True, overwrite: bool = False,
-          timeout: float = 120, max_tokens: int = 16000, on_event=None, confirm=None) -> ForgeResult:
+          timeout: float = 120, max_tokens: int = 16000, on_event=None, confirm=None,
+          enable: bool = False) -> ForgeResult:
     """Have an AI model write a modifier plugin for ``request``; verify and save it (see module docs).
 
     ``provider`` is an AI provider (:mod:`ewald.llm.providers`; default Anthropic) and ``model``
@@ -319,7 +320,9 @@ def forge(request: str, *, client=None, model: str | None = None, provider=None,
     key; any object with the same ``messages.create`` (Claude) or ``chat.completions.create``
     works (tests pass a fake). With ``run_code=False`` the first draft is returned unverified and
     nothing is run or saved. ``confirm(result) -> bool`` is asked before a verified plugin is
-    saved, since a saved plugin is imported on every start; False keeps it unsaved.
+    saved; False keeps it unsaved. A saved plugin is switched off (:func:`ewald.plugins.set_enabled`)
+    so the model's code is not imported at every start until you switch it on; ``enable=True``
+    switches it on at once.
     """
     from .. import plugins
     from .providers import get
@@ -363,13 +366,17 @@ def forge(request: str, *, client=None, model: str | None = None, provider=None,
         chat.tool_results([(call, "Checks or tests failed; fix the code (or a test that is wrong) and submit "
                                   "again.\n" + json.dumps(result.report, indent=1), True)])
     if result.ok and save and (confirm is None or confirm(result)):
-        result.path = save_plugin(result, overwrite=overwrite)
+        result.path = save_plugin(result, overwrite=overwrite, enable=enable)
         plugins.load_plugins(force=True)
     return result
 
 
-def save_plugin(result: ForgeResult, overwrite: bool = False) -> Path:
-    """Write the verified module into the plugin folder and its tests into ``_forge_tests/``."""
+def save_plugin(result: ForgeResult, overwrite: bool = False, enable: bool = False) -> Path:
+    """Write the verified module into the plugin folder and its tests into ``_forge_tests/``.
+
+    The plugin is switched off unless ``enable``: the plugin folder is imported at every start, and
+    code a model wrote runs there only once you chose to (``ewald plugins --enable <id>``, or the
+    Plugins side bar)."""
     from .. import plugins
 
     folder = plugins.plugin_dir()
@@ -391,6 +398,7 @@ def save_plugin(result: ForgeResult, overwrite: bool = False) -> Path:
                       + f"\n\n\n__ewald__ = {manifest!r}   # plugin manifest (ewald plugins)\n",
                       encoding="utf-8", newline="\n")
     (tests / f"test_{result.module_name}.py").write_text(result.test_source, encoding="utf-8", newline="\n")
+    plugins.set_enabled(result.module_name, enable, reload=False)
     return target
 
 

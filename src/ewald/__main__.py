@@ -120,6 +120,9 @@ def build_parser():
     f.add_argument("--yes", action="store_true", help="run and save the generated code without asking")
     f.add_argument("--draft", action="store_true", help="print the AI's first draft; run and save nothing")
     f.add_argument("--overwrite", action="store_true", help="replace a plugin file of the same name")
+    f.add_argument("--enable", action="store_true",
+                   help="switch the saved plugin on now (by default it is saved switched off: "
+                        "`ewald plugins --enable ID` loads it at every start)")
     f.add_argument("--rounds", type=int, default=4, help="attempts to fix failing checks (default 4)")
     f.add_argument("--model", default=None)
     _ai_arguments(f)
@@ -759,19 +762,24 @@ def _forge(args):
         if args.yes:
             return True
         print(f"# ---- {result.module_name}.py ----\n{result.module_source}")
-        answer = input("Tests passed. Save this plugin? It is loaded every time ewald starts. [y/N] ")
+        when = "It is loaded every time ewald starts." if args.enable else \
+            "It is saved switched off until you enable it."
+        answer = input(f"Tests passed. Save this plugin? {when} [y/N] ")
         return answer.strip().lower() in ("y", "yes")
 
     result = forge(request, **_ai_options(args, effort=False), run_code=not args.draft, max_rounds=args.rounds,
-                   overwrite=args.overwrite, on_event=show, confirm=confirm)
+                   overwrite=args.overwrite, on_event=show, confirm=confirm, enable=args.enable)
     if args.draft:
         print(result.module_source)
         print("# ---- tests ----")
         print(result.test_source)
         return
     print(result.summary())
-    if result.ok and result.path:
+    if result.ok and result.path and args.enable:
         print(f"use it: from ewald.modifiers import {result.class_name}  (also in the GUI and the AI tools)")
+    elif result.ok and result.path:
+        print(f"saved switched off; read {result.path}, then `ewald plugins --enable {result.module_name}` "
+              f"to load it at every start (from ewald.modifiers import {result.class_name})")
     elif result.ok:
         print("not saved")
     return None if result.ok else 1
