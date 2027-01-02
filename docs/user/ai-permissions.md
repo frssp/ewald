@@ -57,7 +57,7 @@ ewald itself shows the chat, does not write a cell.
 | The chat itself | kept per notebook tab and saved in the `.ewd` (`Notebook.chat`), not as cells |
 | GUI behavior around an answer | scrolls to the cells it writes (`llm.follow_cells`), links them from the answer, redraws the viewport after cells ran; none of it changes a result |
 | `ewald narrate` | no tools; reads descriptors and renders, returns text |
-| Modifier Forge (`ewald forge`) | saves a new modifier plugin into the plugin folder after you confirm; using it in an analysis is a step cell like any other |
+| Modifier Forge (`ewald forge`) | saves a new modifier plugin into the plugin folder after you confirm, switched off until you enable it; using it in an analysis is a step cell like any other |
 
 In Python, `Agent.from_pipeline(pipe)` wraps your `pipe` in a session notebook, so steps the AI
 adds appear on `pipe` itself and `agent.toolset.to_script()` holds the cells that put them
@@ -319,7 +319,8 @@ keychain).
   model and asks for a timeline; it has no tools.
 - The Modifier Forge (`ewald forge`) asks the model to write a modifier plugin and its tests. The
   code runs only in a subprocess with an allow-listed environment and a scratch home to test it,
-  and is saved to the plugin folder only after you confirm.
+  and is saved to the plugin folder only after you confirm, switched off until you enable it
+  (`ewald plugins --enable <id>`), so nothing the model wrote is imported at start on its own.
 - `ewald eval` runs the normal loop on fresh notebooks, asking as the GUI chat does (notebook note, notebook
   code); tasks where the model runs cells need `--allow-code`, and plugin tasks load an example plugin
   from `examples/plugins` for their run only.

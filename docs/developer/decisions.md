@@ -2052,3 +2052,21 @@ with a line saying what replaced it and when.
   docs/todo.md); leaving a changed cell alone and marking it stale (the outside change would be
   undone by the next run).
 - **Landed:** public PR #238.
+
+### D150. After the code and direction review: keep building, narrow the pitch, shrink and freeze (2027-01-02)
+
+- **Decision:** shown the 2027-01-01 review's open questions on decision cards, the owner picked
+  (by tapping, with no reason written): no feature freeze, development goes on as before; the
+  positioning narrows to three strengths, run awareness (`check_run`, `load_runs`, workflow
+  folders, remote and growing files), an AI that changes results only through cells, and
+  analyses verified against reference results, rather than leading with MCP and outside agents;
+  Modifier Forge shrinks (its plugin is saved switched off, so a model's code is not imported at
+  every start); the GPU ray tracer backends (CUDA, OpenCL, Metal), self-update and Legacy GL
+  (`ssh -X`) parity are frozen: kept working, with no new backend, update kind or parity work for new
+  features; the docs and decision process shrinks (docs/todo.md holds open items only, history
+  goes to CHANGELOG and pull requests, a D-number only for a choice the owner picks, CLAUDE.md
+  keeps rules); README's first part is rewritten around the three strengths, merged only after
+  the owner approves it.
+- **Considered:** a 4-6 week feature freeze for a "fewer, faster, verified" 0.3; MCP and agent
+  skills first in the README; removing Forge, or moving it into a plugin package.
+- **Landed:** public PR #239 (Forge), then the docs-diet and README pull requests.

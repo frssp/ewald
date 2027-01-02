@@ -341,7 +341,7 @@ Details: [Command line](user/cli.md).
 | `ewald narrate INPUT` | timeline of events in a trajectory (an AI writes it if available) | `--type-map` `--no-llm` `--render` `--model` `--provider` `--profile` `--base-url` `--json` |
 | `ewald api` | print the Python API reference for LLMs (llms.txt) | `--with-plugins` `--signatures` |
 | `ewald plugins` | list installed plugins and any that failed to load | `--json` `--enable` `--disable` |
-| `ewald forge [REQUEST...]` | have an AI write a modifier plugin, test it and save it | `--yes` `--draft` `--overwrite` `--rounds` `--model` `--provider` `--profile` `--base-url` |
+| `ewald forge [REQUEST...]` | have an AI write a modifier plugin, test it and save it | `--yes` `--draft` `--overwrite` `--enable` `--rounds` `--model` `--provider` `--profile` `--base-url` |
 | `ewald eval` | score an AI model on tasks with known answers (costs API tokens; see --dry-run) | `--model` `--provider` `--profile` `--base-url` `--effort` `--tasks` `--category` `--list` `--allow-code` `--repeat` `--max-turns` `--out` `--compare` `--dry-run` `--price` `--no-download` `--no-related` `--no-reference` `--analysis-cells` `--baseline` `--context` |
 | `ewald setup [AGENTS...]` | install ewald's agent skill for Claude Code, Codex or Pi (SKILL.md) | `--global` `--project` `--force` |
 | `ewald mcp [INPUT]` | serve the analysis tools over MCP (stdio) | `--allow-code` `--read-folder` `--allow-host` |

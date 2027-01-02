@@ -31,9 +31,12 @@ no other plugins loaded, and checks:
 
 Every failure goes back to Claude with its traceback, and Claude fixes the code or the test.
 This repeats up to four times (`--rounds`, `max_rounds=`). A version that passes is written to
-`<config dir>/plugins/<module>.py`, with its tests in `<config dir>/plugins/_forge_tests/`.
-From then on it appears in the GUI menu, in the AI tools and as
-`from ewald.modifiers import <Class>`. A failing version is never saved.
+`<config dir>/plugins/<module>.py`, with its tests in `<config dir>/plugins/_forge_tests/`,
+switched off: the plugin folder is imported every time ewald starts, so a model's code runs
+there only after you read it and switch it on (`ewald plugins --enable <module>`, the Plugins
+side bar, or `ewald forge --enable` / `forge(..., enable=True)` to switch it on at once). From
+then on it appears in the GUI menu, in the AI tools and as `from ewald.modifiers import <Class>`.
+A failing version is never saved.
 
 ## Running generated code
 
@@ -45,9 +48,8 @@ return Claude's first draft without running or saving it.
 
 The subprocess gets a minimal environment: `PATH`, locale and library paths, and a scratch
 `HOME`, but none of your API keys, tokens, cloud credentials or SSH agent. A version that
-passes is shown and saved only after you agree, because a saved plugin is imported every time
-ewald starts (`--yes` saves without asking; from Python, `forge(..., confirm=fn)` asks
-`fn(result)` and saves when it returns True).
+passes is shown and saved only after you agree, and saved switched off (`--yes` saves without
+asking; from Python, `forge(..., confirm=fn)` asks `fn(result)` and saves when it returns True).
 
 ## Options
 
@@ -56,6 +58,7 @@ ewald starts (`--yes` saves without asking; from Python, `forge(..., confirm=fn)
 | `--yes` | `run_code=True` | run the checks and save a passing plugin without asking |
 | `--draft` | `run_code=False` | print the first draft only |
 | `--overwrite` | `overwrite=True` | replace a plugin file of the same name |
+| `--enable` | `enable=True` | switch the saved plugin on now (it is saved switched off otherwise) |
 | `--rounds N` | `max_rounds=N` | attempts to fix failing checks |
 | `--model` | `model=` | the model (needs an API key) |
 | `--provider`, `--base-url` | `provider=`, `base_url=` | the AI provider and its address (default: Preferences › AI) |
