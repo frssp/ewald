@@ -103,11 +103,12 @@ These results are also kept by what they were computed from, for every pipeline 
 process: the source's files with their size and modification time, the frame, and each step's
 class and settings (with the size and modification time of files a setting names). A new
 pipeline that loads the same files and adds the same steps, as a notebook's Run all does,
-gets them back without computing; so does an all-frames step such as `msd` over a long
-trajectory, or an `@all_frames` Python step (keyed by its code and the values it reads). A
-changed file or setting computes again. The per-frame results of a Python step and of the
-steps after it are not kept this way, and neither are results of sources without files (a
-structure built in memory).
+gets them back without computing; so does a built-in all-frames step such as `msd` over a long
+trajectory. A changed file or setting computes again. Results of a Python step (`@each_frame`,
+`@all_frames`, a script) and of every step after it are not kept this way: its code may read a
+file, the clock or an environment variable that no key sees, so a new pipeline runs it again
+(inside one pipeline an `@all_frames` step still runs once for all frames). Neither are results
+of sources without files (a structure built in memory).
 At most 512 MiB are kept (`ewald.result_store.shared.max_bytes`); `pipe.share_results = False`
 or the environment variable `EWALD_SHARED_RESULTS=0` turns it off, and `pipe.clear_caches()`
 (View › Redraw from scratch) forgets what was kept for that pipeline's files.

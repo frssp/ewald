@@ -133,7 +133,7 @@ def test_all_frames_results_survive_a_new_pipeline(tmp_path, monkeypatch):
     np.testing.assert_allclose(tables[0]["MSD"], tables[1]["MSD"])
 
 
-def test_python_all_frames_step_is_shared_by_what_its_function_reads(tmp_path):
+def test_python_all_frames_step_is_reused_in_its_pipeline_only(tmp_path):
     path = _trajectory(tmp_path / "t.extxyz", frames=5)
     seen = []
 
@@ -144,11 +144,57 @@ def test_python_all_frames_step_is_shared_by_what_its_function_reads(tmp_path):
             data.attributes["mean x"] = float(np.mean([f.positions[:, 0].mean() for f in frames])) + offset
         return mean_x
 
-    for offset in (0.0, 0.0, 1.0):
+    pipe = ewald.load(path)
+    pipe.add(make(0.0))
+    pipe.compute(0)
+    pipe.compute(3)
+    assert seen == [0.0]   # one run for every frame of this pipeline
+    for offset in (0.0, 1.0):
         pipe = ewald.load(path)
         pipe.add(make(offset))
         pipe.compute(0)
-    assert seen == [0.0, 1.0]
+    # what the function reads besides its code and settings (a file, the clock) is not in its
+    # key, so a new pipeline (Run all, Restart) runs it again instead of taking the old result
+    assert seen == [0.0, 0.0, 1.0]
+
+
+def test_all_frames_step_reading_a_file_sees_the_change_on_run_all(tmp_path):
+    path = _trajectory(tmp_path / "t.extxyz")
+    scale = tmp_path / "scale.txt"
+    scale.write_text("1.0", encoding="utf-8")
+    nb = Notebook.from_py(
+        "# %%\nimport ewald\nfrom ewald import all_frames\n"
+        f"pipe = ewald.load({path!r})\n"
+        "# %%\n@pipe.add\n@all_frames\ndef scaled(frames, data):\n"
+        f"    with open({str(scale)!r}, encoding='utf-8') as fh:\n"
+        "        data.attributes['s'] = float(fh.read()) * len(frames)\n"
+        "# %%\nresult = pipe.compute(0).attributes['s']\n")
+    nb.trust()
+    assert nb.run_all() and nb.namespace["result"] == 4.0
+    scale.write_text("2.0", encoding="utf-8")
+    assert nb.run_all() and nb.namespace["result"] == 8.0
+
+
+def test_trajectory_step_below_a_python_step_is_not_shared(tmp_path, monkeypatch):
+    path = _trajectory(tmp_path / "t.extxyz", frames=6)
+    shift = tmp_path / "shift.txt"
+    runs = []
+    real = MeanSquaredDisplacement._compute
+    monkeypatch.setattr(MeanSquaredDisplacement, "_compute", lambda self, ctx: runs.append(1) or real(self, ctx))
+    tables = []
+    for value in ("0.0", "0.5"):
+        shift.write_text(value, encoding="utf-8")
+        pipe = ewald.load(path)
+
+        @pipe.add
+        def stretch(frame, data):   # reads a file the step's settings do not name
+            with open(shift, encoding="utf-8") as fh:
+                data.positions = data.positions * (1 + float(fh.read()) * frame)
+
+        pipe.add(MeanSquaredDisplacement())
+        tables.append(pipe.compute(0).tables["msd"]["MSD"])
+    assert len(runs) == 2
+    assert not np.allclose(tables[0], tables[1])
 
 
 def test_a_step_reading_a_random_generator_is_not_shared(tmp_path):

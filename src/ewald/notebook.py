@@ -46,6 +46,7 @@ from pathlib import Path
 
 from . import fileops
 from .pipeline import Modifier, Pipeline, PythonModifier
+from .step_edit import edit_step_source, settings_of
 
 PIPELINE_NAME = "pipe"
 _DATA_DIRS: contextvars.ContextVar = contextvars.ContextVar("ewald_notebook_data_dirs", default=())
@@ -108,6 +109,8 @@ class Cell:
     metadata: dict = field(default_factory=dict, repr=False)   # other .ipynb cell metadata, kept on a round trip
     steps: list = field(default_factory=list)   # in a kernel: summaries of the steps it added (no objects here)
     shadow: object = field(default=None, repr=False, compare=False)  # in a kernel: a local copy of the step's modifier
+    ran_with: list = field(default_factory=list, repr=False, compare=False)  # settings of ``added`` when the cell
+                                       # last ran or was written: sync() rewrites only what changed since
 
     @property
     def is_step(self) -> bool:
@@ -479,6 +482,7 @@ class Notebook:
             if not run_below:
                 for later in self.cells[index + 1:]:
                     later.added = []
+        cell.ran_with = [settings_of(m) for m in cell.added]
         cell.state = CellState.OK if ok else CellState.ERROR
         return ok, after is not None and after is not pipe and run_below
 
@@ -798,6 +802,7 @@ class Notebook:
         if pipe is not None:
             pipe.modifiers.insert(self._slot(index, pipe), modifier)
             cell.added = [modifier]
+            cell.ran_with = [settings_of(modifier)]
             cell.state = CellState.OK
         return cell
 
@@ -865,9 +870,26 @@ class Notebook:
 
     def update_step(self, cell: Cell):
         """Rewrite a step cell's source from its modifier (after the form changed it)."""
-        if cell.modifier is not None:
-            cell.source = step_source(cell.modifier, self.namespace, self.pipeline_name)
+        if self._restep(cell):
             self.dirty = True
+
+    def _restep(self, cell: Cell) -> bool:
+        """Write the settings of a step cell's modifier that changed since the cell last ran into
+        its code, leaving the rest as the user wrote it (:func:`ewald.step_edit.edit_step_source`);
+        True if the code changed."""
+        mod = cell.modifier
+        if mod is None:
+            return False
+        before = cell.ran_with[0] if len(cell.ran_with) == 1 and len(cell.added) == 1 else None
+        src = edit_step_source(cell.source, mod, before, self.pipeline_name)
+        if src is None:
+            src = step_source(mod, self.namespace, self.pipeline_name)
+        if len(cell.added) == 1:
+            cell.ran_with = [settings_of(mod)]   # the code says them now
+        if src == cell.source:
+            return False
+        cell.source = src
+        return True
 
     def sync(self) -> bool:
         """Follow pipeline changes made outside the cells (console, Claude, menus): new
@@ -895,15 +917,13 @@ class Notebook:
             else:
                 at = next((k for k, c in enumerate(self.cells) if c.added and c.added[0] is not None
                            and any(c.added[0] is p for p in pipe.modifiers)), at)
-            cell = Cell(step_source(m, self.namespace, self.pipeline_name), added=[m], state=CellState.OK)
+            cell = Cell(step_source(m, self.namespace, self.pipeline_name), added=[m], state=CellState.OK,
+                        ran_with=[settings_of(m)])
             self.cells.insert(at, cell)
             changed = True
-        for cell in self.cells:  # sources follow parameter edits made elsewhere
-            if cell.modifier is not None:
-                src = step_source(cell.modifier, self.namespace, self.pipeline_name)
-                if src != cell.source:
-                    cell.source = src
-                    changed = True
+        for cell in self.cells:  # sources follow parameter edits made elsewhere, only where they changed
+            if cell.modifier is not None and self._restep(cell):
+                changed = True
         self.dirty |= changed
         return changed
 
@@ -1123,7 +1143,8 @@ class Notebook:
         nb.cells.append(load)
         nb.namespace[nb.pipeline_name] = pipeline
         for m in pipeline.modifiers:
-            nb.cells.append(Cell(step_source(m, nb.namespace, nb.pipeline_name), added=[m], state=CellState.OK))
+            nb.cells.append(Cell(step_source(m, nb.namespace, nb.pipeline_name), added=[m], state=CellState.OK,
+                                 ran_with=[settings_of(m)]))
         if check and _worth_checking(pipeline):
             nb.cells.append(Cell(f"from ewald import check_run\ncheck = check_run({nb.pipeline_name})\ncheck"))
             nb.run_cell(len(nb.cells) - 1, run_below=False)

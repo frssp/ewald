@@ -302,11 +302,13 @@ Performance (measured 2026-10-20 in the cloud container, 4 cores, llvmpipe GL; n
   `Plumed` stays uncached by the pipeline (it keeps its own result): its input may `INCLUDE` or
   name `REFERENCE=` files that the pipeline's file stamps do not see. The frame cache now keys a
   step by the files its settings name too, as the result store did, so a changed COLVAR is read again.
-- Results that survive Run all (D108): done for built-in steps over file sources and for
+- Results that survive Run all (D108): done for built-in steps over file sources and built-in
   all-frames steps (`ewald.result_store`; 108k atoms, CNA + PTM + Coordination, Run all 1.0 s,
-  now 0.03 s; `msd` over 10000 XDATCAR frames 0.75 s, now 0.01 s). Left: per-frame results of a
-  Python step and the steps after it (a deterministic function could be keyed by its token as
-  the all-frames steps are; nondeterministic ones are the risk); sources without files
+  now 0.03 s; `msd` over 10000 XDATCAR frames 0.75 s, now 0.01 s). Python steps and every step
+  below one are not shared across pipelines since D149: a step's code may read a file, the clock
+  or an environment variable its key cannot see, and Run all showed the old result after that
+  file changed. Left: a way for a Python step to say what it reads (an explicit key, or the files
+  it opened recorded while it runs) so Run all can reuse it again safely; sources without files
   (`StaticSource`, workflow folders, plugin schemes such as `aiida:`); a notebook run in a
   separate kernel restarts it on Run all, so nothing is kept there; the store's size is
   Preferences › Compute › Memory (`performance.result_memory`, 512 MB). The frame index on disk now follows grown files and remote files, and an OUTCAR (D134) and a

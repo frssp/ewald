@@ -210,6 +210,58 @@ def test_sync_follows_changes_made_outside_the_cells(nb):
     assert not nb.sync()
 
 
+def test_sync_writes_only_the_changed_setting_and_keeps_the_users_code(cu_file):
+    nb = Notebook.from_py(
+        "# %%\nfrom ewald import import_file\nfrom ewald.modifiers import *\n"
+        f"pipe = import_file({cu_file!r})\nrc = 3.0\n"
+        "# %%\npipe.add(CoordinationAnalysis(output=\"배위\", cutoff=rc, number_of_bins=2*100))\n"
+        "# %%\npipe.add(CoordinationAnalysis(\n    rc,  # the first shell\n    partial=True,\n))\n")
+    nb.trust()
+    assert nb.run_all()
+    first, second = (c.source for c in nb.cells[1:])
+    assert not nb.sync()   # nothing changed: not one character rewritten
+    a, b = nb.pipeline.modifiers
+    a.bins = 50            # console, menu or AI tool
+    assert nb.sync()
+    # the variable, the expression's neighbour and the old argument name stay; only bins changed
+    assert nb.cells[1].source == first.replace("2*100", "50")
+    assert nb.cells[2].source == second
+    b.cutoff = 3.5
+    b.enabled = False
+    b.bins = 20            # a setting the cell did not write
+    assert nb.sync()
+    assert nb.cells[2].source == ("pipe.add(CoordinationAnalysis(\n    3.5,  # the first shell\n    partial=True,\n"
+                                  " bins=20))\npipe.modifiers[-1].enabled = False")
+    b.enabled = True
+    assert nb.sync()
+    assert "enabled" not in nb.cells[2].source
+    assert nb.run_all()    # the rewritten cells still run and give the same steps
+    assert nb.pipeline.modifiers[0].bins == 50
+    assert (nb.pipeline.modifiers[1].cutoff, nb.pipeline.modifiers[1].bins) == (3.5, 20)
+
+
+def test_sync_rewrites_a_cell_it_cannot_edit_in_place(cu_file):
+    nb = Notebook.from_py(
+        "# %%\nfrom ewald import import_file\nfrom ewald.modifiers import *\n"
+        f"pipe = import_file({cu_file!r})\nkw = dict(cutoff=3.0)\n"
+        "# %%\npipe.add(CoordinationAnalysis(**kw))\n")
+    nb.trust()
+    assert nb.run_all()
+    nb.pipeline.modifiers[0].cutoff = 2.9
+    assert nb.sync()
+    assert "cutoff=2.9" in nb.cells[1].source
+
+
+def test_step_edit_keeps_windows_line_endings():
+    from ewald.step_edit import edit_step_source
+
+    m = mods.CoordinationAnalysis(cutoff=3.0)
+    before = m.parameters()
+    m.bins = 10
+    src = "pipe.add(CoordinationAnalysis(\r\n    cutoff=rc,\r\n    bins=200))\r\n"
+    assert edit_step_source(src, m, before, "pipe") == src.replace("200", "10")
+
+
 def test_step_source_imports_classes_outside_the_public_list():
     class LocalThing(mods.Modifier):
         def __init__(self, k: int = 1):

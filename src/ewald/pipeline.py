@@ -92,7 +92,9 @@ class ComputeContext:
         A Python step above counts with what its function computes from: its code, defaults,
         closure and the globals it reads (:func:`_token`), so a new value of a variable the
         function uses gives a new key. What cannot be read that way (a random generator, an
-        open file, a pipeline) counts by identity: a change inside it is not seen."""
+        open file, a pipeline) counts by identity: a change inside it is not seen. The step
+        itself counts by identity as well (:meth:`Pipeline._take_token`), so a key with a
+        Python step in it is never equal to one made in another pipeline."""
         pipe = self.pipeline
         mods = pipe.modifiers[:self.modifier_index]
         source = pipe._source_key()
@@ -1568,6 +1570,13 @@ class Pipeline:
             token = _UNKEYABLE
         if token is _UNKEYABLE:
             return object()
+        if token is not None:
+            # A step with a token of its own runs code (a Python step, a script): what its code
+            # reads besides its settings (a file it opens, the clock, an environment variable)
+            # is not in the token, so its results and those of the steps below it stay in this
+            # pipeline. Shared across pipelines (Run all, Restart) they came back stale after
+            # that file changed; the same step object in this pipeline still reuses them.
+            token = (_Same(mod), token)
         spent = time.perf_counter() - start
         if spent > self._SLOW_TOKEN and not getattr(mod, "_slow_token_told", False):
             import warnings

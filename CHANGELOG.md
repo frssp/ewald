@@ -8,6 +8,19 @@ How to cut a release is in [docs/developer/release.md](docs/developer/release.md
 
 ## [Unreleased]
 
+### Fixed
+
+- Run all and Restart no longer show an old result of a Python step (`@all_frames`, or any step
+  below a Python step, such as `MeanSquaredDisplacement` under a `@pipe.add` function) after a
+  file the function reads changed: results that depend on a Python step are reused only inside
+  their own pipeline, never by a new one made by running the cells again. Run all computes such
+  steps again (D149).
+- A step setting changed outside its cell (the console, a menu, Ask AI's tools) no longer rewrites
+  the whole cell from the step's settings: `CoordinationAnalysis(cutoff=rc, number_of_bins=2*100)`
+  kept `rc` and became `number_of_bins=50`, where it used to become
+  `CoordinationAnalysis(cutoff=3.5, bins=200, partial=False)`. Only the arguments that changed are
+  written, in place; new ones are added as keywords (`ewald.step_edit`, D149).
+
 ### Added
 
 - `Cavities` step: the cavities and channels of a porous framework that a guest of radius `probe`

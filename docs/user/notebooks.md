@@ -678,7 +678,9 @@ load_plugin_file("~/plugins/local_strain.py")
 
 Modifiers added outside the cells become step cells in the right place. That covers the Python
 console, Ask AI, a plot's *Keep as selection*, the bond tool and the phonon band plot. Steps
-whose modifier was removed disappear. The console sees the notebook's variables, and `notebook`
+whose modifier was removed disappear. A setting changed there is written into its step cell in
+place: only that argument changes, as a value, and the rest of the cell (variables, expressions,
+comments) stays as you wrote it. The console sees the notebook's variables, and `notebook`
 is the notebook object itself.
 
 ## From Python
