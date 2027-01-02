@@ -104,3 +104,140 @@ that read other frames, and `io/xdatcar.py` a small lazy reader. For the noteboo
 joins its `NotebookSession` (`gui/notebook_session.py`: the notebook, undo and run state; every
 change of the cells goes through `session.edit()`), `CellList` (`gui/cell_list.py`), the runner,
 toolbar and drag handler; one cell is `gui/cell_widget.py` with its body from `gui/cell_bodies.py`.
+
+## Module notes
+
+What each module of `src/ewald/` is for, in more detail than the table above (moved from
+CLAUDE.md on 2027-01-02, D150).
+
+- `data.py` (`DataCollection`, `Cell`), `pipeline.py` (`Pipeline`, `Modifier`, `PythonModifier`,
+  `ComputeContext`, frame cache), `__init__.py` (`import_file`), `__main__.py` (CLI `ewald ...`).
+- `io/`: native lazy readers (`lammps_dump.py`, `lammps_data.py`, `xdatcar.py`, `vasp_output.py` for
+  OUTCAR/vasprun.xml/OSZICAR, `vasp_h5.py`, `extxyz.py`, `xsf.py`, `h5md.py`, `mdtraj_h5.py`), MDAnalysis
+  for XTC/TRR/DCD (`mdanalysis_reader.py`), everything else via `ase_reader.py`; each module also has its
+  writer. `io.builtin_readers()`/`builtin_writers()` register them in `plugins.py` (reader and writer registries).
+  `remote.py` opens `host:/path` / `ssh://` paths (paramiko): `base.open_binary` streams them to the
+  native readers, `FileSource` downloads them to a local cache for every other reader. Tests use the
+  in-process server in `tests/helpers/sftp_server.py` (fixtures `server`, `ssh_env` in conftest), no sshd.
+  `profiles.py` keeps saved SSH computers (no secrets; passwords in `keychain.py`; GUI
+  `gui/remotes_panel.py`, CLI `ewald remote`). `_textparse.py` is the numba atom-table parser shared by the dump and extxyz readers. Write a native
+  reader only where an index plus that parser beats ASE by a wide margin (big text trajectories);
+  delegate everything else (docs/developer/readers.md has the measurements and the rule).
+- `bonds.py` (`Bonds`: Topology + Periodic Image, bond search), `mesh.py` (`SurfaceMesh` for
+  `data.surfaces`: polyhedra now, surface meshes later); both drawn by `render.py` and `raytrace.py`.
+- `backend.py` (numpy/CuPy `xp` backends), `neighbors.py` (numba CPU cell list, `find_pairs`),
+  `cuda_kernels.py` (CUDA C via CuPy `RawKernel`), `kernels.py` (RDF, unwrap, MSD).
+- `modifiers/`: one module per family; `__init__.py` `__all__` is the public list and also resolves
+  OVITO names (`XxxModifier` -> `Xxx`) and moved ones (`MOVED`: an ImportError with the pip hint for
+  the plugin). `ovito_bridge.py` wraps the optional `ovito` package (DXA).
+- `_csrc/`: C++ ports of OVITO CNA/PTM/Voronoi/CSP plus vendored ptm, voro++, mwm_csp; origins and
+  licenses in `_csrc/README.md`. Built by `setup.py` (pybind11).
+- `radii.py`: radius presets (covalent, Slater, Clementi, vdW, Shannon ionic with oxidation-state and CN guessing);
+  tables in `tables/radii.json`, regenerated from pymatgen with `tables/make_radii.py`, never by hand.
+- `scene.py`: renderer-neutral Scene IR (Spheres, Cylinders, Lines, SurfaceMesh, Arrows) and
+  `VisualElement`s (built-in Particles, Bonds, Cell, ... and `@visual` plugins); every renderer
+  draws a `Scene`, so new geometry goes into an element, not into one renderer.
+  `boundary.py`: VESTA boundary ghosts (display copy with periodic images, bonds/polyhedra completed);
+  `scene.build(boundary=...)` applies it and maps primitives back to real atoms. Display only.
+- `render.py` (VTK/PyVista offscreen; impostors above 150k atoms; per-type default colors and radii in
+  `type_style.py`, re-exported), `raytrace.py` (numba ray tracer,
+  the publication renderer; pip VTK has no OSPRay), `vector.py` (SVG/PDF/EPS via matplotlib),
+  `camera.py` (the camera basis every renderer and overlay uses), `overlays.py` (text, color/type legends, scale bar and `OverlayElement`s returning 2D items, for every
+  renderer), `colormaps.py` (`get_colormap`: matplotlib names plus `@colormap` plugins; use it instead of
+  `matplotlib.colormaps[...]`), `themes.py` (element colors, background, cell color, radius preset;
+  VESTA colors in `tables/colors.json`, regenerated with `tables/make_colors.py`, never by hand), `movie.py` (GIF/PNG via
+  Pillow, MP4/AVI/MOV via ffmpeg), `session.py` (`.ewald` JSON: source, modifiers, style, camera).
+- `plugins.py`: reader, writer, modifier, visual element, overlay, color map and theme registry. Built-in formats (`io.builtin_readers()`, with
+  priorities) plus plugins from `ewald.readers` / `ewald.modifiers` entry points and
+  `<config dir>/plugins/*.py`; every kind (registry, entry point group, `status()` row) is one row of
+  `PLUGIN_KINDS`; `io.open_reader`, the GUI open filter and menu, the Claude tools and
+  `ewald.modifiers.__getattr__` read it. Plugin modifiers stay out of `__all__` and `llms.txt`.
+  Examples in `examples/plugins/`. The plugin dataclasses and built-in entries are in
+  `plugin_kinds.py`, manifests and version checks in `plugin_manifest.py` (re-exported by
+  `plugins.py`, which keeps the registry state tests monkeypatch). `plugin_api.py` is the
+  supported surface plugins import from, versioned by `PLUGIN_API`: changing a name there
+  incompatibly means raising it.
+- `assets/icon/`: app icon. `ewald.svg` (and `ewald-small.svg` for 16-32 px) are the sources; the PNG
+  sizes, `ewald.ico` and `ewald.icns` are rendered by `make_icons.py` (cairosvg), never by hand.
+  `gui.icons.app_icon()` loads them.
+- `view_style.py` (`ViewStyle`, the Qt-free view style sessions and the GUI share) and `ui_tokens.py`
+  (theme palettes, `derive`); `gui/style.py` and `gui/theme.py` re-export them. The core never imports
+  `ewald.gui` (`tests/test_architecture.py`).
+- `settings.py`: user preferences as a registry of `Option(...)`, stored as JSON with only
+  non-default values; `EWALD_CONFIG_DIR` overrides the location (tests set it per test).
+- `view3d.py` (`pipe.view`: every 3D display setting as code, drawn by GUI, render and Jupyter alike),
+  `color_rule.py` (what colors the atoms; steps that write "Color" call `record`), `colorbars.py`
+  (color bars as overlay items), `plotstyle.py` (the matplotlib look of every plot), `framing.py`
+  (the Render frame region), `replicate.py` (display-only `na x nb x nc` tiling), `fileops.py`
+  (atomic file replace, Windows-safe), `_tls.py` (OS trust store for downloads).
+- `codes.py`: the simulation code registry (`SimulationCode`; VASP and LAMMPS are built-in entries,
+  plugins add codes with `@simulation_code` / `ewald.codes`): files, markers, formats, `codes.<name>.*`
+  options (Preferences › Codes) and hooks that `runinfo`, `workflow_folder`, `io.thermo` and the GUI's
+  open dispatch through. New per-code behavior goes into a code's entry, not into `if code == "vasp"`.
+- `runinfo.py` (`run_info`, `check_run` from INCAR/in.lammps/logs), `runs.py` (`load_runs`),
+  `workflow.py` (workflow sources, `Analysis`), `workflow_folder.py` (plain folders of calculations
+  as a workflow), `workflow_table.py`, `potential.py` (planar/macroscopic averages, lineup, work
+  function); GUI side `gui/workflow_panel.py`.
+- `paint.py` (`paint`/`hide`/`isolate`/`fade`/`resize` for Python steps), `views.py` (`show`, the
+  notebook view cells), `verbs.py` (`rdf`/`msd`/`sq`/... add a step and return its `Table`), `display.py` (`_repr_png_` of Pipeline/DataCollection/Table for Jupyter, `options`), `plugin_catalog.py` (installed plugins, catalog indexes, install/remove;
+  GUI side `gui/plugins_panel.py`, the left Plugins side bar).
+- `inventory.py`: `ewald inventory`, docs/features.md from the registries, CLI parser and GUI menus.
+- `plumed.py`: stub aliasing the `ewald-plumed` plugin module (frssp/ewald-plugins), where the
+  code and its tests live. `phonon.py`: VASP OUTCAR and phonopy yaml modes plus the `PhononMode`
+  animation, core since D27; what needs the phonopy package stays in `ewald-phonopy`.
+- Domain modules: `electronic.py` (VASP DOS/bands), `diffraction.py` (XRD, S(q)), `arrows.py`
+  (per-atom vectors), `measure.py` (distances/angles/dihedrals of the view's `measurements`),
+  `linking.py` (linked selection between plots and the 3D view), `keychain.py`
+  (Claude key, SSH secrets); readers `io/volumetric.py` (CHGCAR/cube grids), `io/neb.py`, `io/thermo.py`.
+- `manual.py`: Help-menu links into docs/ (GitHub by default, or `general.docs_url`).
+- `notebook.py`: notebooks as percent-format `.py` files (`# %%` cells, one namespace, `pipe` is the
+  pipeline; step cells = one `pipe.add(...)`, view cells = one `show(pipe, ...)` from
+  `views.py`). The GUI is built on it; the OVITO-style classic layout (pipeline list + properties
+  panel) was removed on 2026-10-20 and must not come back.
+  `notebook_run.py` (`RunState`, Qt-free: which cells of a run wait and which one runs now).
+  `step_edit.py` writes a setting changed outside a step cell back into that cell, only the
+  changed argument, in place (`Notebook.sync`).
+  `notebook_io.py` reads and writes `.ipynb` and `.ewd` (zip: notebook.ipynb, manifest.json,
+  figures/, data/, plugins/); an `.ewd` opens restricted until `Notebook.trust()`. `kernel.py`
+  (`Kernel` via jupyter_client, `KernelSource`) runs a notebook's cells in another Python;
+  `kernel_bridge.py` is its kernel side (cells run by a Notebook there, frames back as `.npz`).
+  `shell.py`: cells run through IPython (`NotebookShell`, one per notebook; magics, `display()`,
+  MIME-bundle outputs); stdout/stderr, `sys.displayhook` and the global display publisher are
+  per-thread routers, so never swap them for a cell. `progress.py` is tqdm drawn under the cell.
+  Use them instead of hand-written exec/capture code.
+- `gui/`: `app.py` main window (frames, recompute, styling; built from mixins: `window_menus.py` toolbar,
+  menus, activity bar and minimal mode, `window_files.py` open/export/sessions/notebooks, `viewport_menu.py`
+  right-click menu, `window_links.py` picks, plot links (Plots tab and view cells), Ask AI and console),
+  `notebook_panel.py` (`NotebookView`/`NotebookPanel`: running, undo, tabs; `notebook_session.py`
+  `NotebookSession`, a tab's notebook, undo and run state: change cells only inside `session.edit(label)`;
+  `cell_list.py` `CellList`, the cell widgets: kept, built lazily, marked; `notebook_runner.py` `NotebookRunner`,
+  runs the cells off the GUI thread (`CELL_BUDGET`); `notebook_toolbar.py` the bar over the cells; `cell_drag.py`
+  dragging cells by their grip; `cell_widget.py` one cell (gutter, menu, folding, marks, keys, drag),
+  `cell_bodies.py` what each kind shows (code, text, step header, view plot; changes go through
+  `CellWidget.edit_cell`), `cell_outputs.py` its outputs and live `PlotsPanel`s; `code_editor.py` the editor and highlighter), `notebook_tabs.py` (one tab per
+  open notebook), `plugins_panel.py` (Plugins side bar), `viewport.py` (VTK; `viewport_hud.py` its floating
+  chips and tool rail; `legacy_viewport.py` + Qt-free `legacy_gl.py` are the OpenGL 1.x viewport for `ssh -X`,
+  chosen by `gui.viewport_backend`; both pick through the Qt-free `ewald/picking.py`), `pipeline_panel.py`
+  (step menus and `DisplayPanel`, the visual elements side bar; its cards are mixins in `display_<card>.py`,
+  their shared widgets in `display_widgets.py`), `params.py`, `render_page.py`,
+  `preferences.py` (dialog; its AI, plot style and Codes pages are mixins in `pref_ai.py`, `pref_plotstyle.py`,
+  `pref_codes.py`; `pref_widgets.py`, `element_table.py`, `prefs_apply.py` apply settings to the window),
+  `remote_dialog.py` (SSH browser), `workers.py` (`detach` for QThreads that may outlive their widget, `relay` for pool threads,
+  `start`/`Job` to run a function off the GUI thread and call back with its result or error), `ask_panel.py` (AI chat side bar), `console.py`,
+  `inspector.py`, `plots.py`, `timeline.py`, `palette.py`, `theme.py`, `collapsible.py` (fold buttons in dock
+  title bars), `header.py` (one panel header: height, inset, icon buttons; no glyph labels), `macos.py` (menu bar name; Finder file-open
+  events go through `app.EwaldApplication`). Frozen apps: `packaging/windows/` and `packaging/macos/` (EWALD.app,
+  docs/developer/macos-release.md); the macOS workflow is manual only (10x minutes) and never needs to run for a PR.
+- `llm/`: AI agent (`agent.py`) over any provider: `providers.py` (Claude by default, OpenAI, Gemini,
+  OpenAI-compatible servers such as Ollama; gateways with their own auth come as plugins;
+  `@ai_provider` plugins; `llm.*` settings, `from_settings()` and saved connections `llm.profiles`) and `chat.py` (`Chat`: one conversation in a provider's format, `AnthropicChat`/`OpenAIChat`; the agent
+  loop, forge and narrator use only it), tools (`tools.py`: `Toolset`, `CELL_WRITERS`; the built-in
+  tool definitions in `tooldefs/`, one module per group, in the order the model sees them), `credentials.py` (API keys in the OS keychain via
+  `keyring`, one entry per provider, 0600 file fallback, never in settings.json or os.environ; every client comes
+  from `credentials.client(provider=...)`), Modifier Forge (`forge.py`: the model writes a
+  plugin + tests, verified in a subprocess, saved to the plugin folder), descriptors (`describe.py`, `narrate.py`),
+  `selection.py` (descriptor + close-up scene for Ask about selection; GUI side `gui/ask_panel.py`),
+  notebook tools and the GUI chat's notebook prompt (`notebook_tools.py`, `notebook_prompt.py`), which files and SSH hosts tools may read (`access.py`), MCP server (`mcp_server.py`), `reference.py`, the source of `llms.txt`, and the AI eval suite
+  (`evals.py` harness and graders, `eval_tasks.py` tasks, `eval_data.py` the synthetic MD series of the
+  `study` tasks; `ewald eval`, never in the default
+  pytest run since it costs tokens; `tests/test_evals.py` plays each task's reference solution).
