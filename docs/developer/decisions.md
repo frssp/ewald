@@ -2069,4 +2069,4 @@ with a line saying what replaced it and when.
   the owner approves it.
 - **Considered:** a 4-6 week feature freeze for a "fewer, faster, verified" 0.3; MCP and agent
   skills first in the README; removing Forge, or moving it into a plugin package.
-- **Landed:** public PR #239 (Forge), then the docs-diet and README pull requests.
+- **Landed:** public PR #239 (Forge), public PR #240 (docs diet), then the README pull request.
